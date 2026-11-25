@@ -1,13 +1,11 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowDownRight,
   ArrowUpRight,
   AlertTriangle,
-  AudioLines,
   Bell,
-  Bot,
   Archive,
   BriefcaseBusiness,
   CalendarDays,
@@ -36,7 +34,6 @@ import {
   Search,
   Repeat2,
   Settings2,
-  Sparkles,
   ShieldCheck,
   Trash2,
   TrendingUp,
@@ -50,7 +47,6 @@ import {
 import { LocalOfficeModule, type OfficeSection } from './local-office-modules';
 import { lastCloudSyncKey, LocalCloudSync } from './local-cloud-sync';
 import { AgentLeads } from './agent-leads';
-import { InfonitsAssistant, type AssistantAction } from './infonits-assistant';
 import { browserClient } from '@/lib/supabase/browser';
 import { buildMobilePreviewData, mobilePreviewSeedVersion } from '@/lib/mobile-preview-data';
 import { StatusSelect } from './ui/status-select';
@@ -61,7 +57,6 @@ import { DescriptionAssistant } from './ui/description-assistant';
 type Section =
   | 'dashboard'
   | 'attention'
-  | 'assistant'
   | 'projects'
   | 'clients'
   | 'leads'
@@ -74,10 +69,6 @@ export type WorkspacePreferences = {
   bankDetails: string;
   showPaymentTerms: boolean;
   paymentTerms: string;
-  voiceEnabled: boolean;
-  autoSpeak: boolean;
-  speechRate: number;
-  voiceLanguage: string;
   notificationsEnabled: boolean;
   invoiceReminderDays: number;
   renewalReminderDays: number;
@@ -207,35 +198,9 @@ type OfficeOverview = {
 const storageKey = 'infonits-finance-local-v1';
 const officeStorageKey = 'infonits-finance-office-v1';
 const previewSeedKey = 'infonits-mobile-preview-seed-version';
-const novaBriefingDateKey = 'infonits-nova-daily-briefing-date-v1';
-const novaWakeKey = 'infonits-nova-wake-enabled-v1';
-
-type NovaWakeResultEvent = {
-  resultIndex: number;
-  results: ArrayLike<{ 0: { transcript: string }; isFinal: boolean }>;
-};
-
-type NovaWakeRecognition = {
-  continuous: boolean;
-  interimResults: boolean;
-  lang: string;
-  onstart: (() => void) | null;
-  onresult: ((event: NovaWakeResultEvent) => void) | null;
-  onerror: (() => void) | null;
-  onend: (() => void) | null;
-  start: () => void;
-  stop: () => void;
-};
-
-type NovaWakeWindow = Window &
-  typeof globalThis & {
-    SpeechRecognition?: new () => NovaWakeRecognition;
-    webkitSpeechRecognition?: new () => NovaWakeRecognition;
-  };
 const previewSections: Section[] = [
   'dashboard',
   'attention',
-  'assistant',
   'calendar',
   'todos',
   'leads',
@@ -341,10 +306,6 @@ const defaultPreferences: WorkspacePreferences = {
   bankDetails: '',
   showPaymentTerms: true,
   paymentTerms: 'Payment is due within 10 days of the invoice date.',
-  voiceEnabled: true,
-  autoSpeak: true,
-  speechRate: 1,
-  voiceLanguage: 'en-US',
   notificationsEnabled: true,
   invoiceReminderDays: 7,
   renewalReminderDays: 30,
@@ -363,8 +324,6 @@ const compactNumber = (value: number) =>
   }).format(value);
 const compactMoney = (value: number) => `LKR ${compactNumber(value)}`;
 const compactCurrency = (value: number, currency: string) => `${currency} ${compactNumber(value)}`;
-const assistantCurrency = (value: number, currency: string) =>
-  `${currency} ${new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }).format(value)}`;
 const shortDate = (value: string, includeYear = true) => {
   if (!value) return '';
   const date = new Date(`${value}T00:00:00`);
@@ -437,21 +396,6 @@ export function LocalFinance() {
   const [selectedProjectId, setSelectedProjectId] = useState('');
   const [quickAddOpen, setQuickAddOpen] = useState(false);
   const [globalSearchOpen, setGlobalSearchOpen] = useState(false);
-  const [novaOpen, setNovaOpen] = useState(false);
-  const [novaDailyBriefing, setNovaDailyBriefing] = useState(false);
-  const [novaVoiceStartSignal, setNovaVoiceStartSignal] = useState(0);
-  const [novaWakeEnabled, setNovaWakeEnabled] = useState(
-    () => typeof window !== 'undefined' && localStorage.getItem(novaWakeKey) === 'true',
-  );
-  const [novaWakeListening, setNovaWakeListening] = useState(false);
-  const novaWakeRecognitionRef = useRef<NovaWakeRecognition | null>(null);
-  const novaWakeSupported =
-    typeof window === 'undefined'
-      ? true
-      : Boolean(
-          (window as NovaWakeWindow).SpeechRecognition ??
-            (window as NovaWakeWindow).webkitSpeechRecognition,
-        );
   const [officeFormSignal, setOfficeFormSignal] = useState(0);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [notificationTab, setNotificationTab] = useState<'notifications' | 'today'>(
@@ -462,75 +406,6 @@ export function LocalFinance() {
   const [profileOpen, setProfileOpen] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [mobilePreview, setMobilePreview] = useState(false);
-
-  useEffect(() => {
-    if (!loaded || !novaWakeEnabled || novaOpen || !preferences.voiceEnabled) {
-      novaWakeRecognitionRef.current?.stop();
-      novaWakeRecognitionRef.current = null;
-      return;
-    }
-
-    const voiceWindow = window as NovaWakeWindow;
-    const Recognition = voiceWindow.SpeechRecognition ?? voiceWindow.webkitSpeechRecognition;
-    if (!Recognition) {
-      return;
-    }
-
-    let active = true;
-    let restartTimer = 0;
-    const recognition = new Recognition();
-    recognition.continuous = true;
-    recognition.interimResults = true;
-    recognition.lang = preferences.voiceLanguage || 'en-US';
-    novaWakeRecognitionRef.current = recognition;
-    recognition.onstart = () => setNovaWakeListening(true);
-    recognition.onresult = (event) => {
-      let transcript = '';
-      for (let index = event.resultIndex; index < event.results.length; index += 1) {
-        transcript += ` ${event.results[index][0].transcript}`;
-      }
-      if (/\bhey\s+(?:nova|now|noah)\b/i.test(transcript)) {
-        active = false;
-        recognition.stop();
-        setNovaWakeListening(false);
-        setNovaDailyBriefing(false);
-        setNovaVoiceStartSignal((signal) => signal + 1);
-        setNovaOpen(true);
-      }
-    };
-    recognition.onerror = () => {
-      active = false;
-      setNovaWakeListening(false);
-    };
-    recognition.onend = () => {
-      setNovaWakeListening(false);
-      if (active) {
-        restartTimer = window.setTimeout(() => {
-          try {
-            recognition.start();
-          } catch {
-            // The browser can pause wake listening until the next user interaction.
-          }
-        }, 700);
-      }
-    };
-    try {
-      recognition.start();
-    } catch {
-      // The dock remains available as a manual voice-mode launcher.
-    }
-
-    return () => {
-      active = false;
-      window.clearTimeout(restartTimer);
-      recognition.onstart = null;
-      recognition.onend = null;
-      recognition.stop();
-      if (novaWakeRecognitionRef.current === recognition) {
-        novaWakeRecognitionRef.current = null;
-      }
-    };
-  }, [loaded, novaOpen, novaWakeEnabled, preferences.voiceEnabled, preferences.voiceLanguage]);
 
   useEffect(() => {
     let active = true;
@@ -548,12 +423,7 @@ export function LocalFinance() {
         previewSection &&
         previewSections.includes(previewSection as Section)
       ) {
-        if (previewSection === 'assistant') {
-          setSection('dashboard');
-          setNovaOpen(true);
-        } else {
-          setSection(previewSection as Section);
-        }
+        setSection(previewSection as Section);
       }
       if (isMobilePreview && localStorage.getItem(previewSeedKey) !== mobilePreviewSeedVersion) {
         const previewData = buildMobilePreviewData();
@@ -658,17 +528,6 @@ export function LocalFinance() {
       active = false;
     };
   }, []);
-
-  useEffect(() => {
-    if (!loaded || mobilePreview) return;
-    const previewQuery = new URLSearchParams(window.location.search);
-    if (previewQuery.has('mobile-preview') || previewQuery.has('ui-preview')) return;
-    const currentDate = today();
-    if (localStorage.getItem(novaBriefingDateKey) === currentDate) return;
-    localStorage.setItem(novaBriefingDateKey, currentDate);
-    setNovaDailyBriefing(true);
-    setNovaOpen(true);
-  }, [loaded, mobilePreview]);
 
   useEffect(() => {
     if (loaded)
@@ -966,95 +825,6 @@ export function LocalFinance() {
     (notification) => !seenNotifications.includes(notification.id),
   ).length;
   const visibleNotificationItems = notificationTab === 'today' ? todayNotifications : notifications;
-  const assistantContext = useMemo(
-    () => ({
-      today: today(),
-      baseCurrency: 'LKR' as const,
-      exchangeRates: fxRates,
-      totals: {
-        projectValueLkr: totals.value,
-        receivedLkr: totals.received,
-        workCostLkr: totals.work,
-        expensesLkr: totals.expenses,
-        estimatedProfitLkr: totals.net,
-      },
-      clients: clients.map((client) => ({ id: client.id, name: clientLabel(client) })),
-      projects: effectiveRows.map((row) => ({ id: row.id, name: row.project })),
-      recentInvoices: officeOverview.documents
-        .filter((document) => document.kind === 'Invoice')
-        .slice(0, 20)
-        .map((document) => ({
-          number: document.number,
-          client: clientLabel(
-            clients.find((client) => client.id === document.clientId) ?? {
-              name: 'Unknown',
-              company: '',
-            },
-          ),
-          status: document.status,
-          amount: document.amount,
-          currency: document.currency,
-          displayAmount: assistantCurrency(document.amount, document.currency),
-          exchangeRate: document.exchangeRate,
-          amountLkr: localValue(document.amount, document.exchangeRate),
-          displayAmountLkr: assistantCurrency(
-            localValue(document.amount, document.exchangeRate),
-            'LKR',
-          ),
-          project: effectiveRows.find((row) => row.id === document.projectId)?.project ?? '',
-          dueDate: document.dueDate,
-        })),
-      recentExpenses: expenses.slice(0, 20).map((expense) => ({
-        description: expense.description,
-        category: expense.category,
-        amount: expense.amount,
-        currency: expense.currency,
-        displayAmount: assistantCurrency(expense.amount, expense.currency),
-        exchangeRate: expense.exchangeRate,
-        amountLkr: localValue(expense.amount, expense.exchangeRate),
-        displayAmountLkr: assistantCurrency(
-          localValue(expense.amount, expense.exchangeRate),
-          'LKR',
-        ),
-        date: expense.date,
-      })),
-      recentPayments: officeOverview.payments.slice(0, 20).map((payment) => ({
-        type: payment.type,
-        category: payment.category,
-        note: payment.note,
-        amount: payment.amount,
-        currency: payment.currency,
-        displayAmount: assistantCurrency(payment.amount, payment.currency),
-        exchangeRate: payment.exchangeRate,
-        amountLkr: localValue(payment.amount, payment.exchangeRate),
-        displayAmountLkr: assistantCurrency(
-          localValue(payment.amount, payment.exchangeRate),
-          'LKR',
-        ),
-        date: payment.date,
-        status: payment.status,
-      })),
-      renewals: officeOverview.renewals.slice(0, 20).map((renewal) => ({
-        website: renewal.website,
-        domainDue: renewal.domainDue,
-        hostingDue: renewal.hostingDue,
-        siteStatus: renewal.siteStatus,
-        monitorError: renewal.monitorError,
-      })),
-      events: officeOverview.events.slice(0, 20).map((event) => ({
-        title: event.title,
-        date: event.date,
-        type: event.type,
-        completed: event.completed,
-      })),
-      letters: officeOverview.letters.slice(0, 20).map((letter) => ({
-        client: letter.client,
-        subject: letter.subject,
-        date: letter.date,
-      })),
-    }),
-    [clients, effectiveRows, expenses, fxRates, officeOverview, totals],
-  );
   const globalSearchItems = useMemo(
     () => [
       ...clients.map((client) => ({
@@ -1114,14 +884,6 @@ export function LocalFinance() {
   );
 
   function changeSection(next: Section) {
-    if (next === 'assistant') {
-      setNovaDailyBriefing(false);
-      setNovaOpen(true);
-      setMenuOpen(false);
-      setNotificationsOpen(false);
-      setProfileOpen(false);
-      return;
-    }
     setSection(next);
     setMenuOpen(false);
     setNotificationsOpen(false);
@@ -1244,191 +1006,6 @@ export function LocalFinance() {
     }
     setSection('invoices');
     setOfficeFormSignal((current) => current + 1);
-  }
-
-  function applyAssistantAction(action: Exclude<AssistantAction, { type: 'none' }>): string {
-    if (action.type === 'batch') {
-      const results = action.actions.map((item) => applyAssistantAction(item));
-      return `${action.title} applied. ${results.join(' ')}`;
-    }
-    const findClient = (name: string) => {
-      const target = name.trim().toLowerCase();
-      return clients.find(
-        (client) =>
-          client.name.toLowerCase() === target ||
-          client.company.toLowerCase() === target ||
-          clientLabel(client).toLowerCase() === target,
-      );
-    };
-    const findProject = (name: string) =>
-      rows.find((row) => row.project.toLowerCase() === name.trim().toLowerCase());
-    const rate = (currency: string) => (currency === 'LKR' ? 1 : (fxRates[currency] ?? 1));
-
-    if (action.type === 'create_client') {
-      setClients((current) => [
-        {
-          id: crypto.randomUUID(),
-          name: action.name,
-          company: action.company,
-          email: action.email,
-          phone: action.phone,
-          country: action.country || 'Sri Lanka',
-        },
-        ...current,
-      ]);
-      return `${action.name} was added to Clients.`;
-    }
-    if (action.type === 'create_project') {
-      const client = findClient(action.clientName);
-      setRows((current) => [
-        {
-          id: crypto.randomUUID(),
-          project: action.project,
-          clientId: client?.id ?? '',
-          value: action.amount,
-          currency: action.currency,
-          exchangeRate: rate(action.currency),
-          note: action.note,
-          discount: 0,
-          advance: 0,
-          workDue: 0,
-          workPaid: 0,
-          status: 'Waiting',
-          createdAt: today(),
-          startMonth: month,
-          recurring: false,
-        },
-        ...current,
-      ]);
-      return `${action.project} was added to Projects${client ? ` for ${clientLabel(client)}` : ''}.`;
-    }
-    if (action.type === 'create_expense') {
-      setExpenses((current) => [
-        {
-          id: crypto.randomUUID(),
-          description: action.description,
-          category: action.category,
-          amount: action.amount,
-          currency: action.currency,
-          exchangeRate: rate(action.currency),
-          date: action.date || today(),
-        },
-        ...current,
-      ]);
-      return `${action.description} was added to Expenses.`;
-    }
-
-    let saved: Record<string, unknown[]>;
-    try {
-      saved = JSON.parse(localStorage.getItem(officeStorageKey) ?? '{}') as Record<
-        string,
-        unknown[]
-      >;
-    } catch {
-      saved = {};
-    }
-    const documents = (saved.documents ?? []) as OfficeOverview['documents'];
-    const payments = (saved.payments ?? []) as OfficeOverview['payments'];
-    const renewals = (saved.renewals ?? []) as OfficeOverview['renewals'];
-    const events = (saved.events ?? []) as Array<Record<string, unknown>>;
-    const letters = (saved.letters ?? []) as Array<{
-      id: string;
-      date: string;
-      client: string;
-      subject: string;
-      preparedBy: string;
-      body: string;
-    }>;
-
-    if (action.type === 'create_invoice' || action.type === 'create_quotation') {
-      const client = findClient(action.clientName);
-      if (!client)
-        return `I could not apply this because client “${action.clientName}” was not found.`;
-      const project = findProject(action.projectName);
-      const kind = action.type === 'create_invoice' ? 'Invoice' : 'Quotation';
-      const prefix = kind === 'Invoice' ? 'INV' : 'QUO';
-      const next =
-        documents
-          .filter((item) => item.kind === kind)
-          .reduce(
-            (highest, item) => Math.max(highest, Number(item.number.split('-').at(-1)) || 0),
-            0,
-          ) + 1;
-      documents.unshift({
-        id: crypto.randomUUID(),
-        kind,
-        number: `${prefix}-${new Date().getFullYear()}-${String(next).padStart(3, '0')}`,
-        clientId: client.id,
-        projectId: project?.id ?? '',
-        dueDate: addDays(today(), 10),
-        status: kind === 'Invoice' ? 'Pending' : 'Draft',
-        amount: action.amount,
-        currency: action.currency,
-        exchangeRate: rate(action.currency),
-        issueDate: today(),
-        description: action.description,
-        notes: action.notes,
-        includeBankDetails: action.includeBankDetails || preferences.invoiceBankDefault,
-        bankDetails:
-          action.bankDetails || (preferences.invoiceBankDefault ? preferences.bankDetails : ''),
-      } as OfficeOverview['documents'][number]);
-      saved.documents = documents;
-      localStorage.setItem(officeStorageKey, JSON.stringify(saved));
-      setOfficeOverview(readOfficeOverview());
-      window.dispatchEvent(new Event('infonits:local-change'));
-      return `${kind} ${prefix}-${new Date().getFullYear()}-${String(next).padStart(3, '0')} was created for ${clientLabel(client)}.`;
-    }
-    if (action.type === 'create_letter') {
-      letters.unshift({
-        id: crypto.randomUUID(),
-        date: action.date || today(),
-        client: action.clientName,
-        subject: action.subject,
-        preparedBy: action.preparedBy || 'Infonits (Pvt) Ltd',
-        body: action.body,
-      });
-      saved.letters = letters;
-      localStorage.setItem(officeStorageKey, JSON.stringify(saved));
-      setOfficeOverview(readOfficeOverview());
-      window.dispatchEvent(new Event('infonits:local-change'));
-      return `The service letter “${action.subject}” was added to Documents.`;
-    }
-    if (action.type === 'create_payment') {
-      payments.unshift({
-        id: crypto.randomUUID(),
-        note: action.note,
-        category: action.category,
-        date: action.date || today(),
-        status: 'Pending',
-        amount: action.amount,
-        currency: action.currency,
-        exchangeRate: rate(action.currency),
-        type: action.paymentType,
-      } as OfficeOverview['payments'][number]);
-      saved.payments = payments;
-    } else if (action.type === 'create_event') {
-      events.unshift({
-        id: crypto.randomUUID(),
-        title: action.title,
-        date: action.date,
-        type: action.eventType,
-      });
-      saved.events = events;
-    } else if (action.type === 'create_renewal') {
-      renewals.unshift({
-        id: crypto.randomUUID(),
-        website: action.website,
-        username: '',
-        websiteUrl: '',
-        domainDue: action.domainDue,
-        hostingDue: action.hostingDue,
-      });
-      saved.renewals = renewals;
-    }
-    localStorage.setItem(officeStorageKey, JSON.stringify(saved));
-    setOfficeOverview(readOfficeOverview());
-    window.dispatchEvent(new Event('infonits:local-change'));
-    return 'The new record was added to your workspace.';
   }
 
   function createInvoice(row: LocalRow) {
@@ -1784,21 +1361,6 @@ export function LocalFinance() {
             >
               <Search size={17} /> <span>Search</span>
             </button>
-            <button
-              type="button"
-              className="local-ai-shortcut voice-ready"
-              aria-label="Open Nova personal voice agent, ready"
-              aria-expanded={novaOpen}
-              onClick={() => {
-                setNovaDailyBriefing(false);
-                setNovaOpen(true);
-              }}
-            >
-              <span className="local-nova-orb" aria-hidden="true">
-                <Sparkles size={15} />
-                <i />
-              </span>
-            </button>
             <div className="local-notification-wrap">
               <button
                 type="button"
@@ -2110,7 +1672,6 @@ export function LocalFinance() {
           {![
             'dashboard',
             'attention',
-            'assistant',
             'projects',
             'clients',
             'leads',
@@ -2133,85 +1694,6 @@ export function LocalFinance() {
             />
           )}
         </main>
-
-        {preferences.voiceEnabled && !novaOpen ? (
-          <aside
-            className={`nova-wake-dock ${novaWakeListening ? 'is-listening' : ''}`}
-            aria-label="Nova wake word control"
-          >
-            <button
-              type="button"
-              className="nova-wake-orb"
-              aria-pressed={novaWakeEnabled}
-              aria-label={novaWakeEnabled ? 'Disable Hey Nova' : 'Enable Hey Nova'}
-              onClick={() => {
-                if (!novaWakeSupported) {
-                  setNovaDailyBriefing(false);
-                  setNovaVoiceStartSignal((signal) => signal + 1);
-                  setNovaOpen(true);
-                  return;
-                }
-                const next = !novaWakeEnabled;
-                setNovaWakeEnabled(next);
-                localStorage.setItem(novaWakeKey, String(next));
-              }}
-            >
-              <span aria-hidden="true">
-                <i />
-                <i />
-                <i />
-                <i />
-              </span>
-            </button>
-            <button
-              type="button"
-              className="nova-wake-copy"
-              onClick={() => {
-                setNovaDailyBriefing(false);
-                setNovaVoiceStartSignal((signal) => signal + 1);
-                setNovaOpen(true);
-              }}
-            >
-              <strong>{novaWakeListening ? 'Hey Nova active' : 'Nova Voice'}</strong>
-              <small>
-                {novaWakeSupported
-                  ? novaWakeEnabled
-                    ? 'Say “Hey Nova”'
-                    : 'Tap orb to enable'
-                  : 'Tap to talk'}
-              </small>
-            </button>
-            <AudioLines size={15} aria-hidden="true" />
-          </aside>
-        ) : null}
-
-        {novaOpen && (
-          <div
-            className="local-modal-layer nova-layer"
-            role="presentation"
-            onMouseDown={() => {
-              setNovaOpen(false);
-              setNovaDailyBriefing(false);
-            }}
-          >
-            <InfonitsAssistant
-              context={assistantContext}
-              dailyBriefing={novaDailyBriefing}
-              voiceStartSignal={novaVoiceStartSignal}
-              onApply={applyAssistantAction}
-              onClose={() => {
-                setNovaOpen(false);
-                setNovaDailyBriefing(false);
-              }}
-              voice={{
-                enabled: preferences.voiceEnabled,
-                autoSpeak: preferences.autoSpeak,
-                rate: preferences.speechRate,
-                language: preferences.voiceLanguage,
-              }}
-            />
-          </div>
-        )}
         <nav className="local-mobile-nav" aria-label="Mobile workspace navigation">
           <button
             className={section === 'dashboard' ? 'active' : ''}
@@ -2333,9 +1815,6 @@ function WorkspaceSettings({
           <a href="#settings-documents">
             <CreditCard size={16} /> Invoice defaults
           </a>
-          <a href="#settings-assistant">
-            <Bot size={16} /> Assistant
-          </a>
           <a href="#settings-reminders">
             <Bell size={16} /> Reminders
           </a>
@@ -2393,39 +1872,6 @@ function WorkspaceSettings({
                     onChange={(e) => update('businessName', e.target.value)}
                   />
                 </label>
-              </article>
-              <article className="workspace-settings-card assistant" id="settings-assistant">
-                <header>
-                  <span className="workspace-settings-card-icon">
-                    <Bot size={19} />
-                  </span>
-                  <div>
-                    <h2>Nova personal assistant</h2>
-                    <p>Press-to-talk input and ElevenLabs voice responses.</p>
-                  </div>
-                </header>
-                <label className="settings-switch">
-                  <input
-                    type="checkbox"
-                    checked={preferences.voiceEnabled}
-                    onChange={(e) => update('voiceEnabled', e.target.checked)}
-                  />
-                  <span>Enable microphone mode</span>
-                </label>
-                <div>
-                  <label>
-                    <span>Voice language</span>
-                    <select
-                      value={preferences.voiceLanguage}
-                      onChange={(e) => update('voiceLanguage', e.target.value)}
-                    >
-                      <option value="en-US">English (US)</option>
-                      <option value="en-GB">English (UK)</option>
-                      <option value="en-IN">English (South Asia)</option>
-                      <option value="ta-IN">Tamil</option>
-                    </select>
-                  </label>
-                </div>
               </article>
             </div>
             <div className="workspace-settings-column">
@@ -3122,11 +2568,7 @@ function AttentionCenter({
         eyebrow="PRIORITIES"
         title="Attention center"
         subtitle="Everything overdue, pending or coming up across your workspace."
-      >
-        <button className="button button-outline" onClick={() => onSection('assistant')}>
-          <Sparkles size={16} /> Ask Nova
-        </button>
-      </PageHeading>
+      />
       <section className="attention-summary">
         <article className="urgent">
           <AlertTriangle size={19} />
