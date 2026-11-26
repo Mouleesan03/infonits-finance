@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDownRight,
   ArrowUpRight,
@@ -49,6 +49,7 @@ import { lastCloudSyncKey, LocalCloudSync } from './local-cloud-sync';
 import { AgentLeads } from './agent-leads';
 import { browserClient } from '@/lib/supabase/browser';
 import { buildMobilePreviewData, mobilePreviewSeedVersion } from '@/lib/mobile-preview-data';
+import { projectBalance, projectValueAfterDiscount } from '@/lib/local-project-finance';
 import { StatusSelect } from './ui/status-select';
 import { PageTitle } from './ui/typography';
 import { FormModal } from './ui/form-modal';
@@ -406,10 +407,89 @@ export function LocalFinance() {
   const [profileOpen, setProfileOpen] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [mobilePreview, setMobilePreview] = useState(false);
+  const incomingFinance = useRef<string | null>(null);
 
   useEffect(() => {
     let active = true;
     let savedDate = '';
+    function loadFinance(fromSync = false) {
+      const todayDate = today();
+      const parsed = JSON.parse(localStorage.getItem(storageKey) ?? '{}') as {
+        month?: string;
+        rows?: Array<Partial<LocalRow> & { id: string; project: string; value: number }>;
+        clients?: LocalClient[];
+        expenses?: LocalExpense[];
+        fxRates?: Record<string, number>;
+        fxDate?: string;
+        preferences?: Partial<WorkspacePreferences>;
+      } | null;
+      const snapshot = {
+        month: parsed?.month || todayDate.slice(0, 7),
+        rows: (parsed?.rows ?? [])
+          .map((row) => ({
+            id: row.id,
+            project: row.project,
+            clientId: row.clientId ?? '',
+            value: Number(row.value) || 0,
+            currency: row.currency ?? 'LKR',
+            exchangeRate: Number(row.exchangeRate) || 1,
+            note: row.note ?? '',
+            discount: Number(row.discount) || 0,
+            advance: Number(row.advance) || 0,
+            workDue: Number(row.workDue) || 0,
+            workPaid: Number(row.workPaid) || 0,
+            status: row.status ?? ('Waiting' as const),
+            createdAt: row.createdAt ?? todayDate,
+            startMonth: row.startMonth ?? (row.createdAt ?? todayDate).slice(0, 7),
+            completedMonth: row.completedMonth,
+            recurring: row.recurring ?? false,
+          }))
+          .filter(
+            (row) =>
+              row.project.trim() ||
+              row.value ||
+              row.discount ||
+              row.advance ||
+              row.workDue ||
+              row.workPaid,
+          ),
+        clients: (parsed?.clients ?? []).map((client) => ({
+          ...client,
+          country: client.country ?? '',
+          followUpDate: client.followUpDate ?? '',
+          notes: client.notes ?? '',
+        })),
+        expenses: parsed?.expenses ?? [],
+        fxRates: parsed?.fxRates ?? { LKR: 1 },
+        fxDate: parsed?.fxDate ?? '',
+        preferences: { ...defaultPreferences, ...parsed?.preferences },
+      };
+      // The cloud sync has already stored this snapshot. Don't upload it back as a local edit.
+      if (fromSync) incomingFinance.current = JSON.stringify(snapshot);
+      setMonth(snapshot.month);
+      setRows(snapshot.rows);
+      setClients(snapshot.clients);
+      setExpenses(snapshot.expenses);
+      setFxRates(snapshot.fxRates);
+      setFxDate(snapshot.fxDate);
+      setPreferences(snapshot.preferences);
+      return snapshot.fxDate;
+    }
+
+    function refreshFinance() {
+      try {
+        loadFinance(true);
+      } catch {
+        // A malformed snapshot must not replace the records currently displayed.
+      }
+    }
+
+    function onStorage(event: StorageEvent) {
+      if (event.key === storageKey && event.newValue !== null) refreshFinance();
+    }
+
+    window.addEventListener('infonits:cloud-update', refreshFinance);
+    window.addEventListener('storage', onStorage);
     try {
       const previewQuery = new URLSearchParams(window.location.search);
       const previewSection = previewQuery.get('ui-section');
@@ -431,62 +511,7 @@ export function LocalFinance() {
         localStorage.setItem(officeStorageKey, JSON.stringify(previewData.office));
         localStorage.setItem(previewSeedKey, mobilePreviewSeedVersion);
       }
-      const saved = localStorage.getItem(storageKey);
-      const parsed = saved
-        ? (JSON.parse(saved) as {
-            month?: string;
-            rows?: Array<Partial<LocalRow> & { id: string; project: string; value: number }>;
-            clients?: LocalClient[];
-            expenses?: LocalExpense[];
-            fxRates?: Record<string, number>;
-            fxDate?: string;
-            preferences?: Partial<WorkspacePreferences>;
-          })
-        : null;
-      savedDate = parsed?.fxDate ?? '';
-      setMonth(parsed?.month || today().slice(0, 7));
-      setRows(
-        (parsed?.rows ?? [])
-          .map((row) => ({
-            id: row.id,
-            project: row.project,
-            clientId: row.clientId ?? '',
-            value: Number(row.value) || 0,
-            currency: row.currency ?? 'LKR',
-            exchangeRate: Number(row.exchangeRate) || 1,
-            note: row.note ?? '',
-            discount: Number(row.discount) || 0,
-            advance: Number(row.advance) || 0,
-            workDue: Number(row.workDue) || 0,
-            workPaid: Number(row.workPaid) || 0,
-            status: row.status ?? 'Waiting',
-            createdAt: row.createdAt ?? today(),
-            startMonth: row.startMonth ?? (row.createdAt ?? today()).slice(0, 7),
-            completedMonth: row.completedMonth,
-            recurring: row.recurring ?? false,
-          }))
-          .filter(
-            (row) =>
-              row.project.trim() ||
-              row.value ||
-              row.discount ||
-              row.advance ||
-              row.workDue ||
-              row.workPaid,
-          ),
-      );
-      setClients(
-        (parsed?.clients ?? []).map((client) => ({
-          ...client,
-          country: client.country ?? '',
-          followUpDate: client.followUpDate ?? '',
-          notes: client.notes ?? '',
-        })),
-      );
-      setExpenses(parsed?.expenses ?? []);
-      setFxRates(parsed?.fxRates ?? { LKR: 1 });
-      setFxDate(savedDate);
-      setPreferences({ ...defaultPreferences, ...parsed?.preferences });
+      savedDate = loadFinance();
       setFxStatus(savedDate ? 'saved' : 'loading');
       setOfficeOverview(readOfficeOverview());
       setSeenNotifications(
@@ -526,15 +551,26 @@ export function LocalFinance() {
     void refreshRates();
     return () => {
       active = false;
+      window.removeEventListener('infonits:cloud-update', refreshFinance);
+      window.removeEventListener('storage', onStorage);
     };
   }, []);
 
   useEffect(() => {
-    if (loaded)
-      localStorage.setItem(
-        storageKey,
-        JSON.stringify({ month, rows, clients, expenses, fxRates, fxDate, preferences }),
-      );
+    if (!loaded) return;
+    const snapshot = JSON.stringify({
+      month,
+      rows,
+      clients,
+      expenses,
+      fxRates,
+      fxDate,
+      preferences,
+    });
+    const receivedSnapshot = incomingFinance.current;
+    incomingFinance.current = null;
+    if (snapshot === receivedSnapshot) return;
+    localStorage.setItem(storageKey, snapshot);
     window.dispatchEvent(new Event('infonits:local-change'));
   }, [clients, expenses, fxDate, fxRates, loaded, month, preferences, rows]);
 
@@ -656,7 +692,7 @@ export function LocalFinance() {
   const effectiveRows = useMemo(
     () =>
       rows.map((row) => {
-        const value = localValue(row.value, row.exchangeRate);
+        const value = localValue(projectValueAfterDiscount(row), row.exchangeRate);
         const recordedReceived = localValue(row.advance, row.exchangeRate);
         const receivedLkr = Math.max(recordedReceived, paidInvoiceTotals.get(row.id) ?? 0);
         const receivedOriginal = row.exchangeRate ? receivedLkr / row.exchangeRate : row.advance;
@@ -693,12 +729,14 @@ export function LocalFinance() {
         const workLkr = localValue(row.workDue + row.workPaid, row.exchangeRate);
         return {
           value: sum.value + valueLkr,
+          valueAfterDiscount:
+            sum.valueAfterDiscount + localValue(projectValueAfterDiscount(row), row.exchangeRate),
           received: sum.received + receivedLkr,
           work: sum.work + workLkr,
-          remaining: sum.remaining + valueLkr - receivedLkr - workLkr,
+          remaining: sum.remaining + projectBalance(row).lkr,
         };
       },
-      { value: 0, received: 0, work: 0, remaining: 0 },
+      { value: 0, valueAfterDiscount: 0, received: 0, work: 0, remaining: 0 },
     );
     const expenseTotal = expenses.reduce(
       (sum, expense) => sum + localValue(expense.amount, expense.exchangeRate),
@@ -716,7 +754,7 @@ export function LocalFinance() {
       ...projects,
       received: projects.received + additionalIncome,
       expenses: expenseTotal + additionalExpenses,
-      net: projects.value - projects.work - expenseTotal - additionalExpenses,
+      net: projects.valueAfterDiscount - projects.work - expenseTotal - additionalExpenses,
     };
   }, [expenses, monthRows, officeOverview.payments]);
 
@@ -2194,11 +2232,10 @@ function ProjectDetail({
   const value = localValue(row.value, row.exchangeRate);
   const received = row.receivedLkr ?? localValue(row.advance, row.exchangeRate);
   const work = localValue(row.workDue + row.workPaid, row.exchangeRate);
-  const remaining = value - received - work;
+  const balance = projectBalance(row);
   const projectRate = row.exchangeRate || rates[row.currency] || 1;
   const receivedOriginal = received / projectRate;
   const workOriginal = work / projectRate;
-  const remainingOriginal = remaining / projectRate;
   const invoiceIds = new Set(invoices.map((invoice) => invoice.id));
   const projectPayments = payments
     .filter(
@@ -2274,8 +2311,8 @@ function ProjectDetail({
           </article>
           <article className="highlight">
             <span>For me</span>
-            <strong>{compactCurrency(remainingOriginal, row.currency)}</strong>
-            <small>{compactMoney(remaining)}</small>
+            <strong>{compactCurrency(balance.original, row.currency)}</strong>
+            <small>{compactMoney(balance.lkr)}</small>
           </article>
         </div>
         <dl className="local-detail-list">
@@ -3082,7 +3119,10 @@ function Dashboard({
             {rows.slice(0, 4).map((row, index) => {
               const value = localValue(row.value, row.exchangeRate);
               const received = row.receivedLkr ?? localValue(row.advance, row.exchangeRate);
-              const profit = value - localValue(row.workDue + row.workPaid, row.exchangeRate);
+              const profit = localValue(
+                projectValueAfterDiscount(row) - row.workDue - row.workPaid,
+                row.exchangeRate,
+              );
               const projectRate = row.exchangeRate || rates[row.currency] || 1;
               return (
                 <button key={row.id} onClick={() => onSection('projects')}>
@@ -3382,7 +3422,7 @@ function ProjectTable({
         advance: sum.advance + advance,
         workDue: sum.workDue + workDue,
         workPaid: sum.workPaid + workPaid,
-        mine: sum.mine + value - advance - workDue - workPaid,
+        mine: sum.mine + projectBalance(row).lkr,
       };
     },
     { value: 0, advance: 0, workDue: 0, workPaid: 0, mine: 0 },
@@ -3413,13 +3453,13 @@ function ProjectTable({
           const workCost = row.workDue + row.workPaid;
           const received = row.receivedLkr ?? localValue(row.advance, row.exchangeRate);
           const workCostLkr = localValue(workCost, row.exchangeRate);
-          const balance = row.value - row.advance - workCost;
-          const balanceLkr = value - received - workCostLkr;
+          const balance = projectBalance(row);
+          const netValueLkr = localValue(projectValueAfterDiscount(row), row.exchangeRate);
           const progress =
             row.status === 'Paid'
               ? 100
-              : value > 0
-                ? Math.min(100, Math.max(0, Math.round((received / value) * 100)))
+              : netValueLkr > 0
+                ? Math.min(100, Math.max(0, Math.round((received / netValueLkr) * 100)))
                 : 0;
           const client = clients.find((item) => item.id === row.clientId);
           const clientName = client ? clientLabel(client) : '';
@@ -3464,11 +3504,11 @@ function ProjectTable({
                   </strong>
                   <small>{compactMoney(workCostLkr)}</small>
                 </div>
-                <div className={`local-project-value ${balanceLkr < 0 ? 'negative' : 'profit'}`}>
+                <div className={`local-project-value ${balance.lkr < 0 ? 'negative' : 'profit'}`}>
                   <strong>
-                    {row.currency} {compactNumber(balance)}
+                    {row.currency} {compactNumber(balance.original)}
                   </strong>
-                  <small>{compactMoney(balanceLkr)}</small>
+                  <small>{compactMoney(balance.lkr)}</small>
                 </div>
               </div>
               <div className="local-project-status">
@@ -3692,24 +3732,8 @@ function ProjectTable({
                       </fieldset>
                       <div className="local-project-edit-summary" aria-label="Project balance">
                         <span>Current balance</span>
-                        <strong>
-                          {compactCurrency(
-                            row.value -
-                              (row.receivedLkr
-                                ? row.receivedLkr / (row.exchangeRate || 1)
-                                : row.advance) -
-                              row.workDue -
-                              row.workPaid,
-                            row.currency,
-                          )}
-                        </strong>
-                        <small>
-                          {money(
-                            localValue(row.value, row.exchangeRate) -
-                              (row.receivedLkr ?? localValue(row.advance, row.exchangeRate)) -
-                              localValue(row.workDue + row.workPaid, row.exchangeRate),
-                          )}
-                        </small>
+                        <strong>{compactCurrency(balance.original, row.currency)}</strong>
+                        <small>{money(balance.lkr)}</small>
                       </div>
                       <div className="local-modal-actions">
                         <button
