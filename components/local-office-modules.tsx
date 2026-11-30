@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Archive,
@@ -2554,6 +2554,33 @@ async function imageDataUrl(path: string) {
   });
 }
 
+function invoiceClientName(client: ClientRef | undefined) {
+  return client?.name?.trim() || 'Client';
+}
+
+function invoiceCurrency(item: SalesDocument, value: number) {
+  return `${item.currency} ${value.toLocaleString('en-US', { maximumFractionDigits: 2 })}`;
+}
+
+function invoiceAmountLabel(item: SalesDocument) {
+  return item.status === 'Paid' ? 'Amount billed' : 'Balance due';
+}
+
+function invoiceSummary(item: SalesDocument): Array<[string, string]> {
+  const discount = item.discount ?? 0;
+  const taxRate = item.taxRate ?? 0;
+  const tax = item.amount * (taxRate / 100);
+  const advance = item.advance ?? 0;
+  const rows: Array<[string, string]> = [['Subtotal', invoiceCurrency(item, item.amount)]];
+  if (discount) rows.push(['Discount', `- ${invoiceCurrency(item, discount)}`]);
+  if (taxRate) rows.push([`Tax (${taxRate}%)`, invoiceCurrency(item, tax)]);
+  if (advance) {
+    rows.push(['Invoice total', invoiceCurrency(item, item.amount + tax - discount)]);
+    rows.push(['Advance paid', `- ${invoiceCurrency(item, advance)}`]);
+  }
+  return rows;
+}
+
 export async function createInvoicePdf(
   item: SalesDocument,
   client: ClientRef | undefined,
@@ -2561,188 +2588,197 @@ export async function createInvoicePdf(
 ) {
   const { jsPDF } = await import('jspdf');
   const pdf = new jsPDF({ unit: 'mm', format: 'a4' });
-  const subtotal = item.amount;
-  const tax = subtotal * ((item.taxRate ?? 0) / 100);
+  const ink = '#102847';
+  const muted = '#50637a';
+  const blue = '#205fba';
+  const line = '#dbe6f1';
+  const left = 17;
+  const right = 193;
   const total = documentTotal(item);
-  const currency = (value: number) =>
-    `${item.currency} ${value.toLocaleString('en-US', { maximumFractionDigits: 2 })}`;
-  const clientName = client?.name ?? 'Client';
+  const summary = invoiceSummary(item);
 
-  pdf.setFillColor(244, 249, 255);
-  pdf.rect(0, 0, 210, 43, 'F');
-  pdf.setFillColor(38, 126, 230);
-  pdf.rect(0, 0, 210, 4, 'F');
+  function font(size: number, color = ink, bold = false) {
+    pdf.setFont('helvetica', bold ? 'bold' : 'normal');
+    pdf.setFontSize(size);
+    pdf.setTextColor(color);
+  }
+
+  function rule(y: number) {
+    pdf.setDrawColor(line);
+    pdf.line(left, y, right, y);
+  }
+
+  pdf.setFillColor('#edf5ff');
+  pdf.rect(0, 0, 210, 3, 'F');
+  pdf.setFillColor(blue);
+  pdf.rect(left, 0, 42, 3, 'F');
   try {
     const logo = await imageDataUrl('/infonits-logo.png');
-    pdf.addImage(logo, 'PNG', 16, 13, 58, 11.6);
+    const { width, height } = pdf.getImageProperties(logo);
+    const logoWidth = 57;
+    pdf.addImage(logo, 'PNG', left, 16, logoWidth, (logoWidth * height) / width);
   } catch {
-    pdf.setTextColor(20, 56, 94);
-    pdf.setFont('helvetica', 'bold');
-    pdf.setFontSize(24);
-    pdf.text('infonits', 16, 23);
+    font(24, ink, true);
+    pdf.text('infonits', left, 26);
   }
-  pdf.setTextColor(20, 56, 94);
-  pdf.setFont('helvetica', 'bold');
-  pdf.setFontSize(22);
-  pdf.text('INVOICE', 194, 24, { align: 'right' });
-  pdf.setFontSize(8);
-  pdf.setFont('helvetica', 'normal');
-  pdf.text(item.number, 194, 31, { align: 'right' });
-  pdf.setFillColor(33, 164, 116);
-  pdf.roundedRect(166, 34, 28, 6, 3, 3, 'F');
-  pdf.setTextColor(255, 255, 255);
-  pdf.setFont('helvetica', 'bold');
-  pdf.setFontSize(6.5);
-  pdf.text(item.status.toUpperCase(), 180, 38, { align: 'center' });
 
-  pdf.setTextColor(77, 96, 120);
-  pdf.setFontSize(7);
-  pdf.text('ISSUED BY', 16, 55);
-  pdf.setTextColor(20, 40, 66);
-  pdf.setFontSize(12);
-  pdf.setFont('helvetica', 'bold');
-  pdf.text('Infonits (Pvt) Ltd', 16, 63);
-  pdf.setFontSize(8);
-  pdf.setFont('helvetica', 'normal');
-  pdf.setTextColor(83, 101, 124);
-  pdf.text('Jaffna, Sri Lanka', 16, 70);
-  pdf.text('hello@infonits.io  |  www.infonits.io', 16, 76);
+  font(28, ink, true);
+  pdf.text('Invoice', right, 24, { align: 'right' });
+  font(9, blue, true);
+  pdf.text(item.number, right, 31, { align: 'right' });
+  font(7.5, ink, true);
+  const badge = item.status.toUpperCase();
+  const badgeWidth = pdf.getTextWidth(badge) + 8;
+  const status = item.status.toLowerCase();
+  const badgeColor = status === 'paid' ? '#dcf5e9' : status === 'overdue' ? '#fce8e8' : '#edf4ff';
+  pdf.setFillColor(badgeColor);
+  pdf.roundedRect(right - badgeWidth, 35, badgeWidth, 6.5, 3, 3, 'F');
+  pdf.text(badge, right - badgeWidth / 2, 39.3, { align: 'center' });
+  rule(48);
 
-  const meta = [
-    ['Invoice number', item.number],
+  font(7.5, muted, true);
+  pdf.text('ISSUED BY', left, 58);
+  pdf.text('BILL TO', 78, 58);
+  font(10.5, ink, true);
+  pdf.text('Infonits (Pvt) Ltd', left, 65);
+  const recipient: string[] = pdf.splitTextToSize(invoiceClientName(client), 46);
+  pdf.text(recipient, 78, 65, { lineHeightFactor: 1.2 });
+  font(8, muted);
+  pdf.text(['Jaffna, Sri Lanka', 'hello@infonits.io'], left, 71, { lineHeightFactor: 1.35 });
+
+  const metadata = [
     ['Issue date', item.issueDate],
     ['Due date', item.dueDate],
   ];
-  if (item.serviceMonth) meta.push(['Service period', formatWorkspaceMonth(item.serviceMonth)]);
-  meta.forEach(([label, value], index) => {
-    const y = 55 + index * (item.serviceMonth ? 8 : 10);
-    pdf.setTextColor(104, 120, 141);
-    pdf.setFont('helvetica', 'normal');
-    pdf.setFontSize(7);
-    pdf.text(label, 128, y);
-    pdf.setTextColor(25, 45, 70);
-    pdf.setFont('helvetica', 'bold');
-    pdf.setFontSize(8.5);
-    pdf.text(value, 194, y, { align: 'right' });
+  if (item.serviceMonth) metadata.push(['Service period', formatWorkspaceMonth(item.serviceMonth)]);
+  metadata.forEach(([label, value], index) => {
+    const y = 58 + index * 7;
+    font(8, muted);
+    pdf.text(label, 132, y);
+    font(8.5, ink, true);
+    pdf.text(value, right, y, { align: 'right' });
   });
 
-  pdf.setFillColor(241, 246, 252);
-  pdf.roundedRect(16, 86, 178, 35, 3, 3, 'F');
-  pdf.setTextColor(75, 96, 121);
-  pdf.setFont('helvetica', 'bold');
-  pdf.setFontSize(7);
-  pdf.text('BILL TO', 22, 96);
-  pdf.setTextColor(21, 42, 68);
-  pdf.setFontSize(12);
-  pdf.text(clientName, 22, 105);
-  pdf.setFont('helvetica', 'normal');
-  pdf.setFontSize(7.5);
-  pdf.setTextColor(82, 101, 125);
-  const clientLines = [client?.company, client?.email, client?.phone].filter(Boolean) as string[];
-  pdf.text(clientLines.length ? clientLines : ['Client account'], 22, 112);
-  pdf.setTextColor(75, 96, 121);
-  pdf.setFont('helvetica', 'bold');
-  pdf.setFontSize(7);
-  pdf.text('PROJECT', 128, 96);
-  pdf.setTextColor(21, 42, 68);
-  pdf.setFontSize(9);
-  pdf.text(project, 128, 105, { maxWidth: 60 });
+  let y = Math.max(91, 75 + recipient.length * 4.5);
+  const pageBottom = 266;
 
-  pdf.setTextColor(21, 42, 68);
-  pdf.setFontSize(10);
-  pdf.text('Services & deliverables', 16, 135);
-  pdf.setFillColor(15, 37, 68);
-  pdf.roundedRect(16, 140, 178, 11, 2, 2, 'F');
-  pdf.setTextColor(255, 255, 255);
-  pdf.setFontSize(7);
-  pdf.text('DESCRIPTION', 22, 147);
-  pdf.text('QTY', 132, 147, { align: 'right' });
-  pdf.text('RATE', 162, 147, { align: 'right' });
-  pdf.text('AMOUNT', 188, 147, { align: 'right' });
-
-  pdf.setTextColor(21, 42, 68);
-  pdf.setFontSize(8.5);
-  pdf.setFont('helvetica', 'bold');
-  pdf.text(project, 22, 161, { maxWidth: 96 });
-  pdf.setFont('helvetica', 'normal');
-  pdf.setTextColor(100, 116, 137);
-  pdf.setFontSize(7);
-  pdf.text(
-    pdf.splitTextToSize(item.description || 'Professional services', 96).slice(0, 2),
-    22,
-    168,
-    { lineHeightFactor: 1.15 },
-  );
-  pdf.setTextColor(39, 56, 78);
-  pdf.setFontSize(8);
-  pdf.text('1', 132, 161, { align: 'right' });
-  pdf.text(currency(subtotal), 162, 161, { align: 'right' });
-  pdf.setFont('helvetica', 'bold');
-  pdf.text(currency(subtotal), 188, 161, { align: 'right' });
-  pdf.setDrawColor(222, 229, 238);
-  pdf.line(16, 176, 194, 176);
-
-  const summaryRows = [
-    ['Subtotal', currency(subtotal)],
-    ['Discount', `- ${currency(item.discount ?? 0)}`],
-    [`Tax (${item.taxRate ?? 0}%)`, currency(tax)],
-    ['Invoice total', currency(subtotal + tax - (item.discount ?? 0))],
-    ['Advance paid', `- ${currency(item.advance ?? 0)}`],
-  ];
-  summaryRows.forEach(([label, value], index) => {
-    const y = 187 + index * 7;
-    pdf.setFont('helvetica', index === 3 ? 'bold' : 'normal');
-    pdf.setFontSize(index === 3 ? 8.5 : 8);
-    pdf.setTextColor(92, 108, 129);
-    pdf.text(label, 126, y);
-    pdf.setTextColor(35, 52, 75);
-    pdf.text(value, 194, y, { align: 'right' });
-  });
-
-  pdf.setTextColor(75, 96, 121);
-  pdf.setFont('helvetica', 'bold');
-  pdf.setFontSize(7);
-  pdf.text('PAYMENT NOTE', 16, 187);
-  pdf.setTextColor(75, 92, 114);
-  pdf.setFont('helvetica', 'normal');
-  pdf.setFontSize(8);
-  pdf.text(item.notes || 'Payment is due within 10 days of the invoice date.', 16, 195, {
-    maxWidth: 86,
-  });
-  pdf.text(`Use ${item.number} as the payment reference.`, 16, 211, { maxWidth: 86 });
-
-  pdf.setFillColor(31, 112, 198);
-  pdf.roundedRect(120, 224, 74, 20, 3, 3, 'F');
-  pdf.setTextColor(255, 255, 255);
-  pdf.setFont('helvetica', 'bold');
-  pdf.setFontSize(7);
-  pdf.text('BALANCE DUE', 126, 232);
-  pdf.setFontSize(13);
-  pdf.text(currency(total), 188, 238, { align: 'right' });
-
-  pdf.setFillColor(244, 247, 251);
-  pdf.roundedRect(16, 224, 94, 32, 3, 3, 'F');
-  pdf.setTextColor(21, 42, 68);
-  pdf.setFontSize(8.5);
-  pdf.text(item.includeBankDetails ? 'BANK DETAILS' : 'Payment reference', 22, 234);
-  pdf.setTextColor(83, 101, 124);
-  pdf.setFont('helvetica', 'normal');
-  pdf.setFontSize(7.5);
-  if (item.includeBankDetails && item.bankDetails) {
-    pdf.text(pdf.splitTextToSize(item.bankDetails, 82).slice(0, 3), 22, 242, {
-      lineHeightFactor: 1.25,
-    });
-  } else {
-    pdf.text(`${item.number}  |  hello@infonits.io`, 22, 243);
-    pdf.text(`Recorded value: ${money(lkr(total, item.exchangeRate))}`, 22, 250);
+  function nextPage() {
+    pdf.addPage();
+    font(9, ink, true);
+    pdf.text('Infonits', left, 16);
+    pdf.text(item.number, right, 16, { align: 'right' });
+    rule(21);
+    y = 28;
   }
 
-  pdf.setDrawColor(222, 229, 238);
-  pdf.line(16, 276, 194, 276);
-  pdf.setTextColor(97, 112, 132);
-  pdf.setFontSize(7);
-  pdf.text('CREATED WITH CARE BY INFONITS', 16, 284);
-  pdf.text('hello@infonits.io  |  www.infonits.io', 194, 284, { align: 'right' });
+  function writeLines(
+    lines: string[],
+    x: number,
+    step: number,
+    size: number,
+    color = ink,
+    bold = false,
+  ) {
+    font(size, color, bold);
+    for (const text of lines) {
+      if (y > pageBottom) {
+        nextPage();
+        font(size, color, bold);
+      }
+      if (text) pdf.text(text, x, y);
+      y += step;
+    }
+  }
+
+  font(11, ink, true);
+  pdf.text('Services & deliverables', left, y);
+  y += 4;
+  pdf.setFillColor('#eef4fb');
+  pdf.roundedRect(left, y, right - left, 10, 2, 2, 'F');
+  font(7.5, ink, true);
+  pdf.text('DESCRIPTION', left + 4, y + 6.5);
+  pdf.text('QTY', 130, y + 6.5, { align: 'right' });
+  pdf.text('RATE', 158, y + 6.5, { align: 'right' });
+  pdf.text('AMOUNT', right - 4, y + 6.5, { align: 'right' });
+  y += 17;
+  font(8.5);
+  pdf.text('1', 130, y, { align: 'right' });
+  pdf.text(invoiceCurrency(item, item.amount), 158, y, { align: 'right' });
+  font(8.5, ink, true);
+  pdf.text(invoiceCurrency(item, item.amount), right - 4, y, { align: 'right' });
+  font(10, ink, true);
+  writeLines(pdf.splitTextToSize(project, 98), left + 4, 4.5, 10, ink, true);
+  y += 1.5;
+  font(8.5, muted);
+  writeLines(
+    pdf.splitTextToSize(item.description || 'Professional services', 98),
+    left + 4,
+    4.2,
+    8.5,
+    muted,
+  );
+  rule(y + 1);
+  y += 12;
+
+  const summaryHeight = summary.length * 7 + 22;
+  if (y + summaryHeight > pageBottom) nextPage();
+  const recapTop = y;
+  summary.forEach(([label, value], index) => {
+    const rowY = recapTop + index * 7;
+    font(8.5, muted);
+    pdf.text(label, 116, rowY);
+    font(8.5, ink, true);
+    pdf.text(value, right, rowY, { align: 'right' });
+  });
+
+  const balanceTop = recapTop + summary.length * 7;
+  pdf.setFillColor(blue);
+  pdf.roundedRect(112, balanceTop, 81, 17, 2.5, 2.5, 'F');
+  font(7.5, '#ffffff', true);
+  pdf.text(invoiceAmountLabel(item).toUpperCase(), 117, balanceTop + 6);
+  font(13, '#ffffff', true);
+  pdf.text(invoiceCurrency(item, total), right - 5, balanceTop + 12.4, { align: 'right' });
+
+  font(7.5, muted, true);
+  pdf.text('PAYMENT NOTE', left, y);
+  y += 6;
+  font(8.5, muted);
+  writeLines(
+    pdf.splitTextToSize(item.notes || 'Payment is due within 10 days of the invoice date.', 85),
+    left,
+    4.2,
+    8.5,
+    muted,
+  );
+  y += 4;
+  if (y > pageBottom - 13) nextPage();
+  font(7.5, muted, true);
+  pdf.text('PAYMENT REFERENCE', left, y);
+  y += 6;
+  font(9, ink, true);
+  pdf.text(item.number, left, y);
+  if (item.includeBankDetails && item.bankDetails) {
+    y += 9;
+    if (y > pageBottom - 8) nextPage();
+    font(7.5, muted, true);
+    pdf.text('BANK DETAILS', left, y);
+    y += 6;
+    font(8.5, muted);
+    writeLines(pdf.splitTextToSize(item.bankDetails, 85), left, 4.2, 8.5, muted);
+  }
+  if (item.currency !== 'LKR') {
+    y += 6;
+    writeLines([`LKR equivalent: ${money(lkr(total, item.exchangeRate))}`], left, 4.2, 8.5, muted);
+  }
+
+  const pages = pdf.getNumberOfPages();
+  for (let page = 1; page <= pages; page++) {
+    pdf.setPage(page);
+    rule(278);
+    font(7.5, muted);
+    pdf.text('hello@infonits.io  |  www.infonits.io', left, 284);
+    if (pages > 1) pdf.text(`${page} / ${pages}`, right, 284, { align: 'right' });
+  }
   return pdf;
 }
 
@@ -2767,7 +2803,6 @@ function InvoicePreview({
   onClose: () => void;
 }) {
   const subtotal = item.amount;
-  const tax = subtotal * ((item.taxRate ?? 0) / 100);
   const total = documentTotal(item);
   return (
     <div className="local-modal-layer" role="presentation" onMouseDown={onClose}>
@@ -2798,9 +2833,9 @@ function InvoicePreview({
               <img src="/infonits-logo.png" alt="Infonits" />
             </div>
             <div>
-              <strong>INVOICE</strong>
+              <strong>Invoice</strong>
               <span>{item.number}</span>
-              <em>{item.status}</em>
+              <em data-status={item.status.toLowerCase()}>{item.status}</em>
             </div>
           </div>
           <div className="invoice-a4-meta">
@@ -2811,13 +2846,13 @@ function InvoicePreview({
                 Jaffna, Sri Lanka
                 <br />
                 hello@infonits.io
-                <br />
-                www.infonits.io
               </p>
             </div>
+            <div>
+              <span>Bill to</span>
+              <strong>{invoiceClientName(client)}</strong>
+            </div>
             <dl>
-              <dt>Invoice number</dt>
-              <dd>{item.number}</dd>
               <dt>Issue date</dt>
               <dd>{item.issueDate}</dd>
               <dt>Due date</dt>
@@ -2830,17 +2865,6 @@ function InvoicePreview({
               )}
             </dl>
           </div>
-          <div className="invoice-a4-billto">
-            <div>
-              <span>Bill to</span>
-              <strong>{client?.name ?? 'Client'}</strong>
-              <p>{[client?.company, client?.email, client?.phone].filter(Boolean).join(' · ')}</p>
-            </div>
-            <div>
-              <span>Project</span>
-              <strong>{project}</strong>
-            </div>
-          </div>
           <div className="invoice-a4-services">
             <h3>Services &amp; deliverables</h3>
             <div className="invoice-a4-table-head">
@@ -2851,68 +2875,46 @@ function InvoicePreview({
             </div>
             <div className="invoice-a4-table-row">
               <span>
-                <b>01</b>
                 <strong>{project}</strong>
                 <small>{item.description || 'Professional services'}</small>
               </span>
               <span>1</span>
-              <span>
-                {item.currency} {subtotal.toLocaleString()}
-              </span>
-              <strong>
-                {item.currency} {subtotal.toLocaleString()}
-              </strong>
+              <span>{invoiceCurrency(item, subtotal)}</span>
+              <strong>{invoiceCurrency(item, subtotal)}</strong>
             </div>
           </div>
           <div className="invoice-a4-recap">
             <div>
               <span>Payment note</span>
               <p>{item.notes || 'Payment is due within 10 days of the invoice date.'}</p>
-              <p>
-                Use <strong>{item.number}</strong> as the payment reference.
-              </p>
+              <div className="invoice-a4-payment">
+                <div>
+                  <span>Payment reference</span>
+                  <strong>{item.number}</strong>
+                </div>
+                {item.includeBankDetails && item.bankDetails && (
+                  <div>
+                    <span>Bank details</span>
+                    <p>{item.bankDetails}</p>
+                  </div>
+                )}
+              </div>
             </div>
             <div className="invoice-a4-totals">
-              <span>Subtotal</span>
-              <b>
-                {item.currency} {subtotal.toLocaleString()}
-              </b>
-              <span>Discount</span>
-              <b>
-                − {item.currency} {(item.discount ?? 0).toLocaleString()}
-              </b>
-              <span>Tax ({item.taxRate ?? 0}%)</span>
-              <b>
-                {item.currency} {tax.toLocaleString()}
-              </b>
-              <span>Advance paid</span>
-              <b>
-                − {item.currency} {(item.advance ?? 0).toLocaleString()}
-              </b>
-              <strong>Balance due</strong>
-              <strong>
-                {item.currency} {total.toLocaleString()}
-              </strong>
-            </div>
-          </div>
-          <div className="invoice-a4-payment">
-            <div>
-              <span>{item.includeBankDetails ? 'Bank details' : 'Payment reference'}</span>
-              {item.includeBankDetails && item.bankDetails ? (
-                <p>{item.bankDetails}</p>
-              ) : (
-                <strong>{item.number}</strong>
+              {invoiceSummary(item).map(([label, value]) => (
+                <Fragment key={label}>
+                  <span>{label}</span>
+                  <b>{value}</b>
+                </Fragment>
+              ))}
+              <strong>{invoiceAmountLabel(item)}</strong>
+              <strong>{invoiceCurrency(item, total)}</strong>
+              {item.currency !== 'LKR' && (
+                <small>LKR equivalent · {money(lkr(total, item.exchangeRate))}</small>
               )}
-            </div>
-            <div>
-              <span>Recorded LKR value</span>
-              <strong>{money(lkr(total, item.exchangeRate))}</strong>
             </div>
           </div>
           <div className="invoice-a4-footer">
-            <span>
-              CREATED WITH CARE BY <strong>INFONITS</strong>
-            </span>
             <span>hello@infonits.io · www.infonits.io</span>
           </div>
         </div>
