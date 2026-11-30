@@ -25,6 +25,24 @@ export function projectValueAfterDiscount(project: Pick<ProjectAmounts, 'value' 
   return Math.max(0, project.value - (project.discount ?? 0));
 }
 
+export function projectCompletionMonth(
+  project: {
+    recurring: boolean;
+    status: ProjectPaymentStatus;
+    startMonth: string;
+    completedMonth?: string;
+  },
+  lastReceiptMonth?: string,
+) {
+  if (project.recurring || project.status !== 'Paid') return undefined;
+  return (
+    project.completedMonth ??
+    (lastReceiptMonth && lastReceiptMonth > project.startMonth
+      ? lastReceiptMonth
+      : project.startMonth)
+  );
+}
+
 export function projectBalance(project: ProjectAmounts) {
   const rate = project.exchangeRate || 1;
   const receivedLkr = project.receivedLkr ?? project.advance * rate;

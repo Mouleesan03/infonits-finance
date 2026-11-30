@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   projectBalance,
+  projectCompletionMonth,
   projectValueAfterDiscount,
   resolveProjectPaymentStatus,
 } from '@/lib/local-project-finance';
@@ -45,5 +46,16 @@ describe('local project finance', () => {
       lkr: 210_000,
     });
     expect(projectValueAfterDiscount({ value: 100, discount: 150 })).toBe(0);
+  });
+
+  it('uses a one-off project’s completion month and keeps recurring work active after payment', () => {
+    const oneOff = { recurring: false, status: 'Paid' as const, startMonth: '2026-10' };
+    expect(projectCompletionMonth(oneOff, '2026-11')).toBe('2026-11');
+    expect(projectCompletionMonth({ ...oneOff, completedMonth: '2026-12' }, '2026-11')).toBe(
+      '2026-12',
+    );
+    expect(projectCompletionMonth(oneOff)).toBe('2026-10');
+    expect(projectCompletionMonth({ ...oneOff, status: 'Waiting' })).toBeUndefined();
+    expect(projectCompletionMonth({ ...oneOff, recurring: true }, '2026-11')).toBeUndefined();
   });
 });

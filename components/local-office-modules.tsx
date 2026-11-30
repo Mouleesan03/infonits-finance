@@ -61,6 +61,8 @@ import {
 import { PageTitle } from './ui/typography';
 import { FormModal } from './ui/form-modal';
 import { DescriptionAssistant } from './ui/description-assistant';
+import { formatWorkspaceMonth, workspaceToday as today } from '@/lib/workspace-date';
+import { projectValueAfterDiscount } from '@/lib/local-project-finance';
 
 export type OfficeSection =
   | 'calendar'
@@ -90,6 +92,7 @@ type ProjectRef = {
   currency: string;
   exchangeRate: number;
   note?: string;
+  recurring?: boolean;
   discount?: number;
   advance: number;
   workDue: number;
@@ -113,6 +116,7 @@ type SalesDocument = {
   clientId: string;
   projectId: string;
   issueDate: string;
+  serviceMonth?: string;
   dueDate: string;
   amount: number;
   currency: string;
@@ -260,7 +264,6 @@ type Store = {
 };
 
 const storeKey = 'infonits-finance-office-v1';
-const today = () => new Date().toISOString().slice(0, 10);
 const thisMonth = () => today().slice(0, 7);
 const addDays = (date: string, days: number) => {
   const value = new Date(`${date}T00:00:00Z`);
@@ -1108,25 +1111,31 @@ function SalesDocuments({
   onPaymentsChange: (items: Payment[]) => void;
   onRecurringChange: (items: RecurringInvoice[]) => void;
 }) {
-  const [draft, setDraft] = useState({
-    clientId: '',
-    projectId: '',
-    issueDate: today(),
-    dueDate: addDays(today(), 10),
-    amount: '',
-    currency: 'LKR',
-    status: kind === 'Invoice' ? 'Pending' : 'Draft',
-    taxRate: '0',
-    discount: '0',
-    advance: '0',
-    description: '',
-    notes:
-      kind === 'Invoice'
-        ? (invoiceDefaults?.notes ?? 'Payment is due within 10 days of the invoice date.')
-        : '',
-    includeBankDetails: kind === 'Invoice' && (invoiceDefaults?.includeBankDetails ?? false),
-    bankDetails: kind === 'Invoice' ? (invoiceDefaults?.bankDetails ?? '') : '',
-  });
+  function newDocumentDraft() {
+    const issueDate = today();
+    return {
+      clientId: '',
+      projectId: '',
+      issueDate,
+      serviceMonth: '',
+      dueDate: addDays(issueDate, 10),
+      amount: '',
+      currency: 'LKR',
+      status: kind === 'Invoice' ? 'Pending' : 'Draft',
+      taxRate: '0',
+      discount: '0',
+      advance: '0',
+      description: '',
+      notes:
+        kind === 'Invoice'
+          ? (invoiceDefaults?.notes ?? 'Payment is due within 10 days of the invoice date.')
+          : '',
+      includeBankDetails: kind === 'Invoice' && (invoiceDefaults?.includeBankDetails ?? false),
+      bankDetails: kind === 'Invoice' ? (invoiceDefaults?.bankDetails ?? '') : '',
+    };
+  }
+
+  const [draft, setDraft] = useState(newDocumentDraft);
   const [preview, setPreview] = useState<SalesDocument | null>(null);
   const [editingId, setEditingId] = useState('');
   const [statusFilter, setStatusFilter] = useState('All');
@@ -1167,7 +1176,7 @@ function SalesDocuments({
             currency: project.currency,
             description: project.note ?? '',
             discount: String(project.discount ?? 0),
-            advance: String(project.advance ?? 0),
+            advance: String(project.recurring ? 0 : (project.advance ?? 0)),
           }
         : { ...current, projectId },
     );
@@ -1197,6 +1206,7 @@ function SalesDocuments({
         clientId: editItem.clientId,
         projectId: editItem.projectId,
         issueDate: editItem.issueDate,
+        serviceMonth: editItem.serviceMonth ?? '',
         dueDate: editItem.dueDate,
         amount: String(editItem.amount),
         currency: editItem.currency,
@@ -1263,10 +1273,16 @@ function SalesDocuments({
   const sentPercent = ((statusCounts.Sent ?? 0) / invoiceCount) * 100;
   const pendingPercent = ((statusCounts.Pending ?? 0) / invoiceCount) * 100;
   const overduePercent = ((statusCounts.Overdue ?? 0) / invoiceCount) * 100;
+  function resetDocumentForm(open: boolean) {
+    setDraft(newDocumentDraft());
+    setEditingId('');
+    setFormOpen(open);
+  }
+
   function submit(event: React.FormEvent) {
     event.preventDefault();
     const amount = Number(draft.amount);
-    if (!draft.clientId || !Number.isFinite(amount) || amount <= 0) return;
+    if (!draft.clientId || !draft.issueDate || !Number.isFinite(amount) || amount <= 0) return;
     const existing = items.find((item) => item.id === editingId);
     const nextDocument: SalesDocument = {
       ...existing,
@@ -1276,6 +1292,10 @@ function SalesDocuments({
       clientId: draft.clientId,
       projectId: draft.projectId,
       issueDate: draft.issueDate,
+      serviceMonth:
+        kind === 'Invoice' && /^\d{4}-(0[1-9]|1[0-2])$/.test(draft.serviceMonth)
+          ? draft.serviceMonth
+          : undefined,
       dueDate:
         kind !== 'Invoice' || existing?.issueDate === draft.issueDate
           ? draft.dueDate
@@ -1305,27 +1325,7 @@ function SalesDocuments({
       label: nextDocument.number,
       occurredAt: new Date().toISOString(),
     });
-    setDraft({
-      clientId: '',
-      projectId: '',
-      issueDate: today(),
-      dueDate: addDays(today(), 10),
-      amount: '',
-      currency: 'LKR',
-      status: kind === 'Invoice' ? 'Pending' : 'Draft',
-      taxRate: '0',
-      discount: '0',
-      advance: '0',
-      description: '',
-      notes:
-        kind === 'Invoice'
-          ? (invoiceDefaults?.notes ?? 'Payment is due within 10 days of the invoice date.')
-          : '',
-      includeBankDetails: kind === 'Invoice' && (invoiceDefaults?.includeBankDetails ?? false),
-      bankDetails: kind === 'Invoice' ? (invoiceDefaults?.bankDetails ?? '') : '',
-    });
-    setEditingId('');
-    setFormOpen(false);
+    resetDocumentForm(false);
   }
 
   function moveToTrash(item: SalesDocument) {
@@ -1393,6 +1393,7 @@ function SalesDocuments({
       clientId: item.clientId,
       projectId: item.projectId,
       issueDate: item.issueDate,
+      serviceMonth: item.serviceMonth ?? '',
       dueDate: item.dueDate,
       amount: String(item.amount),
       currency: item.currency,
@@ -1527,7 +1528,7 @@ function SalesDocuments({
         title={`${kind}s`}
         subtitle={`Create and track client ${kind.toLowerCase()}s in one clear list.`}
         action={`New ${kind.toLowerCase()}`}
-        onAction={() => setFormOpen(!formOpen)}
+        onAction={() => resetDocumentForm(true)}
       >
         <button className="button button-outline" type="button" onClick={() => setTrashOpen(true)}>
           <Archive size={16} /> Trash {trashedItems.length ? `(${trashedItems.length})` : ''}
@@ -1826,7 +1827,7 @@ function SalesDocuments({
           subtitle={`Enter the ${kind.toLowerCase()} details and save when ready.`}
           icon={<FileText size={19} />}
           className="sales-document-form-modal"
-          onClose={() => setFormOpen(false)}
+          onClose={() => resetDocumentForm(false)}
         >
           <form className="office-form office-form-modern sales-document-form" onSubmit={submit}>
             <fieldset className="form-section">
@@ -1869,16 +1870,32 @@ function SalesDocuments({
                   <span>Issue date</span>
                   <input
                     type="date"
+                    required
                     value={draft.issueDate}
-                    onChange={(e) =>
+                    onInput={(e) =>
                       setDraft({
                         ...draft,
-                        issueDate: e.target.value,
-                        dueDate: addDays(e.target.value, 10),
+                        issueDate: e.currentTarget.value,
+                        dueDate: e.currentTarget.value ? addDays(e.currentTarget.value, 10) : '',
                       })
                     }
                   />
                 </label>
+                {kind === 'Invoice' && (
+                  <label>
+                    <span>Service month (optional)</span>
+                    <input
+                      type="month"
+                      value={draft.serviceMonth}
+                      onInput={(event) =>
+                        setDraft({ ...draft, serviceMonth: event.currentTarget.value })
+                      }
+                    />
+                    <small>
+                      Choose the month the work covers, such as a previous month of maintenance.
+                    </small>
+                  </label>
+                )}
                 <label>
                   <span>Due date</span>
                   <input
@@ -2089,6 +2106,9 @@ function SalesDocuments({
                       <span>
                         {item.issueDate}
                         <small>Issue date</small>
+                        {item.serviceMonth && (
+                          <small>Service period · {formatWorkspaceMonth(item.serviceMonth)}</small>
+                        )}
                       </span>
                     </td>
                     <td data-label="Due">
@@ -2593,8 +2613,9 @@ export async function createInvoicePdf(
     ['Issue date', item.issueDate],
     ['Due date', item.dueDate],
   ];
+  if (item.serviceMonth) meta.push(['Service period', formatWorkspaceMonth(item.serviceMonth)]);
   meta.forEach(([label, value], index) => {
-    const y = 55 + index * 10;
+    const y = 55 + index * (item.serviceMonth ? 8 : 10);
     pdf.setTextColor(104, 120, 141);
     pdf.setFont('helvetica', 'normal');
     pdf.setFontSize(7);
@@ -2801,6 +2822,12 @@ function InvoicePreview({
               <dd>{item.issueDate}</dd>
               <dt>Due date</dt>
               <dd>{item.dueDate}</dd>
+              {item.serviceMonth && (
+                <>
+                  <dt>Service period</dt>
+                  <dd>{formatWorkspaceMonth(item.serviceMonth)}</dd>
+                </>
+              )}
             </dl>
           </div>
           <div className="invoice-a4-billto">
@@ -5965,8 +5992,11 @@ function ReportsModule({
   const manualExpenses = payments
     .filter((x) => x.type === 'Expense' && x.status === 'Paid')
     .reduce((s, x) => s + lkr(x.amount, x.exchangeRate), 0);
-  const projectValue = projects.reduce((s, x) => s + lkr(x.value, x.exchangeRate), 0);
-  const projectCost = projects.reduce((s, x) => s + x.workDue + x.workPaid, 0);
+  const projectValue = projects.reduce(
+    (s, x) => s + lkr(projectValueAfterDiscount(x), x.exchangeRate),
+    0,
+  );
+  const projectCost = projects.reduce((s, x) => s + lkr(x.workDue + x.workPaid, x.exchangeRate), 0);
   const operatingExpenseTotal = operatingExpenses.reduce(
     (sum, item) => sum + lkr(item.amount, item.exchangeRate),
     0,
@@ -6003,11 +6033,11 @@ function ReportsModule({
     .map((client) => {
       const clientProjects = projects.filter((project) => project.clientId === client.id);
       const value = clientProjects.reduce(
-        (sum, project) => sum + lkr(project.value, project.exchangeRate),
+        (sum, project) => sum + lkr(projectValueAfterDiscount(project), project.exchangeRate),
         0,
       );
       const cost = clientProjects.reduce(
-        (sum, project) => sum + project.workDue + project.workPaid,
+        (sum, project) => sum + lkr(project.workDue + project.workPaid, project.exchangeRate),
         0,
       );
       const received = payments

@@ -1,5 +1,6 @@
 'use client';
 
+import dynamic from 'next/dynamic';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDownRight,
@@ -44,13 +45,13 @@ import {
   WalletCards,
   X,
 } from 'lucide-react';
-import { LocalOfficeModule, type OfficeSection } from './local-office-modules';
+import type { OfficeSection } from './local-office-modules';
 import { lastCloudSyncKey, LocalCloudSync } from './local-cloud-sync';
-import { AgentLeads } from './agent-leads';
 import { browserClient } from '@/lib/supabase/browser';
 import { buildMobilePreviewData, mobilePreviewSeedVersion } from '@/lib/mobile-preview-data';
 import {
   projectBalance,
+  projectCompletionMonth,
   projectValueAfterDiscount,
   resolveProjectPaymentStatus,
   type ProjectPaymentStatus,
@@ -67,6 +68,23 @@ import {
 import { PageTitle } from './ui/typography';
 import { FormModal } from './ui/form-modal';
 import { DescriptionAssistant } from './ui/description-assistant';
+import { formatWorkspaceMonth, workspaceToday as today } from '@/lib/workspace-date';
+
+function WorkspaceModuleLoading() {
+  return (
+    <div className="office-loading" role="status">
+      Opening module…
+    </div>
+  );
+}
+
+const LocalOfficeModule = dynamic(
+  () => import('./local-office-modules').then((module) => module.LocalOfficeModule),
+  { loading: WorkspaceModuleLoading },
+);
+const AgentLeads = dynamic(() => import('./agent-leads').then((module) => module.AgentLeads), {
+  loading: WorkspaceModuleLoading,
+});
 
 type Section =
   | 'dashboard'
@@ -112,6 +130,7 @@ type LocalRow = {
   workPaid: number;
   status: ProjectPaymentStatus;
   manualStatus?: ProjectPaymentStatus;
+  manualStatusMonth?: string;
   createdAt: string;
   startMonth: string;
   completedMonth?: string;
@@ -136,6 +155,7 @@ type OfficeOverview = {
     projectId: string;
     clientId?: string;
     issueDate?: string;
+    serviceMonth?: string;
     dueDate: string;
     status: string;
     statusOverride?: ReturnType<typeof invoiceStatusOverride>;
@@ -264,7 +284,6 @@ const countryFlags: Record<string, string> = {
   'United States': '🇺🇸',
   Other: '🌐',
 };
-const today = () => new Date().toISOString().slice(0, 10);
 const addDays = (date: string, days: number) => {
   const value = new Date(`${date}T00:00:00Z`);
   value.setUTCDate(value.getUTCDate() + days);
@@ -395,7 +414,11 @@ function readOfficeOverview(): OfficeOverview {
 }
 
 export function LocalFinance() {
-  const [month, setMonth] = useState(() => today().slice(0, 7));
+  const [currentMonth, setCurrentMonth] = useState(() => today().slice(0, 7));
+  const [viewedMonth, setViewedMonth] = useState('');
+  const [storedMonth, setStoredMonth] = useState(currentMonth);
+  const month = viewedMonth || currentMonth;
+  const [projectTab, setProjectTab] = useState<'active' | 'completed'>('active');
   const [rows, setRows] = useState<LocalRow[]>([]);
   const [clients, setClients] = useState<LocalClient[]>([]);
   const [expenses, setExpenses] = useState<LocalExpense[]>([]);
@@ -436,6 +459,18 @@ export function LocalFinance() {
   const incomingFinance = useRef<string | null>(null);
 
   useEffect(() => {
+    const refreshMonth = () => setCurrentMonth(today().slice(0, 7));
+    const timer = window.setInterval(refreshMonth, 30_000);
+    window.addEventListener('focus', refreshMonth);
+    document.addEventListener('visibilitychange', refreshMonth);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', refreshMonth);
+      document.removeEventListener('visibilitychange', refreshMonth);
+    };
+  }, []);
+
+  useEffect(() => {
     let active = true;
     let savedDate = '';
     function loadFinance(fromSync = false) {
@@ -466,6 +501,7 @@ export function LocalFinance() {
             workPaid: Number(row.workPaid) || 0,
             status: row.status ?? ('Waiting' as const),
             manualStatus: row.manualStatus,
+            manualStatusMonth: row.manualStatusMonth,
             createdAt: row.createdAt ?? todayDate,
             startMonth: row.startMonth ?? (row.createdAt ?? todayDate).slice(0, 7),
             completedMonth: row.completedMonth,
@@ -493,7 +529,7 @@ export function LocalFinance() {
       };
       // The cloud sync has already stored this snapshot. Don't upload it back as a local edit.
       if (fromSync) incomingFinance.current = JSON.stringify(snapshot);
-      setMonth(snapshot.month);
+      setStoredMonth(snapshot.month);
       setRows(snapshot.rows);
       setClients(snapshot.clients);
       setExpenses(snapshot.expenses);
@@ -586,7 +622,7 @@ export function LocalFinance() {
   useEffect(() => {
     if (!loaded) return;
     const snapshot = JSON.stringify({
-      month,
+      month: storedMonth,
       rows,
       clients,
       expenses,
@@ -599,7 +635,7 @@ export function LocalFinance() {
     if (snapshot === receivedSnapshot) return;
     localStorage.setItem(storageKey, snapshot);
     window.dispatchEvent(new Event('infonits:local-change'));
-  }, [clients, expenses, fxDate, fxRates, loaded, month, preferences, rows]);
+  }, [clients, expenses, fxDate, fxRates, loaded, preferences, rows, storedMonth]);
 
   useEffect(() => {
     if (!loaded) return;
@@ -694,25 +730,46 @@ export function LocalFinance() {
   }, []);
 
   const paidInvoiceTotals = useMemo(() => {
-    const values = new Map<string, number>();
-    officeOverview.documents
-      .filter((item) => item.kind === 'Invoice' && item.projectId)
-      .forEach((item) => {
-        const linked = officeOverview.payments.filter(
-          (payment) =>
-            payment.invoiceId === item.id && payment.type === 'Income' && payment.status === 'Paid',
-        );
-        const received = linked.length
-          ? linked.reduce(
-              (sum, payment) => sum + localValue(payment.amount, payment.exchangeRate),
-              0,
-            )
-          : item.status === 'Paid'
-            ? localValue(item.amount, item.exchangeRate)
-            : 0;
-        if (!received) return;
-        values.set(item.projectId, (values.get(item.projectId) ?? 0) + received);
-      });
+    const linkedPayments = new Map<string, OfficeOverview['payments']>();
+    for (const payment of officeOverview.payments) {
+      if (!payment.invoiceId || payment.type !== 'Income' || payment.status !== 'Paid') continue;
+      const linked = linkedPayments.get(payment.invoiceId);
+      if (linked) linked.push(payment);
+      else linkedPayments.set(payment.invoiceId, [payment]);
+    }
+    const values = new Map<
+      string,
+      { total: number; lastReceiptMonth: string; byServiceMonth: Map<string, number> }
+    >();
+    for (const invoice of officeOverview.documents) {
+      if (invoice.kind !== 'Invoice' || !invoice.projectId) continue;
+      const linked = linkedPayments.get(invoice.id) ?? [];
+      const invoiceMonth = (invoice.issueDate || invoice.dueDate).slice(0, 7);
+      const received = linked.length
+        ? linked.reduce((sum, payment) => sum + localValue(payment.amount, payment.exchangeRate), 0)
+        : invoice.status === 'Paid'
+          ? localValue(invoiceTotal(invoice), invoice.exchangeRate)
+          : 0;
+      if (!received) continue;
+      const receipts = values.get(invoice.projectId) ?? {
+        total: 0,
+        lastReceiptMonth: '',
+        byServiceMonth: new Map<string, number>(),
+      };
+      receipts.total += received;
+      const latestDate = linked.reduce(
+        (latest, payment) => (payment.date > latest ? payment.date : latest),
+        '',
+      );
+      const receiptMonth = latestDate.slice(0, 7) || invoiceMonth;
+      if (receiptMonth > receipts.lastReceiptMonth) receipts.lastReceiptMonth = receiptMonth;
+      const serviceMonth = invoice.serviceMonth || invoiceMonth;
+      receipts.byServiceMonth.set(
+        serviceMonth,
+        (receipts.byServiceMonth.get(serviceMonth) ?? 0) + received,
+      );
+      values.set(invoice.projectId, receipts);
+    }
     return values;
   }, [officeOverview.documents, officeOverview.payments]);
 
@@ -720,17 +777,29 @@ export function LocalFinance() {
     () =>
       rows.map((row) => {
         const value = localValue(projectValueAfterDiscount(row), row.exchangeRate);
-        const recordedReceived = localValue(row.advance, row.exchangeRate);
-        const receivedLkr = Math.max(recordedReceived, paidInvoiceTotals.get(row.id) ?? 0);
-        const receivedOriginal = row.exchangeRate ? receivedLkr / row.exchangeRate : row.advance;
+        const receipts = paidInvoiceTotals.get(row.id);
+        const recordedReceived =
+          !row.recurring || month === row.startMonth
+            ? localValue(row.advance, row.exchangeRate)
+            : 0;
+        const invoiceReceived = row.recurring
+          ? receipts?.byServiceMonth.get(month)
+          : receipts?.total;
+        const receivedLkr = Math.max(recordedReceived, invoiceReceived ?? 0);
+        const manualStatus =
+          row.recurring && row.manualStatusMonth && row.manualStatusMonth !== month
+            ? undefined
+            : row.manualStatus;
+        const status = resolveProjectPaymentStatus(row.status, manualStatus, receivedLkr, value);
         return {
           ...row,
-          advance: Math.max(row.advance, receivedOriginal),
+          manualStatus,
           receivedLkr,
-          status: resolveProjectPaymentStatus(row.status, row.manualStatus, receivedLkr, value),
+          status,
+          completedMonth: projectCompletionMonth({ ...row, status }, receipts?.lastReceiptMonth),
         };
       }),
-    [paidInvoiceTotals, rows],
+    [month, paidInvoiceTotals, rows],
   );
 
   const monthRows = useMemo(
@@ -742,6 +811,13 @@ export function LocalFinance() {
       }),
     [effectiveRows, month],
   );
+  const activeProjects = monthRows.filter(
+    (row) => !row.completedMonth || row.completedMonth > month,
+  );
+  const completedProjects = effectiveRows.filter(
+    (row) => row.completedMonth && row.completedMonth <= month,
+  );
+  const visibleProjects = projectTab === 'active' ? activeProjects : completedProjects;
 
   const totals = useMemo(() => {
     const projects = monthRows.reduce(
@@ -760,25 +836,34 @@ export function LocalFinance() {
       },
       { value: 0, valueAfterDiscount: 0, received: 0, work: 0, remaining: 0 },
     );
-    const expenseTotal = expenses.reduce(
-      (sum, expense) => sum + localValue(expense.amount, expense.exchangeRate),
-      0,
-    );
+    const expenseTotal = expenses
+      .filter((expense) => expense.date.slice(0, 7) === month)
+      .reduce((sum, expense) => sum + localValue(expense.amount, expense.exchangeRate), 0);
     const additionalIncome = officeOverview.payments
       .filter(
-        (payment) => payment.status === 'Paid' && payment.type === 'Income' && !payment.invoiceId,
+        (payment) =>
+          payment.date.slice(0, 7) === month &&
+          payment.status === 'Paid' &&
+          payment.type === 'Income' &&
+          !payment.invoiceId,
       )
       .reduce((sum, payment) => sum + localValue(payment.amount, payment.exchangeRate), 0);
     const additionalExpenses = officeOverview.payments
-      .filter((payment) => payment.status === 'Paid' && payment.type === 'Expense')
+      .filter(
+        (payment) =>
+          payment.date.slice(0, 7) === month &&
+          payment.status === 'Paid' &&
+          payment.type === 'Expense',
+      )
       .reduce((sum, payment) => sum + localValue(payment.amount, payment.exchangeRate), 0);
     return {
       ...projects,
+      projectReceived: projects.received,
       received: projects.received + additionalIncome,
       expenses: expenseTotal + additionalExpenses,
       net: projects.valueAfterDiscount - projects.work - expenseTotal - additionalExpenses,
     };
-  }, [expenses, monthRows, officeOverview.payments]);
+  }, [expenses, month, monthRows, officeOverview.payments]);
 
   const notifications = useMemo(() => {
     const now = new Date(`${today()}T00:00:00`).getTime();
@@ -944,6 +1029,7 @@ export function LocalFinance() {
   );
 
   function changeSection(next: Section) {
+    if (next === 'projects') setProjectTab('active');
     setSection(next);
     setMenuOpen(false);
     setNotificationsOpen(false);
@@ -992,6 +1078,7 @@ export function LocalFinance() {
     ]);
     setProjectDraft(emptyProject);
     setProjectFormOpen(false);
+    setProjectTab('active');
     setSection('projects');
   }
 
@@ -1001,8 +1088,11 @@ export function LocalFinance() {
         if (row.id !== id) return row;
         const next = { ...row, ...patch };
         if ('manualStatus' in patch) {
+          next.manualStatusMonth = patch.manualStatus && next.recurring ? month : undefined;
           next.completedMonth =
-            patch.manualStatus === 'Paid' ? (row.completedMonth ?? month) : undefined;
+            patch.manualStatus === 'Paid' && !next.recurring
+              ? (row.completedMonth ?? today().slice(0, 7))
+              : undefined;
           if (!patch.manualStatus) next.status = 'Waiting';
         }
         return next;
@@ -1081,7 +1171,8 @@ export function LocalFinance() {
         currency: row.currency,
         description: row.note,
         discount: String(row.discount),
-        advance: String(row.advance),
+        advance: String(row.recurring ? 0 : row.advance),
+        serviceMonth: row.recurring ? month : '',
         notes: preferences.showPaymentTerms ? preferences.paymentTerms : '',
         includeBankDetails: preferences.invoiceBankDefault,
         bankDetails: preferences.invoiceBankDefault ? preferences.bankDetails : '',
@@ -1550,7 +1641,10 @@ export function LocalFinance() {
             <Dashboard
               totals={totals}
               rows={monthRows}
-              rates={fxRates}
+              activeProjects={activeProjects}
+              month={month}
+              onMonthChange={(value) => setViewedMonth(value === currentMonth ? '' : value)}
+              onProjectView={setSelectedProjectId}
               clients={clients}
               expenses={expenses}
               office={officeOverview}
@@ -1618,24 +1712,33 @@ export function LocalFinance() {
               )}
               <section className="local-sheet-card">
                 <div className="local-sheet-toolbar">
-                  <div>
-                    <strong>
-                      {new Date(`${month}-02`).toLocaleDateString('en-GB', {
-                        month: 'long',
-                        year: 'numeric',
-                      })}
-                    </strong>
-                    <small>{monthRows.length} projects · all totals in LKR</small>
-                  </div>
-                  <input
-                    aria-label="Finance month"
-                    type="month"
-                    value={month}
-                    onChange={(event) => setMonth(event.target.value)}
+                  <FinanceMonthPicker
+                    month={month}
+                    onChange={(value) => setViewedMonth(value === currentMonth ? '' : value)}
                   />
                 </div>
+                <div className="local-invoice-filters" role="group" aria-label="Project sections">
+                  <button
+                    aria-pressed={projectTab === 'active'}
+                    className={projectTab === 'active' ? 'active' : ''}
+                    onClick={() => setProjectTab('active')}
+                  >
+                    Active ({activeProjects.length})
+                  </button>
+                  <button
+                    aria-pressed={projectTab === 'completed'}
+                    className={projectTab === 'completed' ? 'active' : ''}
+                    onClick={() => setProjectTab('completed')}
+                  >
+                    Completed ({completedProjects.length})
+                  </button>
+                </div>
                 <ProjectTable
-                  rows={monthRows}
+                  key={projectTab}
+                  rows={visibleProjects}
+                  emptyLabel={
+                    projectTab === 'active' ? 'No active projects' : 'No completed projects'
+                  }
                   clients={clients}
                   rates={fxRates}
                   onUpdate={updateProject}
@@ -2448,7 +2551,7 @@ function ProjectDetail({
             ) : (
               <p>
                 No itemized payments linked yet. Recorded received: {row.currency}{' '}
-                {compactNumber(row.advance)} · {money(received)}.
+                {compactNumber(received / (row.exchangeRate || 1))} · {money(received)}.
               </p>
             )}
           </div>
@@ -2767,10 +2870,36 @@ function AttentionCenter({
   );
 }
 
+function FinanceMonthPicker({
+  month,
+  onChange,
+}: {
+  month: string;
+  onChange: (month: string) => void;
+}) {
+  return (
+    <>
+      <div>
+        <strong>{formatWorkspaceMonth(month)}</strong>
+        <small>Finance month</small>
+      </div>
+      <input
+        aria-label="Finance month"
+        type="month"
+        value={month}
+        onInput={(event) => onChange(event.currentTarget.value)}
+      />
+    </>
+  );
+}
+
 function Dashboard({
   totals,
   rows,
-  rates,
+  activeProjects,
+  month,
+  onMonthChange,
+  onProjectView,
   clients,
   expenses,
   office,
@@ -2781,9 +2910,20 @@ function Dashboard({
   onInvoiceStatusChange,
   onInvoiceDelete,
 }: {
-  totals: { value: number; received: number; work: number; expenses: number; net: number };
+  totals: {
+    value: number;
+    valueAfterDiscount: number;
+    projectReceived: number;
+    received: number;
+    work: number;
+    expenses: number;
+    net: number;
+  };
   rows: LocalRow[];
-  rates: Record<string, number>;
+  activeProjects: LocalRow[];
+  month: string;
+  onMonthChange: (month: string) => void;
+  onProjectView: (id: string) => void;
   clients: LocalClient[];
   expenses: LocalExpense[];
   office: OfficeOverview;
@@ -2800,8 +2940,8 @@ function Dashboard({
   const now = new Date(`${today()}T00:00:00`).getTime();
   const day = 86_400_000;
   const totalOutcome = totals.work + totals.expenses;
-  const collectionRate = totals.value
-    ? Math.min(100, Math.round((totals.received / totals.value) * 100))
+  const collectionRate = totals.valueAfterDiscount
+    ? Math.min(100, Math.round((totals.projectReceived / totals.valueAfterDiscount) * 100))
     : 0;
   const actions = [
     ...office.documents
@@ -2919,6 +3059,9 @@ function Dashboard({
           <Plus size={16} /> Add project
         </button>
       </PageHeading>
+      <div className="local-sheet-toolbar">
+        <FinanceMonthPicker month={month} onChange={onMonthChange} />
+      </div>
       <section className="local-summary" aria-label="Finance totals">
         <article>
           <span>Project value</span>
@@ -3125,8 +3268,8 @@ function Dashboard({
             <div>
               <BriefcaseBusiness size={18} />
               <div>
-                <strong>Project finance</strong>
-                <small>Current-month projects and profitability</small>
+                <strong>Active projects</strong>
+                <small>Project balances for {formatWorkspaceMonth(month)}</small>
               </div>
             </div>
             <button className="local-card-link" onClick={() => onSection('projects')}>
@@ -3138,20 +3281,17 @@ function Dashboard({
             <span>Project</span>
             <span>Value</span>
             <span>Received</span>
-            <span>Profit</span>
+            <span>Balance</span>
             <span>Status</span>
           </div>
           <div className="local-project-preview-list">
-            {rows.slice(0, 4).map((row, index) => {
+            {activeProjects.slice(0, 4).map((row, index) => {
               const value = localValue(row.value, row.exchangeRate);
               const received = row.receivedLkr ?? localValue(row.advance, row.exchangeRate);
-              const profit = localValue(
-                projectValueAfterDiscount(row) - row.workDue - row.workPaid,
-                row.exchangeRate,
-              );
-              const projectRate = row.exchangeRate || rates[row.currency] || 1;
+              const balance = projectBalance(row);
+              const projectRate = row.exchangeRate || 1;
               return (
-                <button key={row.id} onClick={() => onSection('projects')}>
+                <button key={row.id} onClick={() => onProjectView(row.id)}>
                   <span>{String(index + 1).padStart(2, '0')}</span>
                   <span>
                     <strong>{row.project}</strong>
@@ -3165,15 +3305,20 @@ function Dashboard({
                     <span>{compactCurrency(received / projectRate, row.currency)}</span>
                     <small>{compactMoney(received)}</small>
                   </b>
-                  <b className={profit < 0 ? 'negative' : 'positive'} title={money(profit)}>
-                    <span>{compactCurrency(profit / projectRate, row.currency)}</span>
-                    <small>{compactMoney(profit)}</small>
+                  <b
+                    className={balance.lkr < 0 ? 'negative' : 'positive'}
+                    title={money(balance.lkr)}
+                  >
+                    <span>{compactCurrency(balance.original, row.currency)}</span>
+                    <small>{compactMoney(balance.lkr)}</small>
                   </b>
                   <em className={row.status.toLowerCase()}>{row.status}</em>
                 </button>
               );
             })}
-            {!rows.length && <div className="local-empty-activity">Add your first project.</div>}
+            {!activeProjects.length && (
+              <div className="local-empty-activity">No active projects for this month.</div>
+            )}
           </div>
         </article>
         <article className="local-activity-card">
@@ -3417,6 +3562,7 @@ function ProjectForm({
 
 function ProjectTable({
   rows,
+  emptyLabel,
   clients,
   rates,
   onUpdate,
@@ -3425,6 +3571,7 @@ function ProjectTable({
   onDelete,
 }: {
   rows: LocalRow[];
+  emptyLabel: string;
   clients: LocalClient[];
   rates: Record<string, number>;
   onUpdate: (id: string, patch: Partial<LocalRow>) => void;
@@ -3457,8 +3604,7 @@ function ProjectTable({
     return (
       <div className="local-empty-table">
         <BriefcaseBusiness size={27} />
-        <strong>No projects yet</strong>
-        <p>Use “Add project” to create your first project.</p>
+        <strong>{emptyLabel}</strong>
       </div>
     );
   return (
@@ -3520,7 +3666,7 @@ function ProjectTable({
                 </div>
                 <div className="local-project-value income">
                   <strong>
-                    {row.currency} {compactNumber(row.advance)}
+                    {row.currency} {compactNumber(received / (row.exchangeRate || 1))}
                   </strong>
                   <small>{compactMoney(received)}</small>
                 </div>
