@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { projectBalance, projectValueAfterDiscount } from '@/lib/local-project-finance';
+import {
+  projectBalance,
+  projectValueAfterDiscount,
+  resolveProjectPaymentStatus,
+} from '@/lib/local-project-finance';
 
 const project = {
   value: 1000,
@@ -11,6 +15,18 @@ const project = {
 };
 
 describe('local project finance', () => {
+  it('honors manual status even when recorded payments imply a different status', () => {
+    expect(resolveProjectPaymentStatus('Waiting', 'Overdue', 200, 1000)).toBe('Overdue');
+    expect(resolveProjectPaymentStatus('Waiting', 'Waiting', 1000, 1000)).toBe('Waiting');
+    expect(resolveProjectPaymentStatus('Waiting', 'Paid', 200, 1000)).toBe('Paid');
+  });
+
+  it('retains automatic payment status for older projects and when switching back to Auto', () => {
+    expect(resolveProjectPaymentStatus('Waiting', undefined, 1000, 1000)).toBe('Paid');
+    expect(resolveProjectPaymentStatus('Waiting', undefined, 200, 1000)).toBe('Partial');
+    expect(resolveProjectPaymentStatus('Overdue', undefined, 0, 1000)).toBe('Overdue');
+  });
+
   it('deducts the discount, advance, and work costs in both currencies', () => {
     expect(projectValueAfterDiscount(project)).toBe(900);
     expect(projectBalance(project)).toEqual({ original: 600, lkr: 180_000 });

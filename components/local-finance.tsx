@@ -49,8 +49,21 @@ import { lastCloudSyncKey, LocalCloudSync } from './local-cloud-sync';
 import { AgentLeads } from './agent-leads';
 import { browserClient } from '@/lib/supabase/browser';
 import { buildMobilePreviewData, mobilePreviewSeedVersion } from '@/lib/mobile-preview-data';
-import { projectBalance, projectValueAfterDiscount } from '@/lib/local-project-finance';
+import {
+  projectBalance,
+  projectValueAfterDiscount,
+  resolveProjectPaymentStatus,
+  type ProjectPaymentStatus,
+} from '@/lib/local-project-finance';
 import { StatusSelect } from './ui/status-select';
+import {
+  automaticInvoiceStatus,
+  invoicePaymentsById,
+  invoiceStatuses,
+  invoiceStatusOverride,
+  invoiceTotal,
+  resolveInvoiceStatus,
+} from '@/lib/local-invoice-status';
 import { PageTitle } from './ui/typography';
 import { FormModal } from './ui/form-modal';
 import { DescriptionAssistant } from './ui/description-assistant';
@@ -97,7 +110,8 @@ type LocalRow = {
   advance: number;
   workDue: number;
   workPaid: number;
-  status: 'Waiting' | 'Partial' | 'Paid' | 'Overdue';
+  status: ProjectPaymentStatus;
+  manualStatus?: ProjectPaymentStatus;
   createdAt: string;
   startMonth: string;
   completedMonth?: string;
@@ -124,7 +138,11 @@ type OfficeOverview = {
     issueDate?: string;
     dueDate: string;
     status: string;
+    statusOverride?: ReturnType<typeof invoiceStatusOverride>;
     amount: number;
+    taxRate?: number;
+    discount?: number;
+    advance?: number;
     currency: string;
     exchangeRate: number;
     description?: string;
@@ -344,8 +362,16 @@ function readOfficeOverview(): OfficeOverview {
     const saved = JSON.parse(
       localStorage.getItem(officeStorageKey) ?? '{}',
     ) as Partial<OfficeOverview>;
+    const paidByInvoice = invoicePaymentsById(saved.payments ?? []);
     return {
-      documents: saved.documents ?? [],
+      documents: (saved.documents ?? []).map((item) =>
+        item.kind === 'Invoice'
+          ? {
+              ...item,
+              status: resolveInvoiceStatus(item, today(), paidByInvoice.get(item.id) ?? 0),
+            }
+          : item,
+      ),
       trashedDocuments: saved.trashedDocuments ?? [],
       activityLog: saved.activityLog ?? [],
       payments: saved.payments ?? [],
@@ -439,6 +465,7 @@ export function LocalFinance() {
             workDue: Number(row.workDue) || 0,
             workPaid: Number(row.workPaid) || 0,
             status: row.status ?? ('Waiting' as const),
+            manualStatus: row.manualStatus,
             createdAt: row.createdAt ?? todayDate,
             startMonth: row.startMonth ?? (row.createdAt ?? todayDate).slice(0, 7),
             completedMonth: row.completedMonth,
@@ -700,12 +727,7 @@ export function LocalFinance() {
           ...row,
           advance: Math.max(row.advance, receivedOriginal),
           receivedLkr,
-          status:
-            receivedLkr >= value && value > 0
-              ? ('Paid' as const)
-              : receivedLkr > 0
-                ? ('Partial' as const)
-                : row.status,
+          status: resolveProjectPaymentStatus(row.status, row.manualStatus, receivedLkr, value),
         };
       }),
     [paidInvoiceTotals, rows],
@@ -978,8 +1000,11 @@ export function LocalFinance() {
       current.map((row) => {
         if (row.id !== id) return row;
         const next = { ...row, ...patch };
-        if (patch.status === 'Paid' && row.status !== 'Paid') next.completedMonth = month;
-        if (patch.status && patch.status !== 'Paid') next.completedMonth = undefined;
+        if ('manualStatus' in patch) {
+          next.completedMonth =
+            patch.manualStatus === 'Paid' ? (row.completedMonth ?? month) : undefined;
+          if (!patch.manualStatus) next.status = 'Waiting';
+        }
         return next;
       }),
     );
@@ -1136,16 +1161,18 @@ export function LocalFinance() {
       ? (saved.activityLog as OfficeOverview['activityLog'])
       : [];
     saved.documents = documents.map((document) =>
-      document.id === id ? { ...document, status } : document,
+      document.id === id && document.kind === 'Invoice'
+        ? { ...document, statusOverride: invoiceStatusOverride(status) }
+        : document,
     );
-    if (changed) {
+    if (changed?.kind === 'Invoice') {
       saved.activityLog = [
         {
           id: crypto.randomUUID(),
           action: 'Updated',
           entity: 'Invoice',
           recordId: changed.id,
-          label: `${changed.number} · ${status}`,
+          label: `${changed.number} · ${status === automaticInvoiceStatus ? 'Automatic status' : status}`,
           occurredAt: new Date().toISOString(),
         },
         ...activityLog,
@@ -2838,7 +2865,8 @@ function Dashboard({
       .reduce((sum, payment) => sum + localValue(payment.amount, payment.exchangeRate), 0);
   const outstandingTotal = outstandingInvoices.reduce(
     (sum, item) =>
-      sum + Math.max(0, localValue(item.amount, item.exchangeRate) - invoiceReceived(item.id)),
+      sum +
+      Math.max(0, localValue(invoiceTotal(item), item.exchangeRate) - invoiceReceived(item.id)),
     0,
   );
   const outstandingClientCount = new Set(
@@ -2846,15 +2874,8 @@ function Dashboard({
   ).size;
   const clientNames = new Map(clients.map((client) => [client.id, clientLabel(client)]));
   const invoiceDocuments = office.documents.filter((item) => item.kind === 'Invoice');
-  const invoiceOverview = invoiceDocuments.map((item) => {
-    const due = item.dueDate ? new Date(`${item.dueDate}T00:00:00`).getTime() : now;
-    return {
-      ...item,
-      status: item.status !== 'Paid' && due < now ? 'Overdue' : item.status,
-    };
-  });
-  const openInvoices = invoiceOverview.filter((item) => item.status !== 'Paid');
-  const filteredInvoices = invoiceOverview.filter(
+  const openInvoices = outstandingInvoices;
+  const filteredInvoices = invoiceDocuments.filter(
     (item) => invoiceFilter === 'All' || item.status === invoiceFilter,
   );
   const invoicePageCount = Math.max(1, Math.ceil(filteredInvoices.length / 3));
@@ -2989,6 +3010,7 @@ function Dashboard({
               <button
                 key={status}
                 className={invoiceFilter === status ? 'active' : ''}
+                aria-pressed={invoiceFilter === status}
                 onClick={() => {
                   setInvoiceFilter(status);
                   setInvoicePage(0);
@@ -3018,15 +3040,19 @@ function Dashboard({
                   <StatusSelect
                     className={`office-status local-invoice-status ${invoice.status.toLowerCase()}`}
                     aria-label={`Status for ${invoice.number}`}
-                    value={invoice.status}
+                    value={invoice.statusOverride ?? automaticInvoiceStatus}
+                    displayLabel={invoice.status}
                     onChange={(event) => onInvoiceStatusChange(invoice.id, event.target.value)}
                   >
-                    {['Pending', 'Sent', 'Partial', 'Paid', 'Overdue'].map((status) => (
+                    <option value={automaticInvoiceStatus}>
+                      {invoice.statusOverride ? 'Auto' : `Auto · ${invoice.status}`}
+                    </option>
+                    {invoiceStatuses.map((status) => (
                       <option key={status}>{status}</option>
                     ))}
                   </StatusSelect>
                   <b>
-                    {invoice.currency} {compactNumber(invoice.amount)}
+                    {invoice.currency} {compactNumber(invoiceTotal(invoice))}
                   </b>
                   <span className="local-invoice-preview-actions">
                     <button
@@ -3516,11 +3542,20 @@ function ProjectTable({
                   aria-label="Payment status"
                   className="local-project-status-select"
                   tone={row.status.toLowerCase()}
-                  value={row.status}
+                  value={row.manualStatus ?? 'automatic'}
+                  displayLabel={row.status}
                   onChange={(event) =>
-                    onUpdate(row.id, { status: event.target.value as LocalRow['status'] })
+                    onUpdate(row.id, {
+                      manualStatus:
+                        event.target.value === 'automatic'
+                          ? undefined
+                          : (event.target.value as ProjectPaymentStatus),
+                    })
                   }
                 >
+                  <option value="automatic">
+                    {row.manualStatus ? 'Auto' : `Auto · ${row.status}`}
+                  </option>
                   <option>Waiting</option>
                   <option>Partial</option>
                   <option>Paid</option>

@@ -1,11 +1,35 @@
 import { describe, expect, it } from 'vitest';
 import { resolveCloudSnapshot, type CloudSnapshot } from '@/components/local-cloud-sync';
 
-function snapshot(rows: Array<{ id: string; name: string }>): CloudSnapshot {
+function snapshot(rows: Array<{ id: string; name: string; manualStatus?: string }>): CloudSnapshot {
   return { finance: { rows }, office: {} };
 }
 
 describe('cloud workspace conflict resolution', () => {
+  it('preserves a manual project status across cloud refresh and clears it when Auto is selected', () => {
+    const automatic = snapshot([{ id: '1', name: 'Project' }]);
+    const manual = snapshot([{ id: '1', name: 'Project', manualStatus: 'Overdue' }]);
+
+    expect(resolveCloudSnapshot(manual, automatic, automatic)).toEqual(manual);
+    expect(resolveCloudSnapshot(manual, automatic, manual)).toEqual(automatic);
+  });
+
+  it('merges a manual invoice status with an independent edit on another device', () => {
+    const baseline = { finance: {}, office: { documents: [{ id: '1', status: 'Pending' }] } };
+    const local = {
+      ...baseline,
+      office: { documents: [{ id: '1', status: 'Pending', statusOverride: 'Sent' }] },
+    };
+    const remote = {
+      ...baseline,
+      office: { documents: [{ id: '1', status: 'Pending', notes: 'Updated' }] },
+    };
+
+    expect(resolveCloudSnapshot(remote, local, baseline).office.documents).toEqual([
+      { id: '1', status: 'Pending', statusOverride: 'Sent', notes: 'Updated' },
+    ]);
+  });
+
   it('accepts a newer cloud copy when this device has not changed', () => {
     const baseline = snapshot([{ id: '1', name: 'Original' }]);
     const remote = snapshot([{ id: '1', name: 'Edited on phone' }]);

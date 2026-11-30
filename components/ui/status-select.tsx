@@ -4,10 +4,14 @@ import { cn } from '@/lib/utils';
 
 type StatusSelectProps = React.ComponentProps<'select'> & {
   tone?: string;
+  displayLabel?: string;
 };
 
 export const StatusSelect = React.forwardRef<HTMLSelectElement, StatusSelectProps>(
-  ({ className, tone, children, value, defaultValue, onChange, disabled, ...props }, ref) => {
+  (
+    { className, tone, displayLabel, children, value, defaultValue, onChange, disabled, ...props },
+    ref,
+  ) => {
     const [uncontrolledValue, setUncontrolledValue] = React.useState(defaultValue ?? '');
     const selectedValue = value ?? uncontrolledValue;
     const selectedOption = React.Children.toArray(children).find(
@@ -26,7 +30,7 @@ export const StatusSelect = React.forwardRef<HTMLSelectElement, StatusSelectProp
         data-disabled={disabled ? 'true' : undefined}
       >
         <span className="ui-status-label" aria-hidden="true">
-          {label}
+          {displayLabel ?? label}
         </span>
         <ChevronDown className="ui-status-chevron" size={16} aria-hidden="true" />
         <select

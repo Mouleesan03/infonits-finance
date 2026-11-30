@@ -8,6 +8,19 @@ type ProjectAmounts = {
   receivedLkr?: number;
 };
 
+export type ProjectPaymentStatus = 'Waiting' | 'Partial' | 'Paid' | 'Overdue';
+
+export function resolveProjectPaymentStatus(
+  saved: ProjectPaymentStatus,
+  manual: ProjectPaymentStatus | undefined,
+  receivedLkr: number,
+  valueLkr: number,
+): ProjectPaymentStatus {
+  if (manual) return manual;
+  if (receivedLkr >= valueLkr && valueLkr > 0) return 'Paid';
+  return receivedLkr > 0 ? 'Partial' : saved;
+}
+
 export function projectValueAfterDiscount(project: Pick<ProjectAmounts, 'value' | 'discount'>) {
   return Math.max(0, project.value - (project.discount ?? 0));
 }

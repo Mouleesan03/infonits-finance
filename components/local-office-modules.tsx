@@ -50,6 +50,14 @@ import { browserClient } from '@/lib/supabase/browser';
 import { Input } from './ui/input';
 import { Select } from './ui/select';
 import { StatusSelect } from './ui/status-select';
+import {
+  automaticInvoiceStatus,
+  invoicePaymentsById,
+  invoiceStatuses,
+  invoiceStatusOverride,
+  invoiceTotal as documentTotal,
+  resolveInvoiceStatus,
+} from '@/lib/local-invoice-status';
 import { PageTitle } from './ui/typography';
 import { FormModal } from './ui/form-modal';
 import { DescriptionAssistant } from './ui/description-assistant';
@@ -110,6 +118,7 @@ type SalesDocument = {
   currency: string;
   exchangeRate: number;
   status: string;
+  statusOverride?: ReturnType<typeof invoiceStatusOverride>;
   taxRate?: number;
   discount?: number;
   advance?: number;
@@ -259,11 +268,7 @@ const addDays = (date: string, days: number) => {
   return value.toISOString().slice(0, 10);
 };
 const invoiceDueDate = (item: Pick<SalesDocument, 'issueDate' | 'dueDate'>) =>
-  addDays(item.issueDate, 10);
-const currentDocumentStatus = (item: SalesDocument) => {
-  if (item.kind !== 'Invoice' || item.status === 'Paid') return item.status;
-  return invoiceDueDate(item) < today() ? 'Overdue' : item.status;
-};
+  item.dueDate || addDays(item.issueDate, 10);
 const paidForInvoice = (invoiceId: string, payments: Payment[]) =>
   payments
     .filter(
@@ -355,7 +360,6 @@ const readStoredOffice = (): Store => {
     documents: parsed.documents.map((item) => ({
       ...item,
       dueDate: item.kind === 'Invoice' ? invoiceDueDate(item) : item.dueDate,
-      status: currentDocumentStatus(item),
     })),
   };
 };
@@ -372,14 +376,6 @@ const platformIcon = (platform: string) => {
       return <Camera {...iconProps} />;
   }
 };
-const documentTotal = (item: SalesDocument) =>
-  Math.max(
-    0,
-    item.amount +
-      item.amount * ((item.taxRate ?? 0) / 100) -
-      (item.discount ?? 0) -
-      (item.advance ?? 0),
-  );
 const nextNumber = (kind: DocumentKind, documents: SalesDocument[]) => {
   const sequence = documents
     .filter((item) => item.kind === kind)
@@ -500,9 +496,11 @@ export function LocalOfficeModule({
 
   useEffect(() => {
     if (loaded) {
-      localStorage.setItem(storeKey, JSON.stringify(store));
       if (cloudHydrating.current) cloudHydrating.current = false;
-      else window.dispatchEvent(new Event('infonits:local-change'));
+      else {
+        localStorage.setItem(storeKey, JSON.stringify(store));
+        window.dispatchEvent(new Event('infonits:local-change'));
+      }
     }
   }, [loaded, store]);
 
@@ -515,8 +513,15 @@ export function LocalOfficeModule({
         cloudHydrating.current = false;
       }
     };
+    const hydrateFromStorage = (event: StorageEvent) => {
+      if (event.key === storeKey && event.newValue !== null) hydrateFromCloud();
+    };
     window.addEventListener('infonits:cloud-update', hydrateFromCloud);
-    return () => window.removeEventListener('infonits:cloud-update', hydrateFromCloud);
+    window.addEventListener('storage', hydrateFromStorage);
+    return () => {
+      window.removeEventListener('infonits:cloud-update', hydrateFromCloud);
+      window.removeEventListener('storage', hydrateFromStorage);
+    };
   }, []);
 
   useEffect(() => {
@@ -1211,20 +1216,16 @@ function SalesDocuments({
     localStorage.removeItem('infonits-invoice-edit-id');
     localStorage.removeItem('infonits-invoice-view-id');
   }, [items, setFormOpen]);
-  const normalizedItems = items.map((item) => {
-    const paid = paidForInvoice(item.id, payments);
-    const total = documentTotal(item);
-    return {
-      ...item,
-      dueDate: item.kind === 'Invoice' ? invoiceDueDate(item) : item.dueDate,
-      status:
-        item.kind === 'Invoice' && paid > 0
-          ? paid >= total
-            ? 'Paid'
-            : 'Partial'
-          : currentDocumentStatus(item),
-    };
-  });
+  const paidByInvoice = invoicePaymentsById(payments);
+  const invoiceDate = today();
+  const normalizedItems = items.map((item) =>
+    item.kind === 'Invoice'
+      ? {
+          ...item,
+          status: resolveInvoiceStatus(item, invoiceDate, paidByInvoice.get(item.id) ?? 0),
+        }
+      : item,
+  );
   const visible = normalizedItems.filter(
     (item) =>
       (statusFilter === 'All' || item.status === statusFilter) &&
@@ -1248,7 +1249,7 @@ function SalesDocuments({
           (item.status === 'Pending' || item.status === 'Sent' || item.status === 'Partial'
             ? Math.max(0, value - received)
             : 0),
-        overdue: summary.overdue + (item.status === 'Overdue' ? value : 0),
+        overdue: summary.overdue + (item.status === 'Overdue' ? Math.max(0, value - received) : 0),
       };
     },
     { billed: 0, paid: 0, pending: 0, overdue: 0 },
@@ -1268,17 +1269,21 @@ function SalesDocuments({
     if (!draft.clientId || !Number.isFinite(amount) || amount <= 0) return;
     const existing = items.find((item) => item.id === editingId);
     const nextDocument: SalesDocument = {
+      ...existing,
       id: existing?.id ?? crypto.randomUUID(),
       kind,
       number: existing?.number ?? nextNumber(kind, allItems),
       clientId: draft.clientId,
       projectId: draft.projectId,
       issueDate: draft.issueDate,
-      dueDate: kind === 'Invoice' ? addDays(draft.issueDate, 10) : draft.dueDate,
+      dueDate:
+        kind !== 'Invoice' || existing?.issueDate === draft.issueDate
+          ? draft.dueDate
+          : addDays(draft.issueDate, 10),
       amount,
       currency: draft.currency,
       exchangeRate: draft.currency === 'LKR' ? 1 : (rates[draft.currency] ?? 1),
-      status: draft.status,
+      status: kind === 'Invoice' && existing ? existing.status : draft.status,
       taxRate: Number(draft.taxRate) || 0,
       discount: Number(draft.discount) || 0,
       advance: Number(draft.advance) || 0,
@@ -1793,7 +1798,9 @@ function SalesDocuments({
             <div>
               <span>Invoice status</span>
               <strong>{normalizedItems.length}</strong>
-              <small>Automatically updated after the 10-day due date.</small>
+              <small>
+                Auto follows payments and due dates. You can also set a status manually.
+              </small>
             </div>
             <div className="invoice-status-bars">
               {[
@@ -2028,6 +2035,7 @@ function SalesDocuments({
               <button
                 key={status}
                 className={`${status.toLowerCase()} ${statusFilter === status ? 'active' : ''}`}
+                aria-pressed={statusFilter === status}
                 onClick={() => {
                   setStatusFilter(status);
                   setPage(0);
@@ -2093,25 +2101,40 @@ function SalesDocuments({
                     <td data-label="Status">
                       <StatusSelect
                         className={`office-status ${item.status.toLowerCase()}`}
-                        value={item.status}
+                        aria-label={`Status for ${item.number}`}
+                        value={
+                          kind === 'Invoice'
+                            ? (item.statusOverride ?? automaticInvoiceStatus)
+                            : item.status
+                        }
+                        displayLabel={item.status}
                         onChange={(e) => {
+                          const value = e.target.value;
                           onChange(
-                            items.map((x) =>
-                              x.id === item.id ? { ...x, status: e.target.value } : x,
-                            ),
+                            items.map((x) => {
+                              if (x.id !== item.id) return x;
+                              return kind === 'Invoice'
+                                ? { ...x, statusOverride: invoiceStatusOverride(value) }
+                                : { ...x, status: value };
+                            }),
                           );
                           onActivity({
                             id: crypto.randomUUID(),
                             action: 'Updated',
                             entity: item.kind,
                             recordId: item.id,
-                            label: `${item.number} · ${e.target.value}`,
+                            label: `${item.number} · ${value === automaticInvoiceStatus ? 'Automatic status' : value}`,
                             occurredAt: new Date().toISOString(),
                           });
                         }}
                       >
+                        {kind === 'Invoice' && (
+                          <option value={automaticInvoiceStatus}>
+                            {item.statusOverride ? 'Auto' : `Auto · ${item.status}`}
+                          </option>
+                        )}
                         {(kind === 'Invoice'
-                          ? ['Pending', 'Sent', 'Partial', 'Paid', 'Overdue']
+                          ? invoiceStatuses
                           : ['Draft', 'Sent', 'Accepted', 'Declined']
                         ).map((s) => (
                           <option key={s}>{s}</option>
@@ -2451,11 +2474,7 @@ function SalesDocuments({
                   disabled={reminderBusy}
                   onClick={() => void generatePaymentReminder(reminderTarget)}
                 >
-                  {reminderBusy ? (
-                    <RefreshCw className="spin" size={15} />
-                  ) : (
-                    <Sparkles size={15} />
-                  )}
+                  {reminderBusy ? <RefreshCw className="spin" size={15} /> : <Sparkles size={15} />}
                   {reminderBusy ? 'Writing…' : 'Rewrite with AI'}
                 </button>
               </div>
@@ -2996,12 +3015,13 @@ function PaymentsModule({
   const expenseShare = cashTotal ? 100 - incomeShare : 0;
   function changePayments(nextPayments: Payment[]) {
     onChange(nextPayments);
+    const previousPaid = invoicePaymentsById(items);
+    const nextPaid = invoicePaymentsById(nextPayments);
     onDocumentsChange(
       documents.map((document) => {
-        const wasLinked = items.some((payment) => payment.invoiceId === document.id);
-        const isLinked = nextPayments.some((payment) => payment.invoiceId === document.id);
-        if (!wasLinked && !isLinked) return document;
-        const paid = paidForInvoice(document.id, nextPayments);
+        if (document.kind !== 'Invoice') return document;
+        const paid = nextPaid.get(document.id) ?? 0;
+        if (paid === (previousPaid.get(document.id) ?? 0)) return document;
         const total = documentTotal(document);
         const due = invoiceDueDate(document) < today();
         return {
