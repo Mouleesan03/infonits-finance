@@ -50,3 +50,16 @@ export function projectBalance(project: ProjectAmounts) {
     (projectValueAfterDiscount(project) - project.workDue - project.workPaid) * rate - receivedLkr;
   return { original: balanceLkr / rate, lkr: balanceLkr };
 }
+
+export function summarizeProjectAmounts(projects: readonly ProjectAmounts[]) {
+  const totals = { value: 0, valueAfterDiscount: 0, received: 0, work: 0, balance: 0 };
+  for (const project of projects) {
+    const rate = project.exchangeRate || 1;
+    totals.value += project.value * rate;
+    totals.valueAfterDiscount += projectValueAfterDiscount(project) * rate;
+    totals.received += project.receivedLkr ?? project.advance * rate;
+    totals.work += (project.workDue + project.workPaid) * rate;
+    totals.balance += projectBalance(project).lkr;
+  }
+  return totals;
+}

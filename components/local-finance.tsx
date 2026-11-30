@@ -54,6 +54,7 @@ import {
   projectCompletionMonth,
   projectValueAfterDiscount,
   resolveProjectPaymentStatus,
+  summarizeProjectAmounts,
   type ProjectPaymentStatus,
 } from '@/lib/local-project-finance';
 import { StatusSelect } from './ui/status-select';
@@ -361,6 +362,9 @@ const compactNumber = (value: number) =>
     maximumFractionDigits: 1,
   }).format(value);
 const compactMoney = (value: number) => `LKR ${compactNumber(value)}`;
+const projectMoneyFormatter = new Intl.NumberFormat('en', { maximumFractionDigits: 2 });
+const projectMoney = (value: number, currency = 'LKR') =>
+  `${currency} ${projectMoneyFormatter.format(value)}`;
 const compactCurrency = (value: number, currency: string) => `${currency} ${compactNumber(value)}`;
 const shortDate = (value: string, includeYear = true) => {
   if (!value) return '';
@@ -418,7 +422,7 @@ export function LocalFinance() {
   const [viewedMonth, setViewedMonth] = useState('');
   const [storedMonth, setStoredMonth] = useState(currentMonth);
   const month = viewedMonth || currentMonth;
-  const [projectTab, setProjectTab] = useState<'active' | 'completed'>('active');
+  const [projectTab, setProjectTab] = useState<'active' | 'completed' | 'started'>('active');
   const [rows, setRows] = useState<LocalRow[]>([]);
   const [clients, setClients] = useState<LocalClient[]>([]);
   const [expenses, setExpenses] = useState<LocalExpense[]>([]);
@@ -811,31 +815,26 @@ export function LocalFinance() {
       }),
     [effectiveRows, month],
   );
-  const activeProjects = monthRows.filter(
-    (row) => !row.completedMonth || row.completedMonth > month,
+  const activeProjects = useMemo(
+    () => monthRows.filter((row) => !row.completedMonth || row.completedMonth > month),
+    [monthRows, month],
   );
   const completedProjects = effectiveRows.filter(
     (row) => row.completedMonth && row.completedMonth <= month,
   );
-  const visibleProjects = projectTab === 'active' ? activeProjects : completedProjects;
+  const startedProjects = effectiveRows.filter((row) => row.startMonth === month);
+  const visibleProjects = {
+    active: activeProjects,
+    completed: completedProjects,
+    started: startedProjects,
+  }[projectTab];
 
+  const activeProjectTotals = useMemo(
+    () => summarizeProjectAmounts(activeProjects),
+    [activeProjects],
+  );
   const totals = useMemo(() => {
-    const projects = monthRows.reduce(
-      (sum, row) => {
-        const valueLkr = localValue(row.value, row.exchangeRate);
-        const receivedLkr = row.receivedLkr ?? localValue(row.advance, row.exchangeRate);
-        const workLkr = localValue(row.workDue + row.workPaid, row.exchangeRate);
-        return {
-          value: sum.value + valueLkr,
-          valueAfterDiscount:
-            sum.valueAfterDiscount + localValue(projectValueAfterDiscount(row), row.exchangeRate),
-          received: sum.received + receivedLkr,
-          work: sum.work + workLkr,
-          remaining: sum.remaining + projectBalance(row).lkr,
-        };
-      },
-      { value: 0, valueAfterDiscount: 0, received: 0, work: 0, remaining: 0 },
-    );
+    const projects = summarizeProjectAmounts(monthRows);
     const expenseTotal = expenses
       .filter((expense) => expense.date.slice(0, 7) === month)
       .reduce((sum, expense) => sum + localValue(expense.amount, expense.exchangeRate), 0);
@@ -857,9 +856,8 @@ export function LocalFinance() {
       )
       .reduce((sum, payment) => sum + localValue(payment.amount, payment.exchangeRate), 0);
     return {
-      ...projects,
-      projectReceived: projects.received,
-      received: projects.received + additionalIncome,
+      otherIncome: additionalIncome,
+      work: projects.work,
       expenses: expenseTotal + additionalExpenses,
       net: projects.valueAfterDiscount - projects.work - expenseTotal - additionalExpenses,
     };
@@ -1438,7 +1436,7 @@ export function LocalFinance() {
             >
               <BriefcaseBusiness size={19} />
               <span>Projects</span>
-              <b>{rows.length}</b>
+              <b title="Active projects for the selected month">{activeProjects.length}</b>
             </button>
             <button
               className={section === 'team' ? 'active' : ''}
@@ -1640,6 +1638,7 @@ export function LocalFinance() {
           {section === 'dashboard' && (
             <Dashboard
               totals={totals}
+              activeProjectTotals={activeProjectTotals}
               rows={monthRows}
               activeProjects={activeProjects}
               month={month}
@@ -1732,12 +1731,28 @@ export function LocalFinance() {
                   >
                     Completed ({completedProjects.length})
                   </button>
+                  <button
+                    aria-pressed={projectTab === 'started'}
+                    className={projectTab === 'started' ? 'active' : ''}
+                    onClick={() => setProjectTab('started')}
+                  >
+                    Started this month ({startedProjects.length})
+                  </button>
                 </div>
                 <ProjectTable
                   key={projectTab}
                   rows={visibleProjects}
+                  totals={
+                    projectTab === 'active'
+                      ? activeProjectTotals
+                      : summarizeProjectAmounts(visibleProjects)
+                  }
                   emptyLabel={
-                    projectTab === 'active' ? 'No active projects' : 'No completed projects'
+                    {
+                      active: 'No active projects',
+                      completed: 'No completed projects',
+                      started: `No projects started in ${formatWorkspaceMonth(month)}`,
+                    }[projectTab]
                   }
                   clients={clients}
                   rates={fxRates}
@@ -2895,6 +2910,7 @@ function FinanceMonthPicker({
 
 function Dashboard({
   totals,
+  activeProjectTotals,
   rows,
   activeProjects,
   month,
@@ -2911,14 +2927,12 @@ function Dashboard({
   onInvoiceDelete,
 }: {
   totals: {
-    value: number;
-    valueAfterDiscount: number;
-    projectReceived: number;
-    received: number;
+    otherIncome: number;
     work: number;
     expenses: number;
     net: number;
   };
+  activeProjectTotals: ReturnType<typeof summarizeProjectAmounts>;
   rows: LocalRow[];
   activeProjects: LocalRow[];
   month: string;
@@ -2940,8 +2954,11 @@ function Dashboard({
   const now = new Date(`${today()}T00:00:00`).getTime();
   const day = 86_400_000;
   const totalOutcome = totals.work + totals.expenses;
-  const collectionRate = totals.valueAfterDiscount
-    ? Math.min(100, Math.round((totals.projectReceived / totals.valueAfterDiscount) * 100))
+  const collectionRate = activeProjectTotals.valueAfterDiscount
+    ? Math.min(
+        100,
+        Math.round((activeProjectTotals.received / activeProjectTotals.valueAfterDiscount) * 100),
+      )
     : 0;
   const actions = [
     ...office.documents
@@ -3064,19 +3081,25 @@ function Dashboard({
       </div>
       <section className="local-summary" aria-label="Finance totals">
         <article>
-          <span>Project value</span>
-          <strong title={money(totals.value)}>{compactMoney(totals.value)}</strong>
-          <small>{rows.length} projects in the selected month</small>
+          <span>Active project value</span>
+          <strong>{projectMoney(activeProjectTotals.value)}</strong>
+          <small>
+            {activeProjects.length} active {activeProjects.length === 1 ? 'project' : 'projects'} ·
+            before discounts
+          </small>
           <WalletCards size={18} />
         </article>
         <article className="income">
-          <span>Income received</span>
-          <strong title={money(totals.received)}>{compactMoney(totals.received)}</strong>
-          <small>{collectionRate}% of project value collected</small>
+          <span>Active project receipts</span>
+          <strong>{projectMoney(activeProjectTotals.received)}</strong>
+          <small>{collectionRate}% collected after discounts</small>
+          {totals.otherIncome !== 0 && (
+            <small>Other income this month · {projectMoney(totals.otherIncome)}</small>
+          )}
           <ArrowUpRight size={18} />
         </article>
         <article className="outcome">
-          <span>Total outcome</span>
+          <span>Monthly costs</span>
           <strong title={money(totalOutcome)}>{compactMoney(totalOutcome)}</strong>
           <small>
             {compactMoney(totals.work)} work · {compactMoney(totals.expenses)} expenses
@@ -3084,7 +3107,7 @@ function Dashboard({
           <ArrowDownRight size={18} />
         </article>
         <article className="highlight">
-          <span>Estimated profit</span>
+          <span>Estimated monthly profit</span>
           <strong title={money(totals.net)}>{compactMoney(totals.net)}</strong>
           <small>After all recorded costs</small>
           <TrendingUp size={18} />
@@ -3298,19 +3321,19 @@ function Dashboard({
                     <small>{clientNames.get(row.clientId) ?? 'No client'}</small>
                   </span>
                   <b title={money(value)}>
-                    <span>{compactCurrency(row.value, row.currency)}</span>
-                    <small>{compactMoney(value)}</small>
+                    <span>{projectMoney(row.value, row.currency)}</span>
+                    {row.currency !== 'LKR' && <small>{projectMoney(value)}</small>}
                   </b>
                   <b className="positive" title={money(received)}>
-                    <span>{compactCurrency(received / projectRate, row.currency)}</span>
-                    <small>{compactMoney(received)}</small>
+                    <span>{projectMoney(received / projectRate, row.currency)}</span>
+                    {row.currency !== 'LKR' && <small>{projectMoney(received)}</small>}
                   </b>
                   <b
                     className={balance.lkr < 0 ? 'negative' : 'positive'}
                     title={money(balance.lkr)}
                   >
-                    <span>{compactCurrency(balance.original, row.currency)}</span>
-                    <small>{compactMoney(balance.lkr)}</small>
+                    <span>{projectMoney(balance.original, row.currency)}</span>
+                    {row.currency !== 'LKR' && <small>{projectMoney(balance.lkr)}</small>}
                   </b>
                   <em className={row.status.toLowerCase()}>{row.status}</em>
                 </button>
@@ -3562,6 +3585,7 @@ function ProjectForm({
 
 function ProjectTable({
   rows,
+  totals,
   emptyLabel,
   clients,
   rates,
@@ -3571,6 +3595,7 @@ function ProjectTable({
   onDelete,
 }: {
   rows: LocalRow[];
+  totals: ReturnType<typeof summarizeProjectAmounts>;
   emptyLabel: string;
   clients: LocalClient[];
   rates: Record<string, number>;
@@ -3584,22 +3609,6 @@ function ProjectTable({
   const pageCount = Math.max(1, Math.ceil(rows.length / 10));
   const safePage = Math.min(page, pageCount - 1);
   const pageRows = rows.slice(safePage * 10, safePage * 10 + 10);
-  const totals = rows.reduce(
-    (sum, row) => {
-      const value = localValue(row.value, row.exchangeRate);
-      const advance = row.receivedLkr ?? localValue(row.advance, row.exchangeRate);
-      const workDue = localValue(row.workDue, row.exchangeRate);
-      const workPaid = localValue(row.workPaid, row.exchangeRate);
-      return {
-        value: sum.value + value,
-        advance: sum.advance + advance,
-        workDue: sum.workDue + workDue,
-        workPaid: sum.workPaid + workPaid,
-        mine: sum.mine + projectBalance(row).lkr,
-      };
-    },
-    { value: 0, advance: 0, workDue: 0, workPaid: 0, mine: 0 },
-  );
   if (!rows.length)
     return (
       <div className="local-empty-table">
@@ -3659,28 +3668,20 @@ function ProjectTable({
               </div>
               <div className="local-project-metrics">
                 <div className="local-project-value">
-                  <strong>
-                    {row.currency} {compactNumber(row.value)}
-                  </strong>
-                  <small>{compactMoney(value)}</small>
+                  <strong>{projectMoney(row.value, row.currency)}</strong>
+                  {row.currency !== 'LKR' && <small>{projectMoney(value)}</small>}
                 </div>
                 <div className="local-project-value income">
-                  <strong>
-                    {row.currency} {compactNumber(received / (row.exchangeRate || 1))}
-                  </strong>
-                  <small>{compactMoney(received)}</small>
+                  <strong>{projectMoney(received / (row.exchangeRate || 1), row.currency)}</strong>
+                  {row.currency !== 'LKR' && <small>{projectMoney(received)}</small>}
                 </div>
                 <div className="local-project-value outcome">
-                  <strong>
-                    {row.currency} {compactNumber(workCost)}
-                  </strong>
-                  <small>{compactMoney(workCostLkr)}</small>
+                  <strong>{projectMoney(workCost, row.currency)}</strong>
+                  {row.currency !== 'LKR' && <small>{projectMoney(workCostLkr)}</small>}
                 </div>
                 <div className={`local-project-value ${balance.lkr < 0 ? 'negative' : 'profit'}`}>
-                  <strong>
-                    {row.currency} {compactNumber(balance.original)}
-                  </strong>
-                  <small>{compactMoney(balance.lkr)}</small>
+                  <strong>{projectMoney(balance.original, row.currency)}</strong>
+                  {row.currency !== 'LKR' && <small>{projectMoney(balance.lkr)}</small>}
                 </div>
               </div>
               <div className="local-project-status">
@@ -3958,22 +3959,20 @@ function ProjectTable({
       ) : null}
       <footer className="local-project-totals">
         <div>
-          <span>Total value</span>
-          <strong title={money(totals.value)}>{compactMoney(totals.value)}</strong>
+          <span>Total value before discounts</span>
+          <strong>{projectMoney(totals.value)}</strong>
         </div>
         <div className="positive">
           <span>Received</span>
-          <strong title={money(totals.advance)}>{compactMoney(totals.advance)}</strong>
+          <strong>{projectMoney(totals.received)}</strong>
         </div>
         <div className="negative">
           <span>Work cost</span>
-          <strong title={money(totals.workDue + totals.workPaid)}>
-            {compactMoney(totals.workDue + totals.workPaid)}
-          </strong>
+          <strong>{projectMoney(totals.work)}</strong>
         </div>
         <div>
           <span>Balance</span>
-          <strong title={money(totals.mine)}>{compactMoney(totals.mine)}</strong>
+          <strong>{projectMoney(totals.balance)}</strong>
         </div>
       </footer>
     </section>

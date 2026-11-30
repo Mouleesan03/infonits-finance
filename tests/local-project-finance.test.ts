@@ -4,6 +4,7 @@ import {
   projectCompletionMonth,
   projectValueAfterDiscount,
   resolveProjectPaymentStatus,
+  summarizeProjectAmounts,
 } from '@/lib/local-project-finance';
 
 const project = {
@@ -37,6 +38,21 @@ describe('local project finance', () => {
     expect(projectBalance({ ...project, receivedLkr: 90_000 })).toEqual({
       original: 500,
       lkr: 150_000,
+    });
+  });
+
+  it('sums mixed-currency project amounts and uses synced receipts without counting advances twice', () => {
+    expect(
+      summarizeProjectAmounts([
+        { ...project, receivedLkr: 90_000 },
+        { value: 25_000, exchangeRate: 1, advance: 5_000, workDue: 0, workPaid: 0 },
+      ]),
+    ).toEqual({
+      value: 325_000,
+      valueAfterDiscount: 295_000,
+      received: 95_000,
+      work: 30_000,
+      balance: 170_000,
     });
   });
 
