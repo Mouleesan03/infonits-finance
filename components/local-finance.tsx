@@ -3082,7 +3082,9 @@ function Dashboard({
       <section className="local-summary" aria-label="Finance totals">
         <article>
           <span>Active project value</span>
-          <strong>{projectMoney(activeProjectTotals.value)}</strong>
+          <strong title={projectMoney(activeProjectTotals.value)}>
+            {compactMoney(activeProjectTotals.value)}
+          </strong>
           <small>
             {activeProjects.length} active {activeProjects.length === 1 ? 'project' : 'projects'} ·
             before discounts
@@ -3091,10 +3093,14 @@ function Dashboard({
         </article>
         <article className="income">
           <span>Active project receipts</span>
-          <strong>{projectMoney(activeProjectTotals.received)}</strong>
+          <strong title={projectMoney(activeProjectTotals.received)}>
+            {compactMoney(activeProjectTotals.received)}
+          </strong>
           <small>{collectionRate}% collected after discounts</small>
           {totals.otherIncome !== 0 && (
-            <small>Other income this month · {projectMoney(totals.otherIncome)}</small>
+            <small title={projectMoney(totals.otherIncome)}>
+              Other income this month · {compactMoney(totals.otherIncome)}
+            </small>
           )}
           <ArrowUpRight size={18} />
         </article>
