@@ -3955,15 +3955,6 @@ function ProjectTable({
                   <span>Edit</span>
                 </button>
                 <button
-                  className="local-row-action neutral"
-                  aria-label={`View ${row.project} details`}
-                  title="Project details"
-                  onClick={() => onView(row.id)}
-                >
-                  <Eye size={16} />
-                  <span>View</span>
-                </button>
-                <button
                   className="local-row-action"
                   aria-label={`Create invoice for ${row.project}`}
                   title="Create invoice"
