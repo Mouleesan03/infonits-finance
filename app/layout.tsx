@@ -16,6 +16,7 @@ import './project-form.css';
 import './theme.css';
 import './calendar.css';
 import './shell.css';
+import './expenses.css';
 import './dark.css';
 import './dark-extra.css';
 import { DeploymentRefresh } from '@/components/deployment-refresh';

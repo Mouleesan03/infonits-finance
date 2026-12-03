@@ -6,7 +6,7 @@ const shiftDays = (reference: Date, days: number) => {
   return isoDate(date);
 };
 
-export const mobilePreviewSeedVersion = '2026-10-12-v1';
+export const mobilePreviewSeedVersion = '2026-12-03-v2';
 
 export function buildMobilePreviewData(reference = new Date()) {
   const month = isoDate(reference).slice(0, 7);
@@ -107,6 +107,28 @@ export function buildMobilePreviewData(reference = new Date()) {
       currency: 'LKR',
       exchangeRate: 1,
       date: shiftDays(reference, -2),
+    },
+    {
+      id: 'preview-expense-rent',
+      description: 'Office rent',
+      category: 'Rent',
+      amount: 85000,
+      currency: 'LKR',
+      exchangeRate: 1,
+      date: shiftDays(reference, -62).slice(0, 8) + '05',
+      repeat: 'monthly' as const,
+      paidMonths: [shiftDays(reference, -62).slice(0, 7), shiftDays(reference, -31).slice(0, 7)],
+    },
+    {
+      id: 'preview-expense-internet',
+      description: 'Fibre internet',
+      category: 'Internet',
+      amount: 9800,
+      currency: 'LKR',
+      exchangeRate: 1,
+      date: shiftDays(reference, -40).slice(0, 8) + '01',
+      repeat: 'monthly' as const,
+      paidMonths: [shiftDays(reference, -40).slice(0, 7), month],
     },
   ];
 

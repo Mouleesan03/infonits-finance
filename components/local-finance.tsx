@@ -56,6 +56,7 @@ import {
   UserCircle2,
   Users,
   UsersRound,
+  Wallet,
   X,
 } from 'lucide-react';
 import type { OfficeSection } from './local-office-modules';
@@ -97,6 +98,14 @@ import { DescriptionAssistant } from './ui/description-assistant';
 import { formatWorkspaceMonth, workspaceToday as today } from '@/lib/workspace-date';
 import { advanceRecurringDate, type RecurringFrequency } from '@/lib/recurring';
 import { invoiceProjectShares, type InvoiceLine } from '@/lib/invoice-lines';
+import {
+  cleanExpense,
+  expenseTotalForMonth,
+  paidExpenseEntries,
+  unpaidBills,
+  type ExpenseRecord,
+} from '@/lib/expenses';
+import { ExpenseBoard } from './expense-board';
 import {
   formatCompactMoney,
   formatCompactNumber,
@@ -181,15 +190,7 @@ type LocalRow = {
   /** Optional deadline or planned finish (YYYY-MM-DD), shown on the calendar. */
   endDate?: string;
 };
-type LocalExpense = {
-  id: string;
-  description: string;
-  category: string;
-  amount: number;
-  currency: string;
-  exchangeRate: number;
-  date: string;
-};
+type LocalExpense = ExpenseRecord;
 type FxRate = { date: string; base: string; quote: string; rate: number };
 type OfficeOverview = {
   documents: Array<{
@@ -344,13 +345,6 @@ const emptyClient = {
   followUpDate: '',
   notes: '',
 };
-const emptyExpense = {
-  description: '',
-  category: 'Office',
-  amount: '',
-  currency: 'LKR',
-  date: today(),
-};
 const defaultPreferences: WorkspacePreferences = {
   businessName: 'Infonits (Pvt) Ltd',
   invoiceBankDefault: false,
@@ -421,7 +415,7 @@ function readOfficeOverview(): OfficeOverview {
 
 type WorkspaceNotification = {
   id: string;
-  kind: 'invoice' | 'renewal' | 'event' | 'task' | 'client';
+  kind: 'invoice' | 'renewal' | 'event' | 'task' | 'client' | 'bill';
   tone: 'urgent' | 'warning' | 'info';
   title: string;
   detail: string;
@@ -436,6 +430,7 @@ const notificationIcons = {
   event: CalendarDays,
   task: ListTodo,
   client: UsersRound,
+  bill: Wallet,
 } as const;
 
 /** "Today", "Tomorrow", "In 4 days" or "6 days late", counted from today. */
@@ -479,7 +474,6 @@ export function LocalFinance() {
   const [expenseFormOpen, setExpenseFormOpen] = useState(false);
   const [projectDraft, setProjectDraft] = useState<ProjectDraft>(emptyProjectDraft);
   const [clientDraft, setClientDraft] = useState(emptyClient);
-  const [expenseDraft, setExpenseDraft] = useState(emptyExpense);
   const [officeOverview, setOfficeOverview] = useState<OfficeOverview>({
     documents: [],
     trashedDocuments: [],
@@ -621,7 +615,7 @@ export function LocalFinance() {
           followUpDate: client.followUpDate ?? '',
           notes: client.notes ?? '',
         })),
-        expenses: parsed?.expenses ?? [],
+        expenses: (parsed?.expenses ?? []).map(cleanExpense),
         fxRates: parsed?.fxRates ?? { LKR: 1 },
         fxDate: parsed?.fxDate ?? '',
         preferences: {
@@ -960,15 +954,16 @@ export function LocalFinance() {
     });
   }, [projectClientNames, projectSearch, projectSort, section, visibleProjects]);
 
+  // Reports count money actually spent: one-time costs and the bill months marked paid.
+  const paidExpenses = useMemo(() => paidExpenseEntries(expenses), [expenses]);
+  const billsToPay = useMemo(() => unpaidBills(expenses, today()).length, [expenses]);
   const activeProjectTotals = useMemo(
     () => summarizeProjectAmounts(activeProjects),
     [activeProjects],
   );
   const totals = useMemo(() => {
     const projects = summarizeProjectAmounts(monthRows);
-    const expenseTotal = expenses
-      .filter((expense) => expense.date.slice(0, 7) === month)
-      .reduce((sum, expense) => sum + localValue(expense.amount, expense.exchangeRate), 0);
+    const expenseTotal = expenseTotalForMonth(expenses, month, today());
     const additionalIncome = officeOverview.payments
       .filter(
         (payment) =>
@@ -1063,8 +1058,28 @@ export function LocalFinance() {
         sortKey: new Date(`${item.date}T00:00:00`).getTime(),
         section: item.type === 'Task' ? 'todos' : 'calendar',
       }));
-    return sortNotifications([...invoiceItems, ...renewalItems, ...eventItems]).slice(0, 20);
+    // Monthly bills (rent, internet…) due within 3 days or not paid on time.
+    const billItems = unpaidBills(expenses, today())
+      .filter((item) => new Date(`${item.dueDate}T00:00:00`).getTime() - now <= 3 * dayMs)
+      .map((item): WorkspaceNotification => {
+        const due = new Date(`${item.dueDate}T00:00:00`).getTime();
+        return {
+          id: `bill-${item.key}`,
+          kind: 'bill',
+          tone: item.status === 'overdue' ? 'urgent' : 'warning',
+          title: `Pay ${item.expense.description}`,
+          detail: `${item.expense.category} · ${compactCurrency(item.expense.amount, item.expense.currency)}`,
+          when: relativeDueLabel(item.dueDate),
+          sortKey: due,
+          section: 'expenses',
+        };
+      });
+    return sortNotifications([...invoiceItems, ...billItems, ...renewalItems, ...eventItems]).slice(
+      0,
+      20,
+    );
   }, [
+    expenses,
     clients,
     officeOverview,
     preferences.eventReminderDays,
@@ -1372,27 +1387,6 @@ export function LocalFinance() {
     setClientFormOpen(false);
   }
 
-  function addExpense(event: React.FormEvent) {
-    event.preventDefault();
-    const description = expenseDraft.description.trim();
-    const amount = Number(expenseDraft.amount);
-    if (!description || !Number.isFinite(amount) || amount < 0) return;
-    setExpenses((current) => [
-      {
-        id: crypto.randomUUID(),
-        description,
-        category: expenseDraft.category,
-        amount,
-        currency: expenseDraft.currency,
-        exchangeRate: rateFor(expenseDraft.currency),
-        date: expenseDraft.date,
-      },
-      ...current,
-    ]);
-    setExpenseDraft(emptyExpense);
-    setExpenseFormOpen(false);
-  }
-
   function openProjectForm() {
     setProjectFormOpen(true);
     changeSection('projects');
@@ -1638,7 +1632,7 @@ export function LocalFinance() {
             >
               <ReceiptText size={19} />
               <span>Expenses</span>
-              <b>{expenses.length}</b>
+              {billsToPay ? <b title="Bills to pay">{billsToPay}</b> : null}
             </button>
             <button
               className={section === 'reports' ? 'active' : ''}
@@ -2129,7 +2123,7 @@ export function LocalFinance() {
                 <PageHeading
                   eyebrow="OUTGOING"
                   title="Expenses"
-                  subtitle="Track operating costs separately from project work costs."
+                  subtitle="Monthly bills like rent and internet, plus one-time costs."
                 >
                   <button
                     className="button button-primary"
@@ -2138,35 +2132,16 @@ export function LocalFinance() {
                     <Plus size={16} /> Add expense
                   </button>
                 </PageHeading>
-                {expenseFormOpen && (
-                  <FormModal
-                    title="Add expense"
-                    subtitle="Record an operating cost in its original currency."
-                    icon={<ReceiptText size={19} />}
-                    onClose={() => setExpenseFormOpen(false)}
-                  >
-                    <ExpenseForm
-                      draft={expenseDraft}
-                      setDraft={setExpenseDraft}
-                      rates={fxRates}
-                      onSubmit={addExpense}
-                    />
-                  </FormModal>
-                )}
-                <ExpenseList
+                <ExpenseBoard
                   expenses={expenses}
+                  month={month}
+                  today={today()}
                   rates={fxRates}
-                  onAdd={() => setExpenseFormOpen(true)}
-                  onUpdate={(id, patch) =>
-                    setExpenses((current) =>
-                      current.map((expense) =>
-                        expense.id === id ? { ...expense, ...patch } : expense,
-                      ),
-                    )
-                  }
-                  onDelete={(id) =>
-                    setExpenses((current) => current.filter((expense) => expense.id !== id))
-                  }
+                  currencies={currencies}
+                  formOpen={expenseFormOpen}
+                  onFormOpenChange={setExpenseFormOpen}
+                  onMonthChange={(value) => setViewedMonth(value === currentMonth ? '' : value)}
+                  onChange={setExpenses}
                 />
               </>
             )}
@@ -2184,7 +2159,7 @@ export function LocalFinance() {
                 section={section as OfficeSection}
                 clients={clients}
                 projects={officeProjects}
-                expenses={expenses}
+                expenses={paidExpenses}
                 rates={fxRates}
                 openFormRequest={officeFormRequest}
                 onFormRequestHandled={setOfficeFormRequest}
@@ -4486,265 +4461,5 @@ function ClientList({
         </div>
       )}
     </>
-  );
-}
-
-function ExpenseForm({
-  draft,
-  setDraft,
-  rates,
-  onSubmit,
-}: {
-  draft: typeof emptyExpense;
-  setDraft: React.Dispatch<React.SetStateAction<typeof emptyExpense>>;
-  rates: Record<string, number>;
-  onSubmit: (event: React.FormEvent) => void;
-}) {
-  const rate = draft.currency === 'LKR' ? 1 : (rates[draft.currency] ?? 1);
-  return (
-    <form className="local-entry-form expense-form" onSubmit={onSubmit}>
-      <fieldset className="form-section expense-details-section">
-        <legend>
-          <span>
-            <ReceiptText size={13} />
-          </span>
-          Expense details
-        </legend>
-        <div className="form-section-grid">
-          <label>
-            <span>Description *</span>
-            <input
-              autoFocus
-              required
-              value={draft.description}
-              onChange={(event) => setDraft({ ...draft, description: event.target.value })}
-              placeholder="Software subscription"
-            />
-            <DescriptionAssistant
-              value={draft.description}
-              context="expense description for finance records"
-              targetWords={18}
-              onChange={(description) => setDraft({ ...draft, description })}
-            />
-          </label>
-          <label>
-            <span>Category</span>
-            <select
-              value={draft.category}
-              onChange={(event) => setDraft({ ...draft, category: event.target.value })}
-            >
-              <option>Office</option>
-              <option>Software</option>
-              <option>Marketing</option>
-              <option>Travel</option>
-              <option>Utilities</option>
-              <option>Other</option>
-            </select>
-          </label>
-          <label>
-            <span>Currency</span>
-            <select
-              value={draft.currency}
-              onChange={(event) => setDraft({ ...draft, currency: event.target.value })}
-            >
-              {currencies.map((currency) => (
-                <option key={currency}>{currency}</option>
-              ))}
-            </select>
-          </label>
-          <label>
-            <span>Amount *</span>
-            <input
-              required
-              type="number"
-              min="0"
-              step="0.01"
-              value={draft.amount}
-              onChange={(event) => setDraft({ ...draft, amount: event.target.value })}
-              placeholder="0.00"
-            />
-          </label>
-          <label>
-            <span>Date</span>
-            <input
-              type="date"
-              value={draft.date}
-              onChange={(event) => setDraft({ ...draft, date: event.target.value })}
-            />
-          </label>
-          <div className="local-rate-preview compact">
-            <small>Converted value</small>
-            <strong>{money(Number(draft.amount || 0) * rate)}</strong>
-            <span>
-              1 {draft.currency} = {rate.toFixed(4)} LKR
-            </span>
-          </div>
-        </div>
-      </fieldset>
-      <button className="button button-primary" type="submit">
-        <Plus size={16} /> Save expense
-      </button>
-    </form>
-  );
-}
-
-function ExpenseList({
-  expenses,
-  rates,
-  onAdd,
-  onUpdate,
-  onDelete,
-}: {
-  expenses: LocalExpense[];
-  rates: Record<string, number>;
-  onAdd: () => void;
-  onUpdate: (id: string, patch: Partial<LocalExpense>) => void;
-  onDelete: (id: string) => void;
-}) {
-  const [editingId, setEditingId] = useState('');
-  const [page, setPage] = useState(0);
-  const pageCount = Math.max(1, Math.ceil(expenses.length / 10));
-  const safePage = Math.min(page, pageCount - 1);
-  const pageExpenses = expenses.slice(safePage * 10, safePage * 10 + 10);
-  if (!expenses.length)
-    return (
-      <section className="local-empty-clients">
-        <div className="expense">
-          <ReceiptText size={28} />
-        </div>
-        <h2>No expenses yet</h2>
-        <p>Add rent, software, marketing and other operating costs.</p>
-        <button className="button button-primary" onClick={onAdd}>
-          <Plus size={16} /> Add first expense
-        </button>
-      </section>
-    );
-  const total = expenses.reduce((sum, item) => sum + localValue(item.amount, item.exchangeRate), 0);
-  return (
-    <section className="local-expense-list">
-      <div className="local-expense-total">
-        <span>Total operating expenses</span>
-        <strong title={money(-total)}>{compactMoney(-total)}</strong>
-      </div>
-      {pageExpenses.map((expense) => (
-        <article className={editingId === expense.id ? 'is-editing' : ''} key={expense.id}>
-          <span className="local-expense-icon">
-            <ReceiptText size={17} />
-          </span>
-          <div>
-            <strong>{expense.description}</strong>
-            <small>
-              {expense.category} · {shortDate(expense.date)}
-            </small>
-          </div>
-          <div className="local-expense-amount">
-            <span>{formatMoney(expense.amount, expense.currency)}</span>
-            <strong title={money(localValue(expense.amount, expense.exchangeRate))}>
-              {compactMoney(-localValue(expense.amount, expense.exchangeRate))}
-            </strong>
-          </div>
-          <button
-            className="local-row-action neutral"
-            aria-label={`Edit ${expense.description}`}
-            title="Edit expense"
-            onClick={() => setEditingId(editingId === expense.id ? '' : expense.id)}
-          >
-            {editingId === expense.id ? <X size={15} /> : <Pencil size={15} />}
-          </button>
-          <button
-            className="local-delete"
-            aria-label={`Delete ${expense.description}`}
-            onClick={() => onDelete(expense.id)}
-          >
-            <Trash2 size={15} />
-          </button>
-          {editingId === expense.id && (
-            <FormModal
-              title="Edit expense"
-              subtitle="Update the cost, currency, category or transaction date."
-              icon={<Pencil size={18} />}
-              onClose={() => setEditingId('')}
-            >
-              <div className="local-expense-editor modal-editor">
-                <label>
-                  <span>Description</span>
-                  <input
-                    value={expense.description}
-                    onChange={(event) => onUpdate(expense.id, { description: event.target.value })}
-                  />
-                </label>
-                <label>
-                  <span>Category</span>
-                  <input
-                    value={expense.category}
-                    onChange={(event) => onUpdate(expense.id, { category: event.target.value })}
-                  />
-                </label>
-                <label>
-                  <span>Amount</span>
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    value={expense.amount}
-                    onChange={(event) =>
-                      onUpdate(expense.id, { amount: Number(event.target.value) || 0 })
-                    }
-                  />
-                </label>
-                <label>
-                  <span>Currency</span>
-                  <select
-                    value={expense.currency}
-                    onChange={(event) =>
-                      onUpdate(expense.id, {
-                        currency: event.target.value,
-                        exchangeRate:
-                          event.target.value === 'LKR' ? 1 : (rates[event.target.value] ?? 1),
-                      })
-                    }
-                  >
-                    {currencies.map((currency) => (
-                      <option key={currency}>{currency}</option>
-                    ))}
-                  </select>
-                </label>
-                <label>
-                  <span>Date</span>
-                  <input
-                    type="date"
-                    value={expense.date}
-                    onChange={(event) => onUpdate(expense.id, { date: event.target.value })}
-                  />
-                </label>
-                <button
-                  className="button button-primary"
-                  type="button"
-                  onClick={() => setEditingId('')}
-                >
-                  Done
-                </button>
-              </div>
-            </FormModal>
-          )}
-        </article>
-      ))}
-      {pageCount > 1 ? (
-        <div className="local-invoice-pagination standalone">
-          <button disabled={safePage === 0} onClick={() => setPage((value) => value - 1)}>
-            Previous
-          </button>
-          <span>
-            {safePage + 1} / {pageCount}
-          </span>
-          <button
-            disabled={safePage + 1 >= pageCount}
-            onClick={() => setPage((value) => value + 1)}
-          >
-            Next
-          </button>
-        </div>
-      ) : null}
-    </section>
   );
 }

@@ -7,7 +7,9 @@ describe('mobile preview data', () => {
 
     expect(finance.clients).toHaveLength(3);
     expect(finance.rows).toHaveLength(3);
-    expect(finance.expenses).toHaveLength(3);
+    // Three one-time costs plus two monthly bills (rent and internet).
+    expect(finance.expenses.filter((item) => !('repeat' in item))).toHaveLength(3);
+    expect(finance.expenses.filter((item) => 'repeat' in item)).toHaveLength(2);
     expect(office.documents.filter((item) => item.kind === 'Invoice')).toHaveLength(3);
     expect(office.documents.filter((item) => item.kind === 'Quotation')).toHaveLength(3);
 
