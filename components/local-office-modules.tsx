@@ -1,5 +1,8 @@
 'use client';
 
+import { QuotationComposer, QuotationRow, QuotationStats } from './quotation-studio';
+import { TodoBoard } from './todo-board';
+import { quotationFromDraft, type QuotationDraft } from '@/lib/quotation-draft';
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   formatCompactMoney,
@@ -17,7 +20,6 @@ import {
   Check,
   CheckCircle2,
   CircleDollarSign,
-  Clock3,
   Copy,
   Download,
   Eye,
@@ -152,6 +154,10 @@ type SalesDocument = {
   includeBankDetails?: boolean;
   bankDetails?: string;
   sourceQuotationId?: string;
+  /** Quotations: short scope paragraph shown above the line items. */
+  summary?: string;
+  /** Quotations: what the quote is for, e.g. "E-commerce website". */
+  subject?: string;
 };
 type TrashedSalesDocument = SalesDocument & { deletedAt: string };
 type OfficeActivity = {
@@ -243,7 +249,13 @@ type WorkspaceUser = {
   access: string;
   status: 'Active' | 'Inactive';
 };
-type DraftLine = { id: string; projectId: string; description: string; amount: string };
+type DraftLine = {
+  id: string;
+  projectId: string;
+  title?: string;
+  description: string;
+  amount: string;
+};
 type CalendarEvent = {
   id: string;
   title: string;
@@ -1136,7 +1148,7 @@ function SalesDocuments({
       projectId: '',
       issueDate,
       serviceMonth: '',
-      dueDate: addDays(issueDate, 10),
+      dueDate: addDays(issueDate, kind === 'Quotation' ? 30 : 10),
       amount: '',
       currency: 'LKR',
       status: kind === 'Invoice' ? 'Pending' : 'Draft',
@@ -1151,11 +1163,15 @@ function SalesDocuments({
       includeBankDetails: kind === 'Invoice' && (invoiceDefaults?.includeBankDetails ?? false),
       bankDetails: kind === 'Invoice' ? (invoiceDefaults?.bankDetails ?? '') : '',
       extraLines: [] as DraftLine[],
+      subject: '',
+      summary: '',
+      lineTitle: '',
     };
   }
 
   const [draft, setDraft] = useState(newDocumentDraft);
   const [preview, setPreview] = useState<SalesDocument | null>(null);
+  const [composerOpen, setComposerOpen] = useState(false);
   const [editingId, setEditingId] = useState('');
   const [statusFilter, setStatusFilter] = useState('All');
   const [page, setPage] = useState(0);
@@ -1204,9 +1220,16 @@ function SalesDocuments({
       extraLines: otherLines.map((line) => ({
         id: line.id,
         projectId: line.projectId,
+        title: line.title && line.title !== projectNames.get(line.projectId) ? line.title : '',
         description: line.description,
         amount: String(line.amount),
       })),
+      subject: item.subject ?? '',
+      summary: item.summary ?? '',
+      lineTitle:
+        firstLine?.title && firstLine.title !== projectNames.get(item.projectId)
+          ? firstLine.title
+          : '',
     };
   }
 
@@ -1219,6 +1242,7 @@ function SalesDocuments({
         {
           id: crypto.randomUUID(),
           projectId,
+          title: '',
           description: project?.note ?? '',
           amount: project ? String(Math.max(0, project.value - (project.discount ?? 0))) : '',
         },
@@ -1355,24 +1379,29 @@ function SalesDocuments({
     const amount = firstAmount + extraLines.reduce((sum, line) => sum + line.value, 0);
     if (!draft.clientId || !draft.issueDate || !Number.isFinite(firstAmount) || firstAmount <= 0)
       return;
-    const lineItems: InvoiceLine[] | undefined = extraLines.length
-      ? [
-          {
-            id: 'line-1',
-            projectId: draft.projectId,
-            title: projectNames.get(draft.projectId) ?? 'Professional services',
-            description: draft.description.trim(),
-            amount: firstAmount,
-          },
-          ...extraLines.map((line) => ({
-            id: line.id,
-            projectId: line.projectId,
-            title: projectNames.get(line.projectId) ?? 'Additional services',
-            description: line.description.trim(),
-            amount: line.value,
-          })),
-        ]
-      : undefined;
+    const lineItems: InvoiceLine[] | undefined =
+      extraLines.length || draft.lineTitle.trim() || kind === 'Quotation'
+        ? [
+            {
+              id: 'line-1',
+              projectId: draft.projectId,
+              title:
+                draft.lineTitle.trim() ||
+                projectNames.get(draft.projectId) ||
+                'Professional services',
+              description: draft.description.trim(),
+              amount: firstAmount,
+            },
+            ...extraLines.map((line) => ({
+              id: line.id,
+              projectId: line.projectId,
+              title:
+                line.title?.trim() || projectNames.get(line.projectId) || 'Additional services',
+              description: line.description.trim(),
+              amount: line.value,
+            })),
+          ]
+        : undefined;
     const existing = items.find((item) => item.id === editingId);
     const nextDocument: SalesDocument = {
       ...existing,
@@ -1402,6 +1431,8 @@ function SalesDocuments({
       notes: draft.notes.trim(),
       includeBankDetails: draft.includeBankDetails,
       bankDetails: draft.includeBankDetails ? draft.bankDetails.trim() : '',
+      subject: kind === 'Quotation' ? draft.subject.trim() || undefined : existing?.subject,
+      summary: kind === 'Quotation' ? draft.summary.trim() || undefined : existing?.summary,
     };
     onChange(
       existing
@@ -1445,6 +1476,47 @@ function SalesDocuments({
       label: item.number,
       occurredAt: new Date().toISOString(),
     });
+  }
+
+  function createFromAiDraft(
+    aiDraft: QuotationDraft,
+    options: { clientId: string; currency: string },
+  ) {
+    const fields = quotationFromDraft(aiDraft, { issueDate: today() });
+    const document: SalesDocument = {
+      id: crypto.randomUUID(),
+      kind: 'Quotation',
+      number: nextNumber('Quotation', allItems),
+      clientId: options.clientId,
+      projectId: '',
+      items: fields.items,
+      issueDate: fields.issueDate,
+      dueDate: fields.dueDate,
+      amount: fields.amount,
+      currency: options.currency,
+      exchangeRate: options.currency === 'LKR' ? 1 : (rates[options.currency] ?? 1),
+      status: 'Draft',
+      taxRate: fields.taxRate,
+      discount: fields.discount,
+      advance: 0,
+      description: fields.description,
+      notes: fields.notes,
+      includeBankDetails: false,
+      bankDetails: '',
+      subject: fields.subject || undefined,
+      summary: fields.summary || undefined,
+    };
+    onChange([document, ...items]);
+    onActivity({
+      id: crypto.randomUUID(),
+      action: 'Created',
+      entity: 'Quotation',
+      recordId: document.id,
+      label: document.number,
+      occurredAt: new Date().toISOString(),
+    });
+    setComposerOpen(false);
+    setPreview(document);
   }
 
   function convertQuotation(item: SalesDocument) {
@@ -1596,6 +1668,47 @@ function SalesDocuments({
       description: '',
     });
   }
+  function statusSelectFor(item: SalesDocument) {
+    return (
+      <StatusSelect
+        className={`office-status ${item.status.toLowerCase()}`}
+        aria-label={`Status for ${item.number}`}
+        value={kind === 'Invoice' ? (item.statusOverride ?? automaticInvoiceStatus) : item.status}
+        displayLabel={item.status}
+        onChange={(e) => {
+          const value = e.target.value;
+          onChange(
+            items.map((x) => {
+              if (x.id !== item.id) return x;
+              return kind === 'Invoice'
+                ? { ...x, statusOverride: invoiceStatusOverride(value) }
+                : { ...x, status: value };
+            }),
+          );
+          onActivity({
+            id: crypto.randomUUID(),
+            action: 'Updated',
+            entity: item.kind,
+            recordId: item.id,
+            label: `${item.number} · ${value === automaticInvoiceStatus ? 'Automatic status' : value}`,
+            occurredAt: new Date().toISOString(),
+          });
+        }}
+      >
+        {kind === 'Invoice' && (
+          <option value={automaticInvoiceStatus}>
+            {item.statusOverride ? 'Auto' : `Auto · ${item.status}`}
+          </option>
+        )}
+        {(kind === 'Invoice' ? invoiceStatuses : ['Draft', 'Sent', 'Accepted', 'Declined']).map(
+          (s) => (
+            <option key={s}>{s}</option>
+          ),
+        )}
+      </StatusSelect>
+    );
+  }
+
   return (
     <>
       <ModuleHeader
@@ -1605,6 +1718,15 @@ function SalesDocuments({
         action={`New ${kind.toLowerCase()}`}
         onAction={() => resetDocumentForm(true)}
       >
+        {kind === 'Quotation' && (
+          <button
+            className="button quo-ai-button"
+            type="button"
+            onClick={() => setComposerOpen(true)}
+          >
+            <Sparkles size={16} /> Write with AI
+          </button>
+        )}
         <button className="button button-outline" type="button" onClick={() => setTrashOpen(true)}>
           <Archive size={16} /> Trash {trashedItems.length ? `(${trashedItems.length})` : ''}
         </button>
@@ -1618,6 +1740,19 @@ function SalesDocuments({
           </button>
         )}
       </ModuleHeader>
+      {kind === 'Quotation' && composerOpen && (
+        <QuotationComposer
+          clients={clients.map((client) => ({ id: client.id, label: clientLabel(client) }))}
+          currencies={currencies}
+          recentWork={items.slice(0, 12).map((item) => ({
+            title: item.subject || item.items?.[0]?.title || item.description || item.number,
+            amount: item.amount,
+            currency: item.currency,
+          }))}
+          onCreate={createFromAiDraft}
+          onClose={() => setComposerOpen(false)}
+        />
+      )}
       {kind === 'Invoice' && recurringOpen && (
         <section className="recurring-invoice-panel">
           <header>
@@ -1960,10 +2095,39 @@ function SalesDocuments({
                     ))}
                   </select>
                 </label>
+                {kind === 'Quotation' && (
+                  <>
+                    <label className="wide">
+                      <span>Subject</span>
+                      <input
+                        value={draft.subject}
+                        onChange={(e) => setDraft({ ...draft, subject: e.target.value })}
+                        placeholder="e.g. Company website redesign"
+                      />
+                    </label>
+                    <label className="wide">
+                      <span>Scope (optional)</span>
+                      <textarea
+                        rows={2}
+                        value={draft.summary}
+                        onChange={(e) => setDraft({ ...draft, summary: e.target.value })}
+                        placeholder="A short paragraph the client reads above the items"
+                      />
+                    </label>
+                    <label>
+                      <span>First item</span>
+                      <input
+                        value={draft.lineTitle}
+                        onChange={(e) => setDraft({ ...draft, lineTitle: e.target.value })}
+                        placeholder={projectNames.get(draft.projectId) ?? 'Professional services'}
+                      />
+                    </label>
+                  </>
+                )}
                 <label>
                   <span>
                     {draft.extraLines.length
-                      ? `Amount · ${projectNames.get(draft.projectId) ?? 'first line'} *`
+                      ? `Amount · ${draft.lineTitle.trim() || projectNames.get(draft.projectId) || 'first line'} *`
                       : 'Amount *'}
                   </span>
                   <input
@@ -1976,7 +2140,9 @@ function SalesDocuments({
                   />
                 </label>
                 <label className="wide">
-                  <span>{kind} description</span>
+                  <span>
+                    {kind === 'Quotation' ? 'First item description' : `${kind} description`}
+                  </span>
                   <textarea
                     rows={3}
                     value={draft.description}
@@ -1989,7 +2155,7 @@ function SalesDocuments({
                     onChange={(description) => setDraft({ ...draft, description })}
                   />
                 </label>
-                {kind === 'Invoice' && (
+                {
                   <div className="wide inv-lines-editor">
                     {draft.extraLines.map((line, index) => (
                       <div className="inv-line-row" key={line.id}>
@@ -2016,6 +2182,21 @@ function SalesDocuments({
                                 </option>
                               ))}
                           </select>
+                        </label>
+                        <label className="inv-line-title">
+                          <span>Item title</span>
+                          <input
+                            value={line.title ?? ''}
+                            onChange={(event) =>
+                              updateInvoiceLine(line.id, { title: event.target.value })
+                            }
+                            placeholder={
+                              projectNames.get(line.projectId) ??
+                              (kind === 'Quotation'
+                                ? 'e.g. Mobile app design'
+                                : 'Additional services')
+                            }
+                          />
                         </label>
                         <label>
                           <span>Amount</span>
@@ -2055,7 +2236,8 @@ function SalesDocuments({
                         className="button button-outline inv-line-add"
                         onClick={() => addInvoiceLine()}
                       >
-                        <Plus size={15} /> Add another project
+                        <Plus size={15} />{' '}
+                        {kind === 'Quotation' ? 'Add another item' : 'Add another project'}
                       </button>
                       {draft.extraLines.length > 0 && (
                         <p>
@@ -2075,14 +2257,18 @@ function SalesDocuments({
                       )}
                     </div>
                   </div>
-                )}
+                }
               </div>
             </fieldset>
-            {kind === 'Invoice' && (
+            {
               <details className="form-optional-fields">
                 <summary>
                   <span>Optional details</span>
-                  <small>Tax, discount, advance, notes and bank information</small>
+                  <small>
+                    {kind === 'Invoice'
+                      ? 'Tax, discount, advance, notes and bank information'
+                      : 'Tax, discount and terms'}
+                  </small>
                 </summary>
                 <div className="form-section-grid">
                   <label>
@@ -2105,33 +2291,39 @@ function SalesDocuments({
                       onChange={(e) => setDraft({ ...draft, discount: e.target.value })}
                     />
                   </label>
-                  <label>
-                    <span>Advance paid</span>
-                    <input
-                      type="number"
-                      min="0"
-                      step="0.01"
-                      value={draft.advance}
-                      onChange={(e) => setDraft({ ...draft, advance: e.target.value })}
-                    />
-                  </label>
+                  {kind === 'Invoice' && (
+                    <label>
+                      <span>Advance paid</span>
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={draft.advance}
+                        onChange={(e) => setDraft({ ...draft, advance: e.target.value })}
+                      />
+                    </label>
+                  )}
                   <label className="wide">
-                    <span>Notes</span>
+                    <span>{kind === 'Quotation' ? 'Terms' : 'Notes'}</span>
                     <textarea
                       rows={2}
                       value={draft.notes}
                       onChange={(e) => setDraft({ ...draft, notes: e.target.value })}
                     />
                   </label>
-                  <label className="wide invoice-bank-toggle">
-                    <input
-                      type="checkbox"
-                      checked={draft.includeBankDetails}
-                      onChange={(e) => setDraft({ ...draft, includeBankDetails: e.target.checked })}
-                    />
-                    <span>Include bank details on this invoice</span>
-                  </label>
-                  {draft.includeBankDetails && (
+                  {kind === 'Invoice' && (
+                    <label className="wide invoice-bank-toggle">
+                      <input
+                        type="checkbox"
+                        checked={draft.includeBankDetails}
+                        onChange={(e) =>
+                          setDraft({ ...draft, includeBankDetails: e.target.checked })
+                        }
+                      />
+                      <span>Include bank details on this invoice</span>
+                    </label>
+                  )}
+                  {kind === 'Invoice' && draft.includeBankDetails && (
                     <label className="wide">
                       <span>Bank details</span>
                       <textarea
@@ -2145,7 +2337,7 @@ function SalesDocuments({
                   )}
                 </div>
               </details>
-            )}
+            }
             <button className="button button-primary" type="submit">
               <Check size={16} />
               {editingId ? 'Update' : 'Save'} {kind.toLowerCase()}
@@ -2153,7 +2345,17 @@ function SalesDocuments({
           </form>
         </FormModal>
       )}
-      <section className="office-panel sales-document-panel">
+      {kind === 'Quotation' && items.length > 0 && (
+        <QuotationStats
+          today={today()}
+          items={items.map((item) => ({
+            status: item.status,
+            dueDate: item.dueDate,
+            value: lkr(documentTotal(item), item.exchangeRate),
+          }))}
+        />
+      )}
+      <section className={`office-panel sales-document-panel is-${kind.toLowerCase()}`}>
         <div className="office-toolbar">
           <SearchBox
             value={search}
@@ -2225,6 +2427,78 @@ function SalesDocuments({
               </div>
             )}
           </>
+        ) : kind === 'Quotation' ? (
+          <div className="quo-list">
+            {pageItems.map((item) => {
+              const converted = allItems.some((document) => document.sourceQuotationId === item.id);
+              const total = documentTotal(item);
+              return (
+                <QuotationRow
+                  key={item.id}
+                  number={item.number}
+                  subject={
+                    item.subject ||
+                    item.items?.[0]?.title ||
+                    projectNames.get(item.projectId) ||
+                    item.description ||
+                    'Quotation'
+                  }
+                  client={names.get(item.clientId) ?? 'Unknown client'}
+                  issueDate={item.issueDate}
+                  dueDate={item.dueDate}
+                  status={item.status}
+                  total={total}
+                  currency={item.currency}
+                  lkrTotal={item.currency !== 'LKR' ? lkr(total, item.exchangeRate) : undefined}
+                  lineCount={item.items?.length || 1}
+                  converted={converted}
+                  today={today()}
+                  onOpen={() => setPreview(item)}
+                  statusControl={statusSelectFor(item)}
+                  actions={
+                    <>
+                      <button
+                        aria-label={`Edit ${item.number}`}
+                        title="Edit"
+                        onClick={() => editDocument(item)}
+                      >
+                        <Pencil size={15} />
+                      </button>
+                      <button
+                        aria-label={`Download ${item.number} PDF`}
+                        title="Download PDF"
+                        onClick={() =>
+                          void downloadInvoicePdf(
+                            item,
+                            clientDetails.get(item.clientId),
+                            projectNames.get(item.projectId) ?? 'Professional services',
+                          )
+                        }
+                      >
+                        <FileDown size={15} />
+                      </button>
+                      <button
+                        aria-label={`Convert ${item.number} to invoice`}
+                        title={converted ? 'Already converted' : 'Convert to invoice'}
+                        disabled={converted}
+                        onClick={() => convertQuotation(item)}
+                      >
+                        <RefreshCw size={15} />
+                      </button>
+                      <button
+                        className="local-delete"
+                        aria-label={`Delete ${item.number}`}
+                        title="Move to trash"
+                        onClick={() => moveToTrash(item)}
+                      >
+                        <Trash2 size={15} />
+                      </button>
+                    </>
+                  }
+                />
+              );
+            })}
+          </div>
         ) : (
           <div className="office-table-wrap">
             <table className="office-table">
@@ -2273,49 +2547,7 @@ function SalesDocuments({
                         ) : null}
                       </span>
                     </td>
-                    <td data-label="Status">
-                      <StatusSelect
-                        className={`office-status ${item.status.toLowerCase()}`}
-                        aria-label={`Status for ${item.number}`}
-                        value={
-                          kind === 'Invoice'
-                            ? (item.statusOverride ?? automaticInvoiceStatus)
-                            : item.status
-                        }
-                        displayLabel={item.status}
-                        onChange={(e) => {
-                          const value = e.target.value;
-                          onChange(
-                            items.map((x) => {
-                              if (x.id !== item.id) return x;
-                              return kind === 'Invoice'
-                                ? { ...x, statusOverride: invoiceStatusOverride(value) }
-                                : { ...x, status: value };
-                            }),
-                          );
-                          onActivity({
-                            id: crypto.randomUUID(),
-                            action: 'Updated',
-                            entity: item.kind,
-                            recordId: item.id,
-                            label: `${item.number} · ${value === automaticInvoiceStatus ? 'Automatic status' : value}`,
-                            occurredAt: new Date().toISOString(),
-                          });
-                        }}
-                      >
-                        {kind === 'Invoice' && (
-                          <option value={automaticInvoiceStatus}>
-                            {item.statusOverride ? 'Auto' : `Auto · ${item.status}`}
-                          </option>
-                        )}
-                        {(kind === 'Invoice'
-                          ? invoiceStatuses
-                          : ['Draft', 'Sent', 'Accepted', 'Declined']
-                        ).map((s) => (
-                          <option key={s}>{s}</option>
-                        ))}
-                      </StatusSelect>
-                    </td>
+                    <td data-label="Status">{statusSelectFor(item)}</td>
                     <td data-label="Total">
                       <strong>{formatMoney(documentTotal(item), item.currency)}</strong>
                       {item.currency !== 'LKR' && (
@@ -2385,22 +2617,6 @@ function SalesDocuments({
                           }
                         >
                           <FileDown size={15} />
-                        </button>
-                      )}
-                      {kind === 'Quotation' && (
-                        <button
-                          aria-label={`Convert ${item.number} to invoice`}
-                          title={
-                            allItems.some((document) => document.sourceQuotationId === item.id)
-                              ? 'Already converted'
-                              : 'Convert to invoice'
-                          }
-                          disabled={allItems.some(
-                            (document) => document.sourceQuotationId === item.id,
-                          )}
-                          onClick={() => convertQuotation(item)}
-                        >
-                          <RefreshCw size={15} />
                         </button>
                       )}
                       <button
@@ -2500,6 +2716,11 @@ function SalesDocuments({
           client={clientDetails.get(preview.clientId)}
           project={projectNames.get(preview.projectId) ?? 'Professional services'}
           onClose={() => setPreview(null)}
+          onEdit={() => {
+            const item = preview;
+            setPreview(null);
+            editDocument(item);
+          }}
         />
       )}
       {paymentTarget && (
@@ -2728,7 +2949,29 @@ function invoiceCurrency(item: SalesDocument, value: number) {
 }
 
 function invoiceAmountLabel(item: SalesDocument) {
+  if (item.kind === 'Quotation') return 'Quoted total';
   return item.status === 'Paid' ? 'Amount paid' : 'Amount due';
+}
+
+/** Wording that differs between an invoice and a quotation on the paper and PDF. */
+function documentWords(item: SalesDocument) {
+  const quote = item.kind === 'Quotation';
+  return {
+    title: quote ? 'Quotation' : 'Invoice',
+    dueLabel: quote ? 'Valid until' : 'Due date',
+    partyLabel: quote ? 'Prepared for' : 'Billed to',
+    noteLabel: quote ? 'Terms' : 'Payment note',
+    note:
+      item.notes ||
+      (quote
+        ? `This quotation is valid until ${formatDate(item.dueDate)}. Work starts once it is accepted.`
+        : 'Payment is due within 10 days of the invoice date.'),
+    referenceLabel: quote ? 'Quotation reference' : 'Payment reference',
+    thanks: quote ? 'We look forward to working with you.' : 'Thank you for your business.',
+    projectLabel: (count: number) => (!quote && count > 1 ? 'Projects' : 'Project'),
+    projectValue: (count: number, project: string) =>
+      quote ? item.subject?.trim() || project : count > 1 ? `${count} projects` : project,
+  };
 }
 
 /** One palette for the invoice, shared by the on-screen preview and the PDF. */
@@ -2847,6 +3090,7 @@ export async function createInvoicePdf(
     monoFamily = 'GeistMono';
   }
   const lines = invoiceLines(item, project);
+  const words = documentWords(item);
 
   function font(size: number, color = ink, bold = false) {
     pdf.setFont(family, bold ? 'bold' : 'normal');
@@ -2892,7 +3136,7 @@ export async function createInvoicePdf(
     pdf.text('infonits', left, 24);
   }
   mono(7.5, orangeInk, true);
-  spaced('INVOICE', right, 18, 1.2, 'right');
+  spaced(words.title.toUpperCase(), right, 18, 1.2, 'right');
   mono(15, ink, true);
   pdf.text(item.number, right, 26, { align: 'right' });
 
@@ -2912,7 +3156,7 @@ export async function createInvoicePdf(
   pdf.text(invoiceCurrency(item, total), left + 6, bandTop + 17.5);
   const facts: Array<[string, string, number]> = [
     ['Issue date', formatDate(item.issueDate), 98],
-    ['Due date', formatDate(item.dueDate), 134],
+    [words.dueLabel, formatDate(item.dueDate), 134],
   ];
   facts.forEach(([title, value, x]) => {
     label(title, x, bandTop + 8);
@@ -2931,8 +3175,8 @@ export async function createInvoicePdf(
   let y = bandTop + 36;
   const columns = [left, 78, 140];
   label('From', columns[0], y);
-  label('Billed to', columns[1], y);
-  label(lines.length > 1 ? 'Projects' : 'Project', columns[2], y);
+  label(words.partyLabel, columns[1], y);
+  label(words.projectLabel(lines.length), columns[2], y);
   const fromLines = ['Jaffna, Sri Lanka', 'hello@infonits.io'];
   const toName: string[] = pdf.splitTextToSize(
     client?.company?.trim() || invoiceClientName(client),
@@ -2941,10 +3185,7 @@ export async function createInvoicePdf(
   const toLines = invoiceRecipientLines(client).flatMap(
     (text) => pdf.splitTextToSize(text, 56) as string[],
   );
-  const projectName: string[] = pdf.splitTextToSize(
-    lines.length > 1 ? `${lines.length} projects` : project,
-    52,
-  );
+  const projectName: string[] = pdf.splitTextToSize(words.projectValue(lines.length, project), 52);
   const projectLines = item.serviceMonth
     ? [`Service period: ${formatWorkspaceMonth(item.serviceMonth)}`]
     : [];
@@ -2959,12 +3200,22 @@ export async function createInvoicePdf(
   const projectTop = y + 6.5 + projectName.length * 4.6 + 1;
   if (projectLines.length) pdf.text(projectLines, columns[2], projectTop);
   y = Math.max(y + 22, toTop + toLines.length * 4.4 + 4, projectTop + 8);
+  if (item.kind === 'Quotation' && item.summary?.trim()) {
+    const scopeLines: string[] = pdf.splitTextToSize(item.summary.trim(), width - 12);
+    const boxHeight = scopeLines.length * 4.5 + 13;
+    pdf.setFillColor('#f7f9fc');
+    pdf.roundedRect(left, y - 4, width, boxHeight, 2.5, 2.5, 'F');
+    label('Scope', left + 6, y + 2.5);
+    font(9, ink);
+    pdf.text(scopeLines, left + 6, y + 8.5, { lineHeightFactor: 1.45 });
+    y += boxHeight + 6;
+  }
 
   function nextPage() {
     pdf.addPage();
     brandBar(0);
     font(9, ink, true);
-    pdf.text(`Invoice ${item.number}`, left, 15);
+    pdf.text(`${words.title} ${item.number}`, left, 15);
     font(8, muted);
     pdf.text('Continued', right, 15, { align: 'right' });
     rule(19);
@@ -3039,18 +3290,15 @@ export async function createInvoicePdf(
   }
 
   y = blockTop;
-  label('Payment note', left, y);
+  label(words.noteLabel, left, y);
   y += 5.5;
   font(8.5, muted);
-  for (const text of pdf.splitTextToSize(
-    item.notes || 'Payment is due within 10 days of the invoice date.',
-    88,
-  ) as string[]) {
+  for (const text of pdf.splitTextToSize(words.note, 88) as string[]) {
     pdf.text(text, left, y);
     y += 4.2;
   }
   y += 4;
-  label('Payment reference', left, y);
+  label(words.referenceLabel, left, y);
   y += 5.5;
   mono(9.5, ink, true);
   pdf.text(item.number, left, y);
@@ -3072,7 +3320,7 @@ export async function createInvoicePdf(
     pdf.setPage(page);
     rule(276);
     font(9, ink, true);
-    pdf.text('Thank you for your business.', left, 282);
+    pdf.text(words.thanks, left, 282);
     mono(7.5, muted);
     pdf.text('hello@infonits.io  ·  infonits.io', right, 282, { align: 'right' });
     if (pages > 1) pdf.text(`${page} / ${pages}`, right, 287, { align: 'right' });
@@ -3095,14 +3343,17 @@ function InvoicePreview({
   client,
   project,
   onClose,
+  onEdit,
 }: {
   item: SalesDocument;
   client?: ClientRef;
   project: string;
   onClose: () => void;
+  onEdit?: () => void;
 }) {
   const total = documentTotal(item);
   const lines = invoiceLines(item, project);
+  const words = documentWords(item);
   return (
     <div className="local-modal-layer" role="presentation" onMouseDown={onClose}>
       <section
@@ -3118,11 +3369,11 @@ function InvoicePreview({
               <FileText size={19} />
             </span>
             <div>
-              <h2 id="invoice-preview-title">Invoice preview</h2>
+              <h2 id="invoice-preview-title">{words.title} preview</h2>
               <p>Review the document before downloading.</p>
             </div>
           </div>
-          <button aria-label="Close invoice preview" onClick={onClose}>
+          <button aria-label={`Close ${words.title.toLowerCase()} preview`} onClick={onClose}>
             <X size={19} />
           </button>
         </header>
@@ -3130,7 +3381,7 @@ function InvoicePreview({
           <div className="inv-head">
             <img src="/infonits-logo.png" alt="Infonits" />
             <div>
-              <span>Invoice</span>
+              <span>{words.title}</span>
               <strong>{item.number}</strong>
             </div>
           </div>
@@ -3144,7 +3395,7 @@ function InvoicePreview({
               <b>{formatDate(item.issueDate)}</b>
             </div>
             <div>
-              <span>Due date</span>
+              <span>{words.dueLabel}</span>
               <b>{formatDate(item.dueDate)}</b>
             </div>
             <div className="inv-band-status">
@@ -3167,20 +3418,26 @@ function InvoicePreview({
               <p>hello@infonits.io</p>
             </div>
             <div>
-              <span>Billed to</span>
+              <span>{words.partyLabel}</span>
               <strong>{client?.company?.trim() || invoiceClientName(client)}</strong>
               {invoiceRecipientLines(client).map((text) => (
                 <p key={text}>{text}</p>
               ))}
             </div>
             <div>
-              <span>{lines.length > 1 ? 'Projects' : 'Project'}</span>
-              <strong>{lines.length > 1 ? `${lines.length} projects` : project}</strong>
+              <span>{words.projectLabel(lines.length)}</span>
+              <strong>{words.projectValue(lines.length, project)}</strong>
               {item.serviceMonth ? (
                 <p>Service period: {formatWorkspaceMonth(item.serviceMonth)}</p>
               ) : null}
             </div>
           </div>
+          {item.kind === 'Quotation' && item.summary?.trim() ? (
+            <div className="inv-scope">
+              <span>Scope</span>
+              <p>{item.summary}</p>
+            </div>
+          ) : null}
           <table className="inv-items">
             <thead>
               <tr>
@@ -3206,9 +3463,9 @@ function InvoicePreview({
           </table>
           <div className="inv-bottom">
             <div className="inv-payment">
-              <span>Payment note</span>
-              <p>{item.notes || 'Payment is due within 10 days of the invoice date.'}</p>
-              <span>Payment reference</span>
+              <span>{words.noteLabel}</span>
+              <p>{words.note}</p>
+              <span>{words.referenceLabel}</span>
               <b>{item.number}</b>
             </div>
             <dl className="inv-totals">
@@ -3234,11 +3491,16 @@ function InvoicePreview({
             </div>
           ) : null}
           <div className="inv-foot">
-            <strong>Thank you for your business.</strong>
+            <strong>{words.thanks}</strong>
             <span>hello@infonits.io · www.infonits.io</span>
           </div>
         </div>
         <footer className="invoice-preview-actions">
+          {onEdit && (
+            <button className="button button-outline" onClick={onEdit}>
+              <Pencil size={15} /> Edit
+            </button>
+          )}
           <button className="button button-outline" onClick={onClose}>
             Close
           </button>
@@ -5623,8 +5885,6 @@ function TodoModule({
       (a, b) =>
         Number(Boolean(a.completed)) - Number(Boolean(b.completed)) || a.date.localeCompare(b.date),
     );
-  const [filter, setFilter] = useState<'Open' | 'All' | 'Done'>('Open');
-  const [page, setPage] = useState(0);
   const [editingId, setEditingId] = useState('');
   const [draft, setDraft] = useState({
     title: '',
@@ -5635,17 +5895,9 @@ function TodoModule({
     projectId: '',
     memberId: '',
   });
-  const visibleTasks = tasks.filter((task) =>
-    filter === 'All' ? true : filter === 'Done' ? task.completed : !task.completed,
-  );
-  const pageCount = Math.max(1, Math.ceil(visibleTasks.length / 10));
-  const safePage = Math.min(page, pageCount - 1);
-  const pageTasks = visibleTasks.slice(safePage * 10, safePage * 10 + 10);
   const clientNames = new Map(clients.map((client) => [client.id, client.company || client.name]));
   const projectNames = new Map(projects.map((project) => [project.id, project.project]));
   const memberNames = new Map(team.map((member) => [member.id, member.name]));
-  const openCount = tasks.filter((task) => !task.completed).length;
-  const dueToday = tasks.filter((task) => !task.completed && task.date === today()).length;
 
   function resetDraft() {
     setEditingId('');
@@ -5709,7 +5961,7 @@ function TodoModule({
       <ModuleHeader
         eyebrow="WORK"
         title="To-do"
-        subtitle="Plan simple tasks here and see every due date on your calendar."
+        subtitle="Capture tasks fast, see what is due, and tick them off. Due dates show on the calendar."
         action="Add task"
         onAction={() => {
           resetDraft();
@@ -5717,137 +5969,44 @@ function TodoModule({
         }}
       />
 
-      <section className="office-todo-summary" aria-label="To-do summary">
-        <article>
-          <span className="blue">
-            <ListTodo size={19} />
-          </span>
-          <div>
-            <small>Open tasks</small>
-            <strong>{openCount}</strong>
-          </div>
-        </article>
-        <article>
-          <span className="amber">
-            <Clock3 size={19} />
-          </span>
-          <div>
-            <small>Due today</small>
-            <strong>{dueToday}</strong>
-          </div>
-        </article>
-        <article>
-          <span className="green">
-            <CheckCircle2 size={19} />
-          </span>
-          <div>
-            <small>Completed</small>
-            <strong>{tasks.length - openCount}</strong>
-          </div>
-        </article>
-      </section>
-
-      <section className="office-panel office-todo-panel">
-        <div className="office-toolbar office-todo-toolbar">
-          <div className="office-filter-pills" aria-label="Filter tasks">
-            {(['Open', 'All', 'Done'] as const).map((option) => (
-              <button
-                type="button"
-                key={option}
-                className={filter === option ? 'active' : ''}
-                onClick={() => {
-                  setFilter(option);
-                  setPage(0);
-                }}
-              >
-                {option}
-              </button>
-            ))}
-          </div>
-          <span>{visibleTasks.length} tasks</span>
-        </div>
-        {visibleTasks.length ? (
-          <div className="office-todo-list">
-            {pageTasks.map((task) => (
-              <article className={task.completed ? 'is-complete' : ''} key={task.id}>
-                <button
-                  type="button"
-                  className="office-todo-check"
-                  aria-label={task.completed ? `Mark ${task.title} open` : `Complete ${task.title}`}
-                  onClick={() =>
-                    onChange(
-                      items.map((item) =>
-                        item.id === task.id ? { ...item, completed: !item.completed } : item,
-                      ),
-                    )
-                  }
-                >
-                  {task.completed ? <Check size={17} /> : null}
-                </button>
-                <div>
-                  <strong>{task.title}</strong>
-                  <small>
-                    {[
-                      memberNames.get(task.memberId ?? ''),
-                      projectNames.get(task.projectId ?? ''),
-                      clientNames.get(task.clientId ?? ''),
-                      task.remarks,
-                    ]
-                      .filter(Boolean)
-                      .join(' · ') || 'No extra details'}
-                  </small>
-                </div>
-                <span
-                  className={`office-todo-priority ${(task.priority ?? 'Medium').toLowerCase()}`}
-                >
-                  {task.priority ?? 'Medium'}
-                </span>
-                <time dateTime={task.date}>
-                  {task.date === today() ? 'Today' : formatDate(task.date)}
-                </time>
-                <button
-                  type="button"
-                  className="local-row-action"
-                  aria-label={`Edit ${task.title}`}
-                  onClick={() => editTask(task)}
-                >
-                  <Pencil size={15} />
-                </button>
-                <button
-                  type="button"
-                  className="local-delete"
-                  aria-label={`Delete ${task.title}`}
-                  onClick={() => onChange(items.filter((item) => item.id !== task.id))}
-                >
-                  <Trash2 size={15} />
-                </button>
-              </article>
-            ))}
-          </div>
-        ) : (
-          <Empty
-            icon={<CheckCircle2 size={25} />}
-            title={filter === 'Done' ? 'No completed tasks' : 'You are all caught up'}
-            text="Add a task and it will also appear on the calendar."
-          />
-        )}
-        {pageCount > 1 ? (
-          <div className="local-invoice-pagination">
-            <button disabled={safePage === 0} onClick={() => setPage((value) => value - 1)}>
-              Previous
-            </button>
-            <span>
-              {safePage + 1} / {pageCount}
-            </span>
-            <button
-              disabled={safePage + 1 >= pageCount}
-              onClick={() => setPage((value) => value + 1)}
-            >
-              Next
-            </button>
-          </div>
-        ) : null}
-      </section>
+      <TodoBoard
+        today={today()}
+        people={team.filter((member) => member.status === 'Active').map((member) => member.name)}
+        tasks={tasks.map((task) => ({
+          id: task.id,
+          title: task.title,
+          date: task.date,
+          priority: task.priority ?? 'Medium',
+          completed: Boolean(task.completed),
+          assignee: memberNames.get(task.memberId ?? ''),
+          project: projectNames.get(task.projectId ?? ''),
+          client: clientNames.get(task.clientId ?? ''),
+          remarks: task.remarks,
+        }))}
+        onQuickAdd={(task) =>
+          onChange([
+            {
+              id: crypto.randomUUID(),
+              title: task.title,
+              date: task.date,
+              type: 'Task',
+              priority: task.priority,
+              completed: false,
+            },
+            ...items,
+          ])
+        }
+        onToggle={(id) =>
+          onChange(
+            items.map((item) => (item.id === id ? { ...item, completed: !item.completed } : item)),
+          )
+        }
+        onEdit={(id) => {
+          const task = tasks.find((item) => item.id === id);
+          if (task) editTask(task);
+        }}
+        onDelete={(id) => onChange(items.filter((item) => item.id !== id))}
+      />
 
       {formOpen ? (
         <FormModal

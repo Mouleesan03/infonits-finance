@@ -1,0 +1,380 @@
+/* Quotations: AI composer, pipeline stats and the card list. */
+
+.quo-ai-button {
+  border: 1px solid transparent;
+  background:
+    linear-gradient(var(--c-surface), var(--c-surface)) padding-box,
+    linear-gradient(120deg, #7c5cff, #ff6036) border-box;
+  color: var(--c-ink);
+  font-weight: 650;
+}
+.quo-ai-button svg {
+  color: #7c5cff;
+}
+.quo-ai-button:hover {
+  background:
+    linear-gradient(var(--c-hover), var(--c-hover)) padding-box,
+    linear-gradient(120deg, #7c5cff, #ff6036) border-box;
+}
+
+/* Stats */
+.quo-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.quo-stat {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  padding: 14px 16px;
+  border: 1px solid var(--c-line);
+  border-radius: 14px;
+  background: var(--c-surface);
+}
+.quo-stat-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: var(--c-surface-2);
+  color: var(--c-accent);
+}
+.quo-stat.is-warn .quo-stat-icon {
+  color: var(--c-warn);
+}
+.quo-stat.is-good .quo-stat-icon {
+  color: var(--c-good);
+}
+.quo-stat div {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.quo-stat span {
+  color: var(--c-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+.quo-stat strong {
+  color: var(--c-ink);
+  font-size: 20px;
+  font-weight: 750;
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+}
+.quo-stat small {
+  color: var(--c-muted);
+  font-size: 12px;
+}
+.quo-stat.is-warn small {
+  color: var(--c-warn);
+}
+
+/* List */
+.quo-list {
+  display: grid;
+  gap: 8px;
+  padding: 4px 0;
+}
+.quo-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 128px 150px auto;
+  gap: 14px;
+  align-items: center;
+  padding: 10px 12px 10px 10px;
+  border: 1px solid var(--c-line);
+  border-radius: 12px;
+  background: var(--c-surface);
+  transition:
+    border-color 0.15s,
+    box-shadow 0.15s;
+}
+.quo-row:hover {
+  border-color: var(--c-line-strong);
+  box-shadow: 0 4px 14px var(--c-shadow);
+}
+.quo-row-main {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.quo-row-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  background: var(--c-surface-2);
+  color: var(--c-muted);
+}
+.quo-row.is-sent .quo-row-icon {
+  color: var(--c-accent);
+}
+.quo-row.is-accepted .quo-row-icon {
+  color: var(--c-good);
+}
+.quo-row.is-declined .quo-row-icon {
+  color: var(--c-bad);
+}
+.quo-row-copy {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+.quo-row-copy strong {
+  overflow: hidden;
+  color: var(--c-ink);
+  font-size: 14.5px;
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.quo-row-main:hover .quo-row-copy strong {
+  color: var(--c-accent);
+}
+.quo-row-copy small {
+  overflow: hidden;
+  color: var(--c-muted);
+  font-size: 12.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.quo-row-copy small b {
+  color: var(--c-ink);
+  font-weight: 600;
+}
+.quo-valid {
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: var(--c-surface-2);
+  color: var(--c-muted);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.quo-valid.is-good {
+  color: var(--c-good);
+}
+.quo-valid.is-warn {
+  color: var(--c-warn);
+}
+.quo-valid.is-bad {
+  color: var(--c-bad);
+}
+.quo-row-status .office-status {
+  width: 100%;
+}
+.quo-row-total {
+  display: grid;
+  justify-items: end;
+  gap: 1px;
+  font-variant-numeric: tabular-nums;
+}
+.quo-row-total strong {
+  color: var(--c-ink);
+  font-size: 15px;
+  font-weight: 750;
+}
+.quo-row-total small {
+  color: var(--c-muted);
+  font-size: 12px;
+}
+.quo-row-actions {
+  display: flex;
+  gap: 2px;
+}
+.quo-row-actions button {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--c-muted);
+  cursor: pointer;
+}
+.quo-row-actions button:hover:not(:disabled) {
+  background: var(--c-hover);
+  color: var(--c-ink);
+}
+.quo-row-actions button.local-delete:hover {
+  color: var(--c-bad);
+}
+.quo-row-actions button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+/* Composer */
+.local-modal.ui-form-modal.quo-composer {
+  width: min(640px, calc(100vw - 32px));
+  background: var(--c-surface);
+}
+.quo-compose {
+  display: grid;
+  gap: 14px;
+  min-height: 0;
+  padding: 18px 22px 20px;
+  overflow-y: auto;
+}
+.quo-compose label {
+  display: grid;
+  gap: 6px;
+}
+.quo-compose label > span {
+  color: var(--c-ink);
+  font-size: 13px;
+  font-weight: 600;
+}
+.quo-compose select,
+.quo-compose textarea {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--c-line-strong);
+  border-radius: 10px;
+  background: var(--c-surface);
+  color: var(--c-ink);
+  font: inherit;
+  font-size: 14px;
+}
+.quo-compose textarea {
+  min-height: 140px;
+  resize: vertical;
+  line-height: 1.5;
+}
+.quo-compose select:focus,
+.quo-compose textarea:focus {
+  border-color: #7c5cff;
+  outline: 3px solid rgb(124 92 255 / 0.18);
+}
+.quo-compose-row {
+  display: grid;
+  grid-template-columns: 1fr 140px;
+  gap: 12px;
+}
+.quo-brief small {
+  color: var(--c-muted);
+  font-size: 12px;
+}
+.quo-examples {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.quo-examples button {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  max-width: 100%;
+  padding: 6px 10px;
+  border: 1px solid var(--c-line);
+  border-radius: 999px;
+  background: var(--c-surface-2);
+  color: var(--c-muted);
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+.quo-examples button:hover {
+  border-color: #7c5cff;
+  color: var(--c-ink);
+}
+.quo-examples svg {
+  flex: none;
+  color: #7c5cff;
+}
+.quo-error {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--c-bad) 10%, transparent);
+  color: var(--c-bad);
+  font-size: 13px;
+}
+.quo-compose-foot {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding-top: 4px;
+}
+.quo-compose-foot small {
+  margin-right: auto;
+  color: var(--c-muted);
+  font-size: 12px;
+}
+.quo-spin {
+  animation: quo-spin 0.9s linear infinite;
+}
+@keyframes quo-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (max-width: 1100px) {
+  .quo-row {
+    grid-template-columns: minmax(0, 1fr) 128px 140px;
+  }
+  .quo-valid {
+    display: none;
+  }
+  .quo-row-actions {
+    grid-column: 1 / -1;
+    justify-content: flex-end;
+    margin-top: -6px;
+  }
+}
+@media (max-width: 720px) {
+  .quo-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .quo-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      'main main'
+      'valid total'
+      'status actions';
+    gap: 10px;
+  }
+  .quo-row-main {
+    grid-area: main;
+  }
+  .quo-valid {
+    display: inline-flex;
+    grid-area: valid;
+    justify-self: start;
+  }
+  .quo-row-total {
+    grid-area: total;
+  }
+  .quo-row-status {
+    grid-area: status;
+  }
+  .quo-row-actions {
+    grid-area: actions;
+    grid-column: auto;
+    margin-top: 0;
+  }
+  .quo-compose-row {
+    grid-template-columns: 1fr;
+  }
+  .quo-compose-foot small {
+    display: none;
+  }
+}
