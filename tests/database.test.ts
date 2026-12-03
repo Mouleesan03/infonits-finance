@@ -33,6 +33,7 @@ beforeAll(async () => {
   await db.exec(readFileSync('supabase/migrations/202610110002_pin_only_auth.sql', 'utf8'));
   await db.exec(readFileSync('supabase/migrations/202610090001_local_workspace_sync.sql', 'utf8'));
   await db.exec(readFileSync('supabase/migrations/202610120001_agent_leads.sql', 'utf8'));
+  await db.exec(readFileSync('supabase/migrations/202612040001_team_cards.sql', 'utf8'));
   await db.exec(
     `insert into auth.users values('${editor}'),('${admin}'),('${other}'),('${outsider}');insert into public.profiles(id,role,organization_id) values('${editor}','editor','${org}'),('${admin}','admin','${org}'),('${other}','editor','${otherOrg}');`,
   );
@@ -62,7 +63,7 @@ describe('PostgreSQL financial integration', () => {
     const row = await one(
       "select count(*)::text as count from pg_tables where schemaname='public' and rowsecurity",
     );
-    expect(row.count).toBe('11');
+    expect(row.count).toBe('12');
     const view = await one(
       "select reloptions::text as options from pg_class where relname='project_financials'",
     );
@@ -320,6 +321,34 @@ describe('PostgreSQL security boundaries', () => {
     ).rejects.toThrow(/permission denied/);
     await identity(other);
     expect((await db.query('select * from agent_leads')).rows).toHaveLength(1);
+  });
+  it('shows published team cards to anyone and keeps writes inside the organisation', async () => {
+    await identity(editor);
+    await db.query(
+      "insert into team_cards(member_id,slug,name,role,email,phone) values('m1','kasun-perera-ab12','Kasun Perera','Designer','kasun@example.test','+94 77 000 0000'),('m2','hidden-card-cd34','Hidden Person','Dev','','')",
+    );
+    await db.query("update team_cards set published=false where member_id='m2'");
+    expect((await db.query('select slug from team_cards')).rows).toHaveLength(2);
+    await db.exec('reset role;set role anon;');
+    const visible = await db.query<{ slug: string; name: string }>(
+      'select slug,name from team_cards where published',
+    );
+    expect(visible.rows).toEqual([{ slug: 'kasun-perera-ab12', name: 'Kasun Perera' }]);
+    await expect(db.query('select organization_id from team_cards')).rejects.toThrow(
+      /permission denied/,
+    );
+    await expect(
+      db.query("insert into team_cards(member_id,slug,name) values('x','fake-card','Fake')"),
+    ).rejects.toThrow(/permission denied/);
+    await identity(other);
+    expect((await db.query("select slug from team_cards where member_id='m2'")).rows).toHaveLength(
+      0,
+    );
+    await db.query("update team_cards set name='Hijacked' where member_id='m1'");
+    await identity(editor);
+    expect((await one("select name from team_cards where member_id='m1'")).name).toBe(
+      'Kasun Perera',
+    );
   });
   it('revokes access immediately when membership becomes inactive', async () => {
     await db.exec(`reset role;update profiles set active=false where id='${other}';`);

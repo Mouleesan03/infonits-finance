@@ -1,0 +1,483 @@
+/*
+ * Digital ID card: the public page at /card/[slug] and the popup in Team.
+ * The card itself (.dcard) is shared by both.
+ */
+
+/* ---------- Public page ---------- */
+.dcard-page {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 28px 16px calc(28px + env(safe-area-inset-bottom));
+  background: radial-gradient(1200px 600px at 50% -10%, #dbe7f7 0%, transparent 60%), #f4f5f7;
+  color: #171717;
+}
+html[data-theme='dark'] .dcard-page {
+  background: radial-gradient(1200px 600px at 50% -10%, #1c2a40 0%, transparent 60%), #0f0f10;
+}
+
+/* ---------- The card ---------- */
+.dcard {
+  width: min(400px, 100%);
+  overflow: hidden;
+  border: 1px solid rgb(0 0 0 / 7%);
+  border-radius: 26px;
+  background: #fff;
+  box-shadow:
+    0 0 0 0.5px rgb(0 0 0 / 4%),
+    0 24px 60px rgb(15 23 42 / 12%),
+    inset 0 1px 0 rgb(255 255 255 / 90%);
+  color: #171717;
+  text-align: center;
+}
+.dcard-band {
+  height: 112px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 18px 20px;
+  background:
+    radial-gradient(240px 140px at 85% 0%, rgb(255 255 255 / 18%), transparent 70%),
+    linear-gradient(160deg, #1a4a7d 0%, #082d53 70%, #061f3a 100%);
+  color: #fff;
+}
+.dcard-company {
+  font-size: 13.5px;
+  font-weight: 650;
+  letter-spacing: 0.01em;
+  text-align: left;
+}
+.dcard-chip {
+  flex: none;
+  padding: 3px 9px;
+  border: 1px solid rgb(255 255 255 / 25%);
+  border-radius: 999px;
+  background: rgb(255 255 255 / 12%);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.dcard-body {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  padding: 0 22px 24px;
+}
+.dcard-avatar {
+  width: 96px;
+  height: 96px;
+  display: grid;
+  place-items: center;
+  margin-top: -48px;
+  margin-bottom: 8px;
+  border: 4px solid #fff;
+  border-radius: 28px;
+  background: linear-gradient(160deg, #e0ecff 0%, #c7dbfb 100%);
+  box-shadow: 0 8px 20px rgb(8 45 83 / 18%);
+  color: #0b3a6e;
+  font-size: 32px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+.dcard h1,
+.dcard h3 {
+  margin: 0;
+  color: #171717;
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+}
+.dcard-role {
+  margin: 0;
+  color: #404040;
+  font-size: 15px;
+  font-weight: 500;
+}
+.dcard-org {
+  margin: 0;
+  color: #8a8a8a;
+  font-size: 13.5px;
+}
+.dcard-actions {
+  width: 100%;
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  margin: 18px 0 6px;
+}
+.dcard-actions > :is(a, span) {
+  flex: 1;
+  max-width: 82px;
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  padding: 12px 4px 10px;
+  border: 1px solid #ebebeb;
+  border-radius: 16px;
+  background: #f7f7f7;
+  color: #0b3a6e;
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+  transition:
+    background 0.15s ease,
+    transform 0.1s ease;
+}
+.dcard-actions > a:hover {
+  background: #eef3fa;
+}
+.dcard-actions > a:active {
+  transform: scale(0.97);
+}
+.dcard-actions > a span {
+  color: #404040;
+}
+.dcard-facts {
+  width: 100%;
+  display: grid;
+  margin: 12px 0 0;
+  text-align: left;
+}
+.dcard-facts > div {
+  display: grid;
+  gap: 1px;
+  padding: 10px 2px;
+  border-bottom: 1px solid #f0f0f0;
+}
+.dcard-facts > div:last-child {
+  border-bottom: 0;
+}
+.dcard-facts dt {
+  color: #8a8a8a;
+  font-size: 12px;
+}
+.dcard-facts dd {
+  margin: 0;
+  overflow: hidden;
+  font-size: 15px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dcard-facts a {
+  color: #171717;
+  text-decoration: none;
+}
+.dcard-buttons {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px;
+  margin-top: 14px;
+}
+.dcard-save,
+.dcard-share {
+  height: 46px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 0 18px;
+  border-radius: 14px;
+  font-size: 15px;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+}
+.dcard-save {
+  border: 1px solid #061f3a;
+  background: linear-gradient(180deg, #1a4a7d 0%, #082d53 100%);
+  box-shadow:
+    0 4px 12px rgb(8 45 83 / 25%),
+    inset 0 1px 0 rgb(255 255 255 / 18%);
+  color: #fff;
+}
+.dcard-share {
+  border: 1px solid #ebebeb;
+  background: #fff;
+  color: #171717;
+}
+.dcard-qr {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  margin: 18px 0 0;
+  padding-top: 18px;
+  border-top: 1px dashed #e5e5e5;
+  width: 100%;
+}
+.dcard-qr-code,
+.dcard-qr img {
+  width: 148px;
+  height: 148px;
+  display: block;
+  padding: 10px;
+  border: 1px solid #ebebeb;
+  border-radius: 16px;
+  background: #fff;
+}
+.dcard-qr-code svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.dcard-qr-code svg path[stroke] {
+  stroke: #0b1f3a;
+}
+.dcard-qr figcaption {
+  color: #8a8a8a;
+  font-size: 12.5px;
+}
+.dcard-qr-empty {
+  width: 148px;
+  height: 148px;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  border: 1px dashed #d4d4d4;
+  border-radius: 16px;
+  color: #a3a3a3;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+/* Dark public page. */
+html[data-theme='dark'] .dcard {
+  border-color: #2e2e2e;
+  background: #1a1a1a;
+  box-shadow: 0 24px 60px rgb(0 0 0 / 50%);
+  color: #f5f5f5;
+}
+html[data-theme='dark'] .dcard :is(h1, h3, .dcard-facts a, .dcard-share) {
+  color: #f5f5f5;
+}
+html[data-theme='dark'] .dcard-role {
+  color: #d4d4d4;
+}
+html[data-theme='dark'] .dcard-avatar {
+  border-color: #1a1a1a;
+}
+html[data-theme='dark'] .dcard-actions > :is(a, span),
+html[data-theme='dark'] .dcard-share {
+  border-color: #2e2e2e;
+  background: #242424;
+  color: #93c5fd;
+}
+html[data-theme='dark'] .dcard-actions > a span {
+  color: #d4d4d4;
+}
+html[data-theme='dark'] :is(.dcard-facts > div, .dcard-qr) {
+  border-color: #2a2a2a;
+}
+
+/* ---------- Popup in Team ---------- */
+.local-modal.dcard-modal {
+  width: min(860px, calc(100vw - 32px));
+}
+.dcard-modal-body {
+  display: grid;
+  grid-template-columns: 340px minmax(0, 1fr);
+  gap: 18px;
+  padding: 4px 22px 22px;
+}
+.dcard-preview {
+  display: grid;
+  place-items: start center;
+  padding: 18px;
+  border-radius: 20px;
+  background: radial-gradient(400px 220px at 50% 0%, #dbe7f7 0%, transparent 70%), #f4f5f7;
+}
+.dcard.is-mini {
+  width: 100%;
+  border-radius: 22px;
+  box-shadow:
+    0 0 0 0.5px rgb(0 0 0 / 4%),
+    0 14px 36px rgb(15 23 42 / 12%);
+}
+.dcard.is-mini .dcard-band {
+  height: 84px;
+  padding: 14px 16px;
+}
+.dcard.is-mini .dcard-avatar {
+  width: 72px;
+  height: 72px;
+  margin-top: -36px;
+  border-radius: 22px;
+  font-size: 24px;
+}
+.dcard.is-mini h3 {
+  font-size: 19px;
+}
+.dcard.is-mini .dcard-role {
+  font-size: 13.5px;
+}
+.dcard.is-mini .dcard-actions {
+  margin: 12px 0 0;
+  gap: 8px;
+}
+.dcard.is-mini .dcard-actions > span {
+  max-width: 48px;
+  padding: 10px 0;
+  border-radius: 12px;
+}
+.dcard.is-mini .dcard-qr {
+  margin-top: 14px;
+  padding-top: 14px;
+}
+.dcard.is-mini.is-draft .dcard-band {
+  background: linear-gradient(160deg, #6b7280 0%, #374151 100%);
+}
+.dcard-side {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.dcard-fields {
+  display: grid;
+  gap: 10px;
+}
+.dcard-fields label,
+.dcard-link {
+  display: grid;
+  gap: 5px;
+}
+.dcard-fields label > span,
+.dcard-link > span {
+  color: #525252;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.dcard-fields input,
+.dcard-link input {
+  width: 100%;
+  height: 38px;
+  padding: 0 12px;
+  border: 1px solid #e5e5e5;
+  border-radius: 10px;
+  background: #fff;
+  color: #171717;
+  font-size: 14px;
+}
+.dcard-fields input:focus,
+.dcard-link input:focus {
+  border-color: #2563eb;
+  outline: 0;
+  box-shadow: 0 0 0 3px rgb(37 99 235 / 14%);
+}
+.dcard-link > div {
+  display: flex;
+  gap: 6px;
+}
+.dcard-link input {
+  color: #2563eb;
+  font-size: 13px;
+}
+.dcard-link button {
+  width: 38px;
+  height: 38px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border: 1px solid #e5e5e5;
+  border-radius: 10px;
+  background: #fff;
+  color: #404040;
+  cursor: pointer;
+}
+.dcard-hint {
+  margin: 0;
+  color: #8a8a8a;
+  font-size: 12.5px;
+}
+.dcard-error {
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid #fecaca;
+  border-radius: 10px;
+  background: #fef2f2;
+  color: #b91c1c;
+  font-size: 13px;
+}
+.dcard-modal-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 6px;
+}
+.dcard-modal-actions .button {
+  height: 36px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 12px;
+  border-radius: 10px;
+  font-size: 13.5px;
+  text-decoration: none;
+}
+.dcard-off {
+  height: 36px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: #b91c1c;
+  font-size: 13px;
+  font-weight: 550;
+  cursor: pointer;
+}
+.dcard-off:hover {
+  background: #fef2f2;
+}
+
+@media (max-width: 760px) {
+  .dcard-modal-body {
+    grid-template-columns: 1fr;
+    padding: 4px 16px 16px;
+  }
+  .dcard-preview {
+    padding: 14px;
+  }
+  .dcard.is-mini {
+    max-width: 320px;
+  }
+  .dcard-off {
+    margin-left: 0;
+  }
+}
+
+/* Dark popup. */
+html[data-theme='dark'] .dcard-preview {
+  background: radial-gradient(400px 220px at 50% 0%, #1c2a40 0%, transparent 70%), #141414;
+}
+html[data-theme='dark'] :is(.dcard-fields input, .dcard-link input, .dcard-link button) {
+  border-color: #2e2e2e;
+  background: #1f1f1f;
+  color: #f5f5f5;
+}
+html[data-theme='dark'] .dcard-link input {
+  color: #93c5fd;
+}
+html[data-theme='dark'] :is(.dcard-fields label > span, .dcard-link > span) {
+  color: #c4c4c4;
+}
+html[data-theme='dark'] .dcard-error {
+  border-color: #7f1d1d;
+  background: #2a1515;
+  color: #fca5a5;
+}
+html[data-theme='dark'] .dcard-off {
+  color: #f87171;
+}
+html[data-theme='dark'] .dcard-off:hover {
+  background: rgb(248 113 113 / 10%);
+}

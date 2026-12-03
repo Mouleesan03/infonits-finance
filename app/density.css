@@ -1,0 +1,197 @@
+/*
+ * Compact density, loaded last. Text and controls are one step smaller than
+ * before and no longer grow with the window width, so pages fit more and
+ * read calmer. Nothing drops below 12px.
+ */
+:root,
+.local-app {
+  --ui-font-page-title: 19px;
+  --ui-font-section-title: 15px;
+  --ui-font-body: 13px;
+  --ui-font-control: 13px;
+  --ui-font-form-control: 13px;
+  --ui-font-label: 12px;
+  --ui-font-status: 12px;
+  --ui-control-height: 36px;
+  --type-sm: 12.5px;
+  --type-md: 13px;
+  --type-lg: 15px;
+  --type-xl: 19px;
+  --type-2xl: 20px;
+}
+
+/* Page titles */
+html body .finance-workspace .local-main :is(.local-titlebar h1, .ui-page-title),
+html body .finance-workspace .local-dashboard-page .finance-overview h1 {
+  font-size: 19px !important;
+}
+/* Panel titles */
+html body .finance-workspace .local-main :is(h2, .ui-section-title) {
+  font-size: 15px !important;
+}
+html body .finance-workspace .local-main .set-shield-head h2 {
+  font-size: 16px !important;
+}
+
+/* Big numbers */
+html body .finance-workspace .local-main .dash-kpi > strong {
+  font-size: 20px !important;
+}
+html body .finance-workspace .local-main .dash-collect-total strong {
+  font-size: 24px !important;
+}
+html
+  body
+  .finance-workspace
+  .local-main
+  :is(.office-metrics > article > strong, .invoice-kpis strong, .local-expense-total strong) {
+  font-size: 18px !important;
+}
+html body .finance-workspace .local-main .client-directory :is(strong, .client-due) {
+  font-size: inherit;
+}
+
+/* Controls */
+html body .finance-workspace :is(.button:not(.button-icon), .ui-button:not(.button-icon)) {
+  font-size: 13px !important;
+}
+
+/* ---------- Notification count on the bell ---------- */
+html body .local-notification-button {
+  position: relative;
+}
+html body .local-notification-button b {
+  top: 4px;
+  right: 4px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border: 1.5px solid #fff;
+  border-radius: 999px;
+  background: #e5484d !important;
+  box-shadow: 0 1px 2px rgb(16 24 40 / 20%);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  letter-spacing: 0;
+}
+
+/* ---------- Invoice / quotation toolbar: one tidy row ---------- */
+@media (min-width: 721px) {
+  html body .finance-workspace .local-main .sales-document-panel .office-toolbar {
+    display: flex !important;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 12px;
+  }
+  html body .finance-workspace .local-main .sales-document-panel .office-toolbar .office-search {
+    flex: 0 1 300px;
+    min-width: 180px;
+  }
+  html body .finance-workspace .local-main .sales-document-panel .invoice-filter-chips {
+    display: flex !important;
+    flex: 1 1 auto;
+    flex-wrap: nowrap;
+    gap: 4px;
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  html
+    body
+    .finance-workspace
+    .local-main
+    .sales-document-panel
+    .invoice-filter-chips::-webkit-scrollbar {
+    display: none;
+  }
+  html body .finance-workspace .local-main .sales-document-panel .invoice-filter-chips button {
+    flex: none;
+    min-height: 30px;
+    padding: 0 12px;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+  html body .finance-workspace .local-main .sales-document-panel .office-toolbar > span {
+    flex: none;
+    margin-left: auto;
+    color: var(--type-muted);
+    font-size: 12px;
+    font-weight: 500;
+    white-space: nowrap;
+  }
+}
+
+/* ---------- Project sheet: status pill keeps clear of the column lines ---------- */
+@media (min-width: 1121px) {
+  html body .finance-workspace .local-main .local-project-record > .local-project-status {
+    display: flex !important;
+    align-items: center;
+    padding: 0 10px !important;
+  }
+  html body .finance-workspace .local-main .local-project-status .ui-status-select {
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: 118px;
+    height: 30px;
+    min-height: 30px;
+  }
+}
+
+/* ---------- Phones ---------- */
+@media (max-width: 720px) {
+  html body .finance-workspace .local-main :is(.local-titlebar h1, .ui-page-title) {
+    font-size: 18px !important;
+  }
+  html body .finance-workspace .local-main .dash-kpi > strong {
+    font-size: 18px !important;
+  }
+  html body .finance-workspace .local-main .dash-collect-total strong {
+    font-size: 22px !important;
+  }
+  html
+    body
+    .finance-workspace
+    .local-main
+    :is(.office-metrics > article > strong, .invoice-kpis strong) {
+    font-size: 16px !important;
+  }
+  /* Inputs stay 16px on phones so iOS does not zoom in when typing */
+  html
+    body
+    .finance-workspace
+    :is(input:not([type='checkbox']):not([type='radio']), select, textarea) {
+    font-size: 16px !important;
+  }
+}
+
+/* Project phase tag ("Phase 2") beside a project name */
+.project-phase-tag {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 8px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--brand-navy-edge, #c9d6e5);
+  background: var(--brand-navy-soft, #e6edf5);
+  color: var(--brand-navy, #082d53);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 18px;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
+/* Short help line inside the recurring-invoice form */
+.recurring-hint {
+  grid-column: 1 / -1;
+  margin: -4px 0 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--brand-navy-wash, #f2f6fa);
+  color: #4b5b6e;
+  font-size: 12px;
+  line-height: 1.45;
+}

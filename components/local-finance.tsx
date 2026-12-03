@@ -5,6 +5,7 @@ import {
   lazy,
   startTransition,
   Suspense,
+  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -16,16 +17,16 @@ import {
   ArrowUpRight,
   AlertTriangle,
   Bell,
-  Archive,
   BriefcaseBusiness,
   CalendarDays,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
   Check,
   CircleDollarSign,
-  Clock3,
+  Copy,
   CreditCard,
-  DatabaseBackup,
   Eye,
   FileCheck2,
   FilePlus2,
@@ -35,16 +36,20 @@ import {
   LayoutDashboard,
   ListTodo,
   RadioTower,
-  LogOut,
+  Mail,
   Menu,
+  MessageCircle,
+  Moon,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Phone,
+  Sun,
   MessagesSquare,
   Pencil,
   PieChart,
   Plus,
   ReceiptText,
-  RefreshCw,
   Search,
-  Repeat2,
   Settings2,
   ShieldCheck,
   Trash2,
@@ -52,9 +57,11 @@ import {
   UserCircle2,
   Users,
   UsersRound,
+  Wallet,
   X,
 } from 'lucide-react';
 import type { OfficeSection } from './local-office-modules';
+import { AttentionBoard, type AttentionHealth, type AttentionItem } from './attention-board';
 import { lastCloudSyncKey, LocalCloudSync } from './local-cloud-sync';
 import { buildMobilePreviewData, mobilePreviewSeedVersion } from '@/lib/mobile-preview-data';
 import {
@@ -75,10 +82,33 @@ import {
 import { PageTitle } from './ui/typography';
 import { ConfirmDialog } from './ui/confirm-dialog';
 import { IdleLock, idleLockOptions, WorkspaceSettingsPage } from './workspace-settings';
-import { secureSignOut } from '@/lib/local-workspace-storage';
 import { FormModal } from './ui/form-modal';
+import {
+  DailyBriefing,
+  markBriefingShown,
+  shouldShowBriefing,
+  type BriefingItem,
+} from './daily-briefing';
+import {
+  emptyProjectDraft,
+  ProjectSheet,
+  type ProjectDraft,
+  type ProjectValues,
+} from './project-sheet';
 import { DescriptionAssistant } from './ui/description-assistant';
 import { formatWorkspaceMonth, workspaceToday as today } from '@/lib/workspace-date';
+import { advanceRecurringDate, type RecurringFrequency } from '@/lib/recurring';
+import { invoiceProjectShares, type InvoiceLine } from '@/lib/invoice-lines';
+import {
+  cleanExpense,
+  expenseTotalForMonth,
+  monthlyRunRate,
+  occurrencesForMonth,
+  paidExpenseEntries,
+  unpaidBills,
+  type ExpenseRecord,
+} from '@/lib/expenses';
+import { ExpenseBoard } from './expense-board';
 import {
   formatCompactMoney,
   formatCompactNumber,
@@ -88,6 +118,7 @@ import {
   formatNumber,
   formatShortDate,
 } from '@/lib/format';
+import { PAGE_SIZE, Pagination } from './ui/pagination';
 
 function WorkspaceModuleLoading() {
   return (
@@ -158,16 +189,12 @@ type LocalRow = {
   completedMonth?: string;
   recurring: boolean;
   receivedLkr?: number;
+  /** Optional stage label such as "Phase 1"; each phase is its own project row. */
+  phase?: string;
+  /** Optional deadline or planned finish (YYYY-MM-DD), shown on the calendar. */
+  endDate?: string;
 };
-type LocalExpense = {
-  id: string;
-  description: string;
-  category: string;
-  amount: number;
-  currency: string;
-  exchangeRate: number;
-  date: string;
-};
+type LocalExpense = ExpenseRecord;
 type FxRate = { date: string; base: string; quote: string; rate: number };
 type OfficeOverview = {
   documents: Array<{
@@ -175,6 +202,7 @@ type OfficeOverview = {
     kind: 'Invoice' | 'Quotation';
     number: string;
     projectId: string;
+    items?: InvoiceLine[];
     clientId?: string;
     issueDate?: string;
     serviceMonth?: string;
@@ -225,6 +253,8 @@ type OfficeOverview = {
     monitorError?: string;
     agentConnected?: boolean;
     agentLastSeen?: string;
+    sslExpires?: string;
+    agentErrors?: Array<{ level: string; lastAt: string }>;
     domainDue: string;
     hostingDue: string;
   }>;
@@ -248,7 +278,7 @@ type OfficeOverview = {
     amount: number;
     currency: string;
     exchangeRate: number;
-    frequency: 'Monthly' | 'Quarterly' | 'Yearly';
+    frequency: RecurringFrequency;
     nextRun: string;
     description: string;
     active: boolean;
@@ -275,7 +305,6 @@ const previewSections: Section[] = [
   'expenses',
   'reports',
   'renewals',
-  'documents',
   'settings',
   'users',
 ];
@@ -321,46 +350,6 @@ const emptyClient = {
   followUpDate: '',
   notes: '',
 };
-const emptyProject = {
-  project: '',
-  clientId: '',
-  value: '',
-  discount: '',
-  advance: '',
-  currency: 'LKR',
-  note: '',
-  recurring: false,
-};
-const projectTemplates = [
-  {
-    id: 'website',
-    label: 'New website',
-    project: 'Website Design & Development',
-    note: 'Discovery, UI design, responsive WordPress development, testing and launch support.',
-    recurring: false,
-  },
-  {
-    id: 'maintenance',
-    label: 'Website care',
-    project: 'Website Maintenance & Support',
-    note: 'Monthly WordPress updates, backups, uptime checks, security review and content support.',
-    recurring: true,
-  },
-  {
-    id: 'social',
-    label: 'Social media',
-    project: 'Social Media Marketing',
-    note: 'Monthly content planning, design, publishing coordination and performance reporting.',
-    recurring: true,
-  },
-] as const;
-const emptyExpense = {
-  description: '',
-  category: 'Office',
-  amount: '',
-  currency: 'LKR',
-  date: today(),
-};
 const defaultPreferences: WorkspacePreferences = {
   businessName: 'Infonits (Pvt) Ltd',
   invoiceBankDefault: false,
@@ -373,6 +362,13 @@ const defaultPreferences: WorkspacePreferences = {
   eventReminderDays: 7,
   idleLockMinutes: 15,
 };
+/** "Phase 1" → "Phase 2", "Stage 3" → "Stage 4"; anything else becomes "Phase 2". */
+function nextPhaseLabel(current: string) {
+  const match = current.match(/^(.*?)(\d+)\s*$/);
+  return match ? `${match[1]}${Number(match[2]) + 1}` : 'Phase 2';
+}
+const projectLabel = (row: Pick<LocalRow, 'project' | 'phase'>) =>
+  row.phase ? `${row.project} · ${row.phase}` : row.project;
 // All money and date text comes from lib/format so every page matches.
 const money = (value: number) => formatMoney(value);
 const compactNumber = formatCompactNumber;
@@ -424,7 +420,7 @@ function readOfficeOverview(): OfficeOverview {
 
 type WorkspaceNotification = {
   id: string;
-  kind: 'invoice' | 'renewal' | 'event' | 'task' | 'client';
+  kind: 'invoice' | 'renewal' | 'event' | 'task' | 'client' | 'bill';
   tone: 'urgent' | 'warning' | 'info';
   title: string;
   detail: string;
@@ -439,6 +435,7 @@ const notificationIcons = {
   event: CalendarDays,
   task: ListTodo,
   client: UsersRound,
+  bill: Wallet,
 } as const;
 
 /** "Today", "Tomorrow", "In 4 days" or "6 days late", counted from today. */
@@ -480,9 +477,8 @@ export function LocalFinance() {
   const [projectFormOpen, setProjectFormOpen] = useState(false);
   const [clientFormOpen, setClientFormOpen] = useState(false);
   const [expenseFormOpen, setExpenseFormOpen] = useState(false);
-  const [projectDraft, setProjectDraft] = useState(emptyProject);
+  const [projectDraft, setProjectDraft] = useState<ProjectDraft>(emptyProjectDraft);
   const [clientDraft, setClientDraft] = useState(emptyClient);
-  const [expenseDraft, setExpenseDraft] = useState(emptyExpense);
   const [officeOverview, setOfficeOverview] = useState<OfficeOverview>({
     documents: [],
     trashedDocuments: [],
@@ -498,6 +494,9 @@ export function LocalFinance() {
   const [globalSearchOpen, setGlobalSearchOpen] = useState(false);
   const [officeFormRequest, setOfficeFormRequest] = useState<OfficeSection | null>(null);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [briefingOpen, setBriefingOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [theme, setTheme] = useState<'light' | 'dark'>('light');
   const [notificationTab, setNotificationTab] = useState<'notifications' | 'today'>(
     'notifications',
   );
@@ -513,7 +512,15 @@ export function LocalFinance() {
     return () => window.removeEventListener('pointerdown', closeOnOutside);
   }, [notificationsOpen]);
   const [preferences, setPreferences] = useState<WorkspacePreferences>(defaultPreferences);
-  const [profileOpen, setProfileOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  useEffect(() => {
+    if (!settingsOpen) return;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setSettingsOpen(false);
+    };
+    window.addEventListener('keydown', closeOnEscape);
+    return () => window.removeEventListener('keydown', closeOnEscape);
+  }, [settingsOpen]);
   const [loaded, setLoaded] = useState(false);
   const [deletingProjectId, setDeletingProjectId] = useState('');
   const [mobilePreview, setMobilePreview] = useState(false);
@@ -600,6 +607,11 @@ export function LocalFinance() {
             startMonth: row.startMonth ?? (row.createdAt ?? todayDate).slice(0, 7),
             completedMonth: row.completedMonth,
             recurring: row.recurring ?? false,
+            phase: typeof row.phase === 'string' && row.phase.trim() ? row.phase.trim() : undefined,
+            endDate:
+              typeof row.endDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(row.endDate)
+                ? row.endDate
+                : undefined,
           }))
           .filter(
             (row) =>
@@ -616,7 +628,7 @@ export function LocalFinance() {
           followUpDate: client.followUpDate ?? '',
           notes: client.notes ?? '',
         })),
-        expenses: parsed?.expenses ?? [],
+        expenses: (parsed?.expenses ?? []).map(cleanExpense),
         fxRates: parsed?.fxRates ?? { LKR: 1 },
         fxDate: parsed?.fxDate ?? '',
         preferences: {
@@ -783,16 +795,8 @@ export function LocalFinance() {
         label: invoiceNumber,
         occurredAt: new Date().toISOString(),
       });
-      const next = new Date(`${runDate}T00:00:00Z`);
-      if (schedule.frequency === 'Yearly') next.setUTCFullYear(next.getUTCFullYear() + 1);
-      else next.setUTCMonth(next.getUTCMonth() + (schedule.frequency === 'Quarterly' ? 3 : 1));
-      let nextRun = next.toISOString().slice(0, 10);
-      while (nextRun <= today()) {
-        const later = new Date(`${nextRun}T00:00:00Z`);
-        if (schedule.frequency === 'Yearly') later.setUTCFullYear(later.getUTCFullYear() + 1);
-        else later.setUTCMonth(later.getUTCMonth() + (schedule.frequency === 'Quarterly' ? 3 : 1));
-        nextRun = later.toISOString().slice(0, 10);
-      }
+      let nextRun = advanceRecurringDate(runDate, schedule.frequency);
+      while (nextRun <= today()) nextRun = advanceRecurringDate(nextRun, schedule.frequency);
       return { ...schedule, lastGenerated: runDate, nextRun };
     });
     const raw = JSON.parse(localStorage.getItem(officeStorageKey) ?? '{}') as Record<
@@ -842,33 +846,39 @@ export function LocalFinance() {
       { total: number; lastReceiptMonth: string; byServiceMonth: Map<string, number> }
     >();
     for (const invoice of officeOverview.documents) {
-      if (invoice.kind !== 'Invoice' || !invoice.projectId) continue;
+      if (invoice.kind !== 'Invoice') continue;
+      const shares = invoiceProjectShares(invoice);
+      if (!shares.length) continue;
       const linked = linkedPayments.get(invoice.id) ?? [];
       const invoiceMonth = (invoice.issueDate || invoice.dueDate).slice(0, 7);
-      const received = linked.length
+      const invoiceReceived = linked.length
         ? linked.reduce((sum, payment) => sum + localValue(payment.amount, payment.exchangeRate), 0)
         : invoice.status === 'Paid'
           ? localValue(invoiceTotal(invoice), invoice.exchangeRate)
           : 0;
-      if (!received) continue;
-      const receipts = values.get(invoice.projectId) ?? {
-        total: 0,
-        lastReceiptMonth: '',
-        byServiceMonth: new Map<string, number>(),
-      };
-      receipts.total += received;
+      if (!invoiceReceived) continue;
       const latestDate = linked.reduce(
         (latest, payment) => (payment.date > latest ? payment.date : latest),
         '',
       );
       const receiptMonth = latestDate.slice(0, 7) || invoiceMonth;
-      if (receiptMonth > receipts.lastReceiptMonth) receipts.lastReceiptMonth = receiptMonth;
       const serviceMonth = invoice.serviceMonth || invoiceMonth;
-      receipts.byServiceMonth.set(
-        serviceMonth,
-        (receipts.byServiceMonth.get(serviceMonth) ?? 0) + received,
-      );
-      values.set(invoice.projectId, receipts);
+      // A multi-project invoice credits each project with its share of what was paid.
+      for (const [projectId, share] of shares) {
+        const received = invoiceReceived * share;
+        const receipts = values.get(projectId) ?? {
+          total: 0,
+          lastReceiptMonth: '',
+          byServiceMonth: new Map<string, number>(),
+        };
+        receipts.total += received;
+        if (receiptMonth > receipts.lastReceiptMonth) receipts.lastReceiptMonth = receiptMonth;
+        receipts.byServiceMonth.set(
+          serviceMonth,
+          (receipts.byServiceMonth.get(serviceMonth) ?? 0) + received,
+        );
+        values.set(projectId, receipts);
+      }
     }
     return values;
   }, [officeOverview.documents, officeOverview.payments]);
@@ -900,6 +910,12 @@ export function LocalFinance() {
         };
       }),
     [month, paidInvoiceTotals, rows],
+  );
+
+  // Office modules (invoices, calendar, to-do) show "Project · Phase 2" so phases are told apart.
+  const officeProjects = useMemo(
+    () => effectiveRows.map((row) => ({ ...row, project: projectLabel(row) })),
+    [effectiveRows],
   );
 
   const monthRows = useMemo(
@@ -937,7 +953,7 @@ export function LocalFinance() {
     if (section !== 'projects') return [];
     const matches = projectSearch
       ? visibleProjects.filter((row) =>
-          [row.project, projectClientNames.get(row.clientId), row.status, row.currency]
+          [row.project, row.phase, projectClientNames.get(row.clientId), row.status, row.currency]
             .filter(Boolean)
             .join(' ')
             .toLowerCase()
@@ -951,15 +967,31 @@ export function LocalFinance() {
     });
   }, [projectClientNames, projectSearch, projectSort, section, visibleProjects]);
 
+  // Reports count money actually spent: one-time costs and the bill months marked paid.
+  const paidExpenses = useMemo(() => paidExpenseEntries(expenses), [expenses]);
+  const billsDueItems = useMemo(
+    () =>
+      unpaidBills(expenses, today()).map((item) => ({
+        id: `bill-${item.key}`,
+        label: item.expense.description,
+        detail: `${item.expense.category} · monthly bill`,
+        value: item.value,
+        date: item.dueDate,
+      })),
+    [expenses],
+  );
+  const billsToPay = billsDueItems.length;
+  const monthlyBillsTotal = useMemo(
+    () => monthlyRunRate(expenses, today().slice(0, 7)),
+    [expenses],
+  );
   const activeProjectTotals = useMemo(
     () => summarizeProjectAmounts(activeProjects),
     [activeProjects],
   );
   const totals = useMemo(() => {
     const projects = summarizeProjectAmounts(monthRows);
-    const expenseTotal = expenses
-      .filter((expense) => expense.date.slice(0, 7) === month)
-      .reduce((sum, expense) => sum + localValue(expense.amount, expense.exchangeRate), 0);
+    const expenseTotal = expenseTotalForMonth(expenses, month, today());
     const additionalIncome = officeOverview.payments
       .filter(
         (payment) =>
@@ -985,6 +1017,51 @@ export function LocalFinance() {
     };
   }, [expenses, month, monthRows, officeOverview.payments]);
 
+  // Same rules as the Finance tracker: paid money in minus paid money out.
+  const cash = useMemo(() => {
+    const value = (amount: number, rate: number) => localValue(amount, rate);
+    const paid = officeOverview.payments.filter((payment) => payment.status === 'Paid');
+    const linkedInvoices = new Set(paid.map((payment) => payment.invoiceId).filter(Boolean));
+    const moneyIn =
+      paid
+        .filter((payment) => payment.type === 'Income')
+        .reduce((sum, payment) => sum + value(payment.amount, payment.exchangeRate), 0) +
+      officeOverview.documents
+        .filter(
+          (item) =>
+            item.kind === 'Invoice' && item.status === 'Paid' && !linkedInvoices.has(item.id),
+        )
+        .reduce((sum, item) => sum + value(item.amount, item.exchangeRate), 0);
+    const moneyOut =
+      paidExpenses.reduce((sum, item) => sum + value(item.amount, item.exchangeRate), 0) +
+      paid
+        .filter((payment) => payment.type === 'Expense')
+        .reduce((sum, payment) => sum + value(payment.amount, payment.exchangeRate), 0) +
+      effectiveRows.reduce((sum, row) => sum + value(row.workPaid, row.exchangeRate || 1), 0);
+    const toPay =
+      billsDueItems.reduce((sum, item) => sum + item.value, 0) +
+      effectiveRows.reduce((sum, row) => sum + value(row.workDue, row.exchangeRate || 1), 0) +
+      officeOverview.payments
+        .filter((payment) => payment.type === 'Expense' && payment.status === 'Pending')
+        .reduce((sum, payment) => sum + value(payment.amount, payment.exchangeRate), 0);
+    // Biggest cost this month, to point at where savings are.
+    const byCategory = new Map<string, number>();
+    for (const item of occurrencesForMonth(expenses, month, today())) {
+      if (item.status === 'skipped') continue;
+      byCategory.set(
+        item.expense.category,
+        (byCategory.get(item.expense.category) ?? 0) + item.value,
+      );
+    }
+    const [topCategory, topValue] =
+      [...byCategory.entries()].toSorted((a, b) => b[1] - a[1])[0] ?? [];
+    return { inHand: moneyIn - moneyOut, toPay, topCategory, topValue: topValue ?? 0 };
+  }, [billsDueItems, effectiveRows, expenses, month, officeOverview, paidExpenses]);
+
+  const attentionTotal = useMemo(
+    () => buildAttentionItems(officeOverview, clients, expenses, preferences).length,
+    [officeOverview, clients, expenses, preferences],
+  );
   const notifications = useMemo(() => {
     if (!preferences.notificationsEnabled) return [];
     const now = new Date(`${today()}T00:00:00`).getTime();
@@ -1054,8 +1131,28 @@ export function LocalFinance() {
         sortKey: new Date(`${item.date}T00:00:00`).getTime(),
         section: item.type === 'Task' ? 'todos' : 'calendar',
       }));
-    return sortNotifications([...invoiceItems, ...renewalItems, ...eventItems]).slice(0, 20);
+    // Monthly bills (rent, internet…) due within 3 days or not paid on time.
+    const billItems = unpaidBills(expenses, today())
+      .filter((item) => new Date(`${item.dueDate}T00:00:00`).getTime() - now <= 3 * dayMs)
+      .map((item): WorkspaceNotification => {
+        const due = new Date(`${item.dueDate}T00:00:00`).getTime();
+        return {
+          id: `bill-${item.key}`,
+          kind: 'bill',
+          tone: item.status === 'overdue' ? 'urgent' : 'warning',
+          title: `Pay ${item.expense.description}`,
+          detail: `${item.expense.category} · ${compactCurrency(item.expense.amount, item.expense.currency)}`,
+          when: relativeDueLabel(item.dueDate),
+          sortKey: due,
+          section: 'expenses',
+        };
+      });
+    return sortNotifications([...invoiceItems, ...billItems, ...renewalItems, ...eventItems]).slice(
+      0,
+      20,
+    );
   }, [
+    expenses,
     clients,
     officeOverview,
     preferences.eventReminderDays,
@@ -1126,6 +1223,109 @@ export function LocalFinance() {
       // Storage can be unavailable (private mode); the read state then lasts for this visit only.
     }
   };
+  useEffect(() => {
+    try {
+      // Restoring saved display choices after mount keeps server and client markup the same.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setSidebarCollapsed(localStorage.getItem('infonits-sidebar-collapsed') === '1');
+    } catch {
+      // Storage unavailable: start expanded.
+    }
+    setTheme(document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light');
+  }, []);
+  const toggleSidebar = useCallback(() => {
+    setSidebarCollapsed((current) => {
+      try {
+        localStorage.setItem('infonits-sidebar-collapsed', current ? '0' : '1');
+      } catch {
+        // Storage unavailable: the choice lasts for this visit.
+      }
+      return !current;
+    });
+  }, []);
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'b') {
+        event.preventDefault();
+        toggleSidebar();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [toggleSidebar]);
+  // Collapsed sidebar shows icons only, so give each link a hover label.
+  useEffect(() => {
+    document.querySelectorAll<HTMLButtonElement>('.local-nav button').forEach((button) => {
+      const label = button.querySelector('span')?.textContent ?? '';
+      if (sidebarCollapsed) button.title = label;
+      else button.removeAttribute('title');
+    });
+  }, [sidebarCollapsed, section]);
+  function toggleTheme() {
+    const next = theme === 'dark' ? 'light' : 'dark';
+    setTheme(next);
+    document.documentElement.dataset.theme = next;
+    try {
+      localStorage.setItem('infonits-theme', next);
+    } catch {
+      // Storage unavailable: the theme lasts for this visit.
+    }
+  }
+
+  const briefingItems = useMemo((): BriefingItem[] => {
+    const seen = new Set<string>();
+    const fromNotifications = [...todayNotifications, ...notifications]
+      .filter((item) => {
+        // "today-invoice-1" and "invoice-1" are the same invoice; keep the first one.
+        const key = item.id.replace(/^today-/, '');
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      })
+      .map((item) => ({
+        id: item.id,
+        icon: notificationIcons[item.kind],
+        tone: item.tone,
+        title: item.title,
+        detail: item.detail,
+        when: item.when,
+        onOpen: () => {
+          setBriefingOpen(false);
+          changeSection(item.section);
+        },
+      }));
+    const soon = new Date(`${today()}T00:00:00`);
+    soon.setDate(soon.getDate() + 7);
+    const soonDate = soon.toISOString().slice(0, 10);
+    const deadlines = effectiveRows
+      .filter(
+        (row) => row.endDate && row.endDate <= soonDate && row.status !== 'Paid' && !row.recurring,
+      )
+      .map((row) => ({
+        id: `deadline-${row.id}`,
+        icon: BriefcaseBusiness,
+        tone: (row.endDate! < today() ? 'urgent' : 'warning') as BriefingItem['tone'],
+        title: `${projectLabel(row)} deadline`,
+        detail: clients.find((client) => client.id === row.clientId)?.name ?? 'Project',
+        when: relativeDueLabel(row.endDate!),
+        onOpen: () => {
+          setBriefingOpen(false);
+          changeSection('projects');
+          setSelectedProjectId(row.id);
+        },
+      }));
+    return [...deadlines, ...fromNotifications].slice(0, 12);
+    // changeSection is stable enough for this list; it only switches the page.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [clients, effectiveRows, notifications, todayNotifications]);
+
+  useEffect(() => {
+    if (!loaded || !briefingItems.length || !shouldShowBriefing(today())) return;
+    markBriefingShown(today());
+    const timer = window.setTimeout(() => setBriefingOpen(true), 600);
+    return () => window.clearTimeout(timer);
+  }, [briefingItems.length, loaded]);
+
   const globalSearchItems = useMemo(
     () => [
       ...clients.map((client) => ({
@@ -1185,6 +1385,13 @@ export function LocalFinance() {
   );
 
   function changeSection(next: Section) {
+    // Settings open as a popup over the current page.
+    if (next === 'settings') {
+      setSettingsOpen(true);
+      setMenuOpen(false);
+      setNotificationsOpen(false);
+      return;
+    }
     if (next === 'projects' && section !== 'projects') {
       setProjectTab('active');
       setProjectQuery('');
@@ -1194,50 +1401,22 @@ export function LocalFinance() {
     startTransition(() => setSection(next));
     setMenuOpen(false);
     setNotificationsOpen(false);
-    setProfileOpen(false);
   }
 
   function rateFor(currency: string) {
     return currency === 'LKR' ? 1 : (fxRates[currency] ?? 1);
   }
 
-  function addProject(event: React.FormEvent) {
-    event.preventDefault();
-    const project = projectDraft.project.trim();
-    const value = Number(projectDraft.value);
-    const discount = Number(projectDraft.discount || 0);
-    const advance = Number(projectDraft.advance || 0);
-    if (
-      !project ||
-      !Number.isFinite(value) ||
-      value < 0 ||
-      !Number.isFinite(discount) ||
-      discount < 0 ||
-      !Number.isFinite(advance) ||
-      advance < 0
-    )
-      return;
+  function addProject(values: ProjectValues) {
     setRows((current) => [
       {
         id: crypto.randomUUID(),
-        project,
-        clientId: projectDraft.clientId,
-        value,
-        currency: projectDraft.currency,
-        exchangeRate: rateFor(projectDraft.currency),
-        note: projectDraft.note.trim(),
-        discount,
-        advance,
-        workDue: 0,
-        workPaid: 0,
+        ...values,
         status: 'Waiting',
-        createdAt: today(),
-        startMonth: month,
-        recurring: projectDraft.recurring,
       },
       ...current,
     ]);
-    setProjectDraft(emptyProject);
+    setProjectDraft(emptyProjectDraft);
     setProjectFormOpen(false);
     setProjectTab('active');
     setSection('projects');
@@ -1261,6 +1440,23 @@ export function LocalFinance() {
     );
   }
 
+  /** Opens the new-project form pre-filled as the next phase of `row`. */
+  function startNextPhase(row: LocalRow) {
+    const current = row.phase?.trim() || 'Phase 1';
+    if (!row.phase) updateProject(row.id, { phase: current });
+    setProjectDraft({
+      ...emptyProjectDraft,
+      project: row.project,
+      clientId: row.clientId,
+      currency: row.currency,
+      exchangeRate: String(rateFor(row.currency)),
+      phase: nextPhaseLabel(current),
+    });
+    setSelectedProjectId('');
+    setSection('projects');
+    setProjectFormOpen(true);
+  }
+
   function addClient(event: React.FormEvent) {
     event.preventDefault();
     const name = clientDraft.name.trim();
@@ -1268,27 +1464,6 @@ export function LocalFinance() {
     setClients((current) => [...current, { id: crypto.randomUUID(), ...clientDraft, name }]);
     setClientDraft(emptyClient);
     setClientFormOpen(false);
-  }
-
-  function addExpense(event: React.FormEvent) {
-    event.preventDefault();
-    const description = expenseDraft.description.trim();
-    const amount = Number(expenseDraft.amount);
-    if (!description || !Number.isFinite(amount) || amount < 0) return;
-    setExpenses((current) => [
-      {
-        id: crypto.randomUUID(),
-        description,
-        category: expenseDraft.category,
-        amount,
-        currency: expenseDraft.currency,
-        exchangeRate: rateFor(expenseDraft.currency),
-        date: expenseDraft.date,
-      },
-      ...current,
-    ]);
-    setExpenseDraft(emptyExpense);
-    setExpenseFormOpen(false);
   }
 
   function openProjectForm() {
@@ -1348,15 +1523,6 @@ export function LocalFinance() {
     startTransition(() => setSection('invoices'));
   }
 
-  async function logOut() {
-    const error = await secureSignOut('local');
-    if (error) {
-      window.alert('Unable to log out right now. Please try again.');
-      return;
-    }
-    window.location.assign('/login');
-  }
-
   function exportCsv() {
     const clientNames = new Map(clients.map((client) => [client.id, clientLabel(client)]));
     const csv = [
@@ -1407,7 +1573,7 @@ export function LocalFinance() {
   if (!loaded) return <div className="local-app finance-workspace" aria-busy="true" />;
 
   return (
-    <div className="local-app finance-workspace">
+    <div className={`local-app finance-workspace${sidebarCollapsed ? ' sidebar-collapsed' : ''}`}>
       {menuOpen && (
         <button
           className="local-overlay"
@@ -1422,6 +1588,16 @@ export function LocalFinance() {
             IN
           </span>
           <button
+            type="button"
+            className="local-sidebar-collapse"
+            onClick={toggleSidebar}
+            aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            aria-keyshortcuts="Control+b Meta+b"
+            title={sidebarCollapsed ? 'Expand sidebar (⌘B)' : 'Collapse sidebar (⌘B)'}
+          >
+            {sidebarCollapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}
+          </button>
+          <button
             className="local-sidebar-close"
             aria-label="Close menu"
             onClick={() => setMenuOpen(false)}
@@ -1429,6 +1605,20 @@ export function LocalFinance() {
             <X size={20} />
           </button>
         </div>
+        <button
+          type="button"
+          className="local-sidebar-search"
+          aria-label="Search workspace"
+          title="Search (⌘K)"
+          onClick={() => {
+            setMenuOpen(false);
+            setGlobalSearchOpen(true);
+          }}
+        >
+          <Search size={17} />
+          <span>Quick search</span>
+          <kbd aria-hidden="true">⌘K</kbd>
+        </button>
         <nav className="local-nav" aria-label="Workspace navigation">
           <SidebarGroup label="Overview">
             <button
@@ -1444,7 +1634,7 @@ export function LocalFinance() {
             >
               <AlertTriangle size={19} />
               <span>Attention</span>
-              <b>{notifications.length}</b>
+              <b>{attentionTotal}</b>
             </button>
             <button
               className={section === 'calendar' ? 'active' : ''}
@@ -1519,7 +1709,7 @@ export function LocalFinance() {
               onClick={() => changeSection('posts')}
             >
               <MessagesSquare size={19} />
-              <span>Post tracker</span>
+              <span>Social media</span>
             </button>
           </SidebarGroup>
           <SidebarGroup label="Finance">
@@ -1536,7 +1726,7 @@ export function LocalFinance() {
             >
               <ReceiptText size={19} />
               <span>Expenses</span>
-              <b>{expenses.length}</b>
+              {billsToPay ? <b title="Bills to pay">{billsToPay}</b> : null}
             </button>
             <button
               className={section === 'reports' ? 'active' : ''}
@@ -1554,13 +1744,6 @@ export function LocalFinance() {
               <Globe2 size={19} />
               <span>Website care</span>
             </button>
-            <button
-              className={section === 'documents' ? 'active' : ''}
-              onClick={() => changeSection('documents')}
-            >
-              <FileText size={19} />
-              <span>Documents</span>
-            </button>
           </SidebarGroup>
         </nav>
       </aside>
@@ -1575,7 +1758,9 @@ export function LocalFinance() {
           >
             <Menu size={21} />
           </button>
-          <span>Infonits Finance</span>
+          <span className="local-topbar-title">
+            Infonits<em> Finance</em>
+          </span>
           <div className="local-topbar-actions">
             <button
               type="button"
@@ -1586,6 +1771,21 @@ export function LocalFinance() {
             >
               <Search size={17} /> <span>Search workspace</span>
               <kbd aria-hidden="true">⌘ K</kbd>
+            </button>
+            <button
+              type="button"
+              className={`local-theme-toggle is-${theme}`}
+              role="switch"
+              aria-checked={theme === 'dark'}
+              aria-label="Dark mode"
+              title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+              onClick={toggleTheme}
+            >
+              <span className="local-theme-track" aria-hidden="true">
+                <Sun size={13} />
+                <Moon size={13} />
+                <i />
+              </span>
             </button>
             <div className="local-notification-wrap" ref={notificationRef}>
               <button
@@ -1734,33 +1934,64 @@ export function LocalFinance() {
               <button
                 type="button"
                 className="local-profile-button"
-                aria-label="Open profile settings"
-                aria-expanded={profileOpen}
-                onClick={() => setProfileOpen((open) => !open)}
+                aria-label="Open profile and settings"
+                title="Profile and settings"
+                onClick={() => changeSection('settings')}
               >
                 <UserCircle2 size={19} />
+                <span className="local-profile-name">
+                  <b>{preferences.businessName || 'Workspace'}</b>
+                  <small>Administrator</small>
+                </span>
               </button>
-              {profileOpen && (
-                <section className="local-profile-menu" aria-label="Profile menu">
-                  <strong>{preferences.businessName || 'Workspace'}</strong>
-                  <small>Workspace administrator</small>
-                  <button type="button" onClick={() => changeSection('settings')}>
-                    <Settings2 size={15} /> Profile & settings
-                  </button>
-                  <button type="button" className="logout" onClick={() => void logOut()}>
-                    <LogOut size={15} /> Log out
-                  </button>
-                </section>
-              )}
             </div>
           </div>
         </header>
+
+        {settingsOpen && (
+          <div
+            className="local-modal-layer settings-layer"
+            role="presentation"
+            onMouseDown={() => setSettingsOpen(false)}
+          >
+            <section
+              className="local-modal settings-modal"
+              role="dialog"
+              aria-modal="true"
+              aria-label="Settings"
+              onMouseDown={(event) => event.stopPropagation()}
+            >
+              <WorkspaceSettingsPage
+                preferences={preferences}
+                onChange={setPreferences}
+                counts={{ clients: clients.length, projects: rows.length, expenses: expenses.length }}
+                preview={mobilePreview}
+                theme={theme}
+                onThemeChange={(next) => next !== theme && toggleTheme()}
+                onClose={() => setSettingsOpen(false)}
+                teamPanel={
+                  <Suspense fallback={<WorkspaceModuleLoading />}>
+                    <LocalOfficeModule
+                      section="users"
+                      clients={clients}
+                      projects={rows}
+                      expenses={expenses}
+                      rates={fxRates}
+                      preview={mobilePreview}
+                    />
+                  </Suspense>
+                }
+              />
+            </section>
+          </div>
+        )}
 
         <main className="local-main">
           <Suspense fallback={<WorkspaceModuleLoading />}>
             {section === 'dashboard' && (
               <Dashboard
                 totals={totals}
+                cash={cash}
                 activeProjectTotals={activeProjectTotals}
                 activeProjects={activeProjects}
                 month={month}
@@ -1778,6 +2009,7 @@ export function LocalFinance() {
               <AttentionCenter
                 office={officeOverview}
                 clients={clients}
+                expenses={expenses}
                 preferences={preferences}
                 onSection={changeSection}
               />
@@ -1825,14 +2057,17 @@ export function LocalFinance() {
                     title="Add project"
                     subtitle="Keep project value, client and currency in one clear record."
                     icon={<BriefcaseBusiness size={19} />}
-                    className="local-project-modal"
+                    className="ps-modal"
                     onClose={() => setProjectFormOpen(false)}
                   >
-                    <ProjectForm
+                    <ProjectSheet
+                      mode="add"
                       draft={projectDraft}
                       setDraft={setProjectDraft}
                       clients={clients}
+                      currencies={currencies}
                       rates={fxRates}
+                      defaultStartDate={month === today().slice(0, 7) ? today() : `${month}-01`}
                       onSubmit={addProject}
                       onCancel={() => setProjectFormOpen(false)}
                     />
@@ -1998,7 +2233,7 @@ export function LocalFinance() {
                 <PageHeading
                   eyebrow="OUTGOING"
                   title="Expenses"
-                  subtitle="Track operating costs separately from project work costs."
+                  subtitle="Monthly bills like rent and internet, plus one-time costs."
                 >
                   <button
                     className="button button-primary"
@@ -2007,35 +2242,16 @@ export function LocalFinance() {
                     <Plus size={16} /> Add expense
                   </button>
                 </PageHeading>
-                {expenseFormOpen && (
-                  <FormModal
-                    title="Add expense"
-                    subtitle="Record an operating cost in its original currency."
-                    icon={<ReceiptText size={19} />}
-                    onClose={() => setExpenseFormOpen(false)}
-                  >
-                    <ExpenseForm
-                      draft={expenseDraft}
-                      setDraft={setExpenseDraft}
-                      rates={fxRates}
-                      onSubmit={addExpense}
-                    />
-                  </FormModal>
-                )}
-                <ExpenseList
+                <ExpenseBoard
                   expenses={expenses}
+                  month={month}
+                  today={today()}
                   rates={fxRates}
-                  onAdd={() => setExpenseFormOpen(true)}
-                  onUpdate={(id, patch) =>
-                    setExpenses((current) =>
-                      current.map((expense) =>
-                        expense.id === id ? { ...expense, ...patch } : expense,
-                      ),
-                    )
-                  }
-                  onDelete={(id) =>
-                    setExpenses((current) => current.filter((expense) => expense.id !== id))
-                  }
+                  currencies={currencies}
+                  formOpen={expenseFormOpen}
+                  onFormOpenChange={setExpenseFormOpen}
+                  onMonthChange={(value) => setViewedMonth(value === currentMonth ? '' : value)}
+                  onChange={setExpenses}
                 />
               </>
             )}
@@ -2052,8 +2268,10 @@ export function LocalFinance() {
               <LocalOfficeModule
                 section={section as OfficeSection}
                 clients={clients}
-                projects={effectiveRows}
-                expenses={expenses}
+                projects={officeProjects}
+                expenses={paidExpenses}
+                billsDue={billsDueItems}
+                monthlyBills={monthlyBillsTotal}
                 rates={fxRates}
                 openFormRequest={officeFormRequest}
                 onFormRequestHandled={setOfficeFormRequest}
@@ -2134,8 +2352,46 @@ export function LocalFinance() {
             setSelectedProjectId('');
             createInvoice(row);
           }}
+          onNextPhase={startNextPhase}
         />
       ) : null}
+      {briefingOpen && (
+        <DailyBriefing
+          dateLabel={new Intl.DateTimeFormat('en', {
+            weekday: 'long',
+            day: 'numeric',
+            month: 'long',
+          }).format(new Date(`${today()}T00:00:00`))}
+          stats={[
+            {
+              label: 'Overdue invoices',
+              value: notifications.filter((n) => n.kind === 'invoice' && n.tone === 'urgent')
+                .length,
+              tone: 'urgent',
+            },
+            {
+              label: 'Invoices due soon',
+              value: notifications.filter((n) => n.kind === 'invoice' && n.tone !== 'urgent')
+                .length,
+              tone: 'warning',
+            },
+            {
+              label: 'Tasks today',
+              value: todayNotifications.filter((n) => n.kind === 'task').length,
+            },
+            {
+              label: 'Renewals',
+              value: notifications.filter((n) => n.kind === 'renewal').length,
+            },
+          ]}
+          items={briefingItems}
+          onClose={() => setBriefingOpen(false)}
+          onOpenAll={() => {
+            setBriefingOpen(false);
+            setNotificationsOpen(true);
+          }}
+        />
+      )}
     </div>
   );
 }
@@ -2371,6 +2627,7 @@ function ProjectDetail({
   tasks,
   onClose,
   onInvoice,
+  onNextPhase,
 }: {
   row: LocalRow;
   rates: Record<string, number>;
@@ -2380,6 +2637,7 @@ function ProjectDetail({
   tasks: OfficeOverview['events'];
   onClose: () => void;
   onInvoice: (row: LocalRow) => void;
+  onNextPhase: (row: LocalRow) => void;
 }) {
   useEffect(() => {
     const closeOnEscape = (event: KeyboardEvent) => {
@@ -2471,7 +2729,10 @@ function ProjectDetail({
       >
         <header>
           <div>
-            <h2 id="project-detail-title">{row.project}</h2>
+            <h2 id="project-detail-title">
+              {row.project}
+              {row.phase && <span className="project-phase-tag">{row.phase}</span>}
+            </h2>
             <p>
               {[client ? clientLabel(client) : 'No client assigned', shortDate(row.createdAt)].join(
                 ' · ',
@@ -2609,6 +2870,16 @@ function ProjectDetail({
           <button type="button" className="button button-outline" onClick={onClose}>
             Close
           </button>
+          {!row.recurring && (
+            <button
+              type="button"
+              className="button button-outline"
+              onClick={() => onNextPhase(row)}
+              title="Add the next phase as its own project with its own value and payments"
+            >
+              <Plus size={16} /> Start {nextPhaseLabel(row.phase?.trim() || 'Phase 1')}
+            </button>
+          )}
           <button type="button" className="button button-primary" onClick={() => onInvoice(row)}>
             <FilePlus2 size={16} /> Create invoice
           </button>
@@ -2618,19 +2889,242 @@ function ProjectDetail({
   );
 }
 
+/** Everything that needs attention: shared by the Attention page and the sidebar badge. */
+function buildAttentionItems(
+  office: OfficeOverview,
+  clients: LocalClient[],
+  expenses: LocalExpense[],
+  preferences: WorkspacePreferences,
+): AttentionItem[] {
+  const now = new Date(`${today()}T00:00:00`).getTime();
+  const day = 86_400_000;
+  const dayOf = (date?: string) => (date ? new Date(`${date}T00:00:00`).getTime() : now);
+  const late = (due: number) => `${Math.ceil((now - due) / day)}d overdue`;
+  const remind = preferences.notificationsEnabled;
+  const clientNames = new Map(clients.map((client) => [client.id, clientLabel(client)]));
+  const invoicePaid = (invoiceId: string) =>
+    office.payments
+      .filter(
+        (payment) =>
+          payment.invoiceId === invoiceId && payment.type === 'Income' && payment.status === 'Paid',
+      )
+      .reduce((sum, payment) => sum + localValue(payment.amount, payment.exchangeRate), 0);
+
+  return [
+    ...office.documents
+      .filter(
+        (item) =>
+          remind &&
+          item.kind === 'Invoice' &&
+          item.status !== 'Paid' &&
+          dayOf(item.dueDate) - now <= preferences.invoiceReminderDays * day,
+      )
+      .map((item) => {
+        const due = dayOf(item.dueDate);
+        const balance = Math.max(
+          0,
+          localValue(item.amount, item.exchangeRate) - invoicePaid(item.id),
+        );
+        const urgent = due < now;
+        return {
+          id: `invoice-${item.id}`,
+          kind: 'invoice' as const,
+          title: urgent ? `${item.number} is overdue` : `${item.number} needs payment`,
+          detail: `${clientNames.get(item.clientId ?? '') ?? 'Unknown client'} · ${compactMoney(balance)}`,
+          date: due,
+          dateLabel: urgent
+            ? late(due)
+            : due === now
+              ? 'Due today'
+              : `Due ${shortDate(item.dueDate)}`,
+          urgent,
+          amount: balance,
+          section: 'invoices',
+        };
+      })
+      .filter((item) => item.amount > 0),
+    ...office.payments
+      .filter((payment) => payment.status === 'Pending')
+      .map((payment) => {
+        const due = dayOf(payment.date);
+        const urgent = due < now;
+        return {
+          id: `payment-${payment.id}`,
+          kind: 'bill' as const,
+          title: payment.note || `${payment.category} payment`,
+          detail: `${payment.category} · ${formatMoney(payment.amount, payment.currency)}`,
+          date: due,
+          dateLabel: urgent ? late(due) : due === now ? 'Today' : shortDate(payment.date),
+          urgent,
+          section: 'payments',
+        };
+      }),
+    ...office.recurringInvoices
+      .filter(
+        (schedule) =>
+          schedule.active && schedule.nextRun && dayOf(schedule.nextRun) - now <= 7 * day,
+      )
+      .map((schedule) => {
+        const due = dayOf(schedule.nextRun);
+        const urgent = due < now;
+        return {
+          id: `recurring-${schedule.id}`,
+          kind: 'recurring' as const,
+          title: schedule.description || 'Recurring invoice',
+          detail: `${clientNames.get(schedule.clientId) ?? 'Unknown client'} · ${formatMoney(schedule.amount, schedule.currency)}`,
+          date: due,
+          dateLabel: urgent ? 'Not generated' : `Runs ${shortDate(schedule.nextRun)}`,
+          urgent,
+          section: 'invoices',
+        };
+      }),
+    ...office.renewals
+      .filter((site) => site.siteStatus === 'Offline' || site.siteStatus === 'Issue')
+      .map((site) => ({
+        id: `website-${site.id}`,
+        kind: 'website' as const,
+        title:
+          site.siteStatus === 'Offline'
+            ? `${site.website} is down`
+            : `${site.website} has an error`,
+        detail: site.monitorError || 'Open Website care for details',
+        date: now,
+        dateLabel: site.siteStatus === 'Offline' ? 'Down' : 'Error',
+        urgent: true,
+        section: 'renewals',
+      })),
+    ...office.renewals
+      .filter((site) =>
+        (site.agentErrors ?? []).some(
+          (error) => error.level === 'Fatal' && Date.now() - Date.parse(error.lastAt) < day,
+        ),
+      )
+      .map((site) => ({
+        id: `php-${site.id}`,
+        kind: 'website' as const,
+        title: `${site.website} has PHP fatal errors`,
+        detail: 'Check the Activity tab in Website care',
+        date: now,
+        dateLabel: 'Today',
+        urgent: true,
+        section: 'renewals',
+      })),
+    ...office.renewals.flatMap((site) =>
+      [
+        {
+          label: 'Domain',
+          date: site.domainDue,
+          kind: 'renewal' as const,
+          within: preferences.renewalReminderDays,
+        },
+        {
+          label: 'Hosting',
+          date: site.hostingDue,
+          kind: 'renewal' as const,
+          within: preferences.renewalReminderDays,
+        },
+        { label: 'SSL', date: site.sslExpires ?? '', kind: 'ssl' as const, within: 14 },
+      ]
+        .filter(({ date, within }) => remind && date && dayOf(date) - now <= within * day)
+        .map(({ label, date, kind }) => {
+          const due = dayOf(date);
+          const urgent = due < now || (kind === 'ssl' && due - now <= 3 * day);
+          return {
+            id: `renewal-${site.id}-${label}`,
+            kind,
+            title:
+              kind === 'ssl'
+                ? `${site.website} SSL certificate expires`
+                : `${site.website} ${label.toLowerCase()} renewal`,
+            detail: due < now ? 'Renewal is overdue' : `${label} renews ${shortDate(date)}`,
+            date: due,
+            dateLabel: due < now ? late(due) : `${Math.ceil((due - now) / day)}d left`,
+            urgent,
+            section: 'renewals',
+          };
+        }),
+    ),
+    ...office.events
+      .filter((event) => {
+        if (event.completed || !remind) return false;
+        const time = dayOf(event.date);
+        // Unfinished to-dos stay until done; other events only while upcoming.
+        if (event.type === 'Task') return time - now <= preferences.eventReminderDays * day;
+        return time >= now && time - now <= preferences.eventReminderDays * day;
+      })
+      .map((event) => {
+        const due = dayOf(event.date);
+        const task = event.type === 'Task';
+        const urgent = task && due < now;
+        return {
+          id: `event-${event.id}`,
+          kind: task ? ('task' as const) : ('event' as const),
+          title: event.title,
+          detail: [
+            task ? (event.priority ? `${event.priority} priority` : 'To-do') : event.type,
+            clientNames.get(event.clientId ?? ''),
+          ]
+            .filter(Boolean)
+            .join(' · '),
+          date: due,
+          dateLabel: urgent ? late(due) : due === now ? 'Today' : shortDate(event.date),
+          urgent,
+          section: task ? 'todos' : 'calendar',
+        };
+      }),
+    // Monthly bills (rent, internet…) due within 3 days or not paid on time.
+    ...unpaidBills(expenses, today())
+      .filter((bill) => dayOf(bill.dueDate) - now <= 3 * day)
+      .map((bill) => {
+        const due = dayOf(bill.dueDate);
+        const urgent = bill.status === 'overdue' || due < now;
+        return {
+          id: `bill-${bill.key}`,
+          kind: 'bill' as const,
+          title: `Pay ${bill.expense.description}`,
+          detail: `${bill.expense.category} · ${compactCurrency(bill.expense.amount, bill.expense.currency)}`,
+          date: due,
+          dateLabel: urgent ? late(due) : due === now ? 'Today' : shortDate(bill.dueDate),
+          urgent,
+          section: 'expenses',
+        };
+      }),
+    ...clients
+      .filter((client) => client.followUpDate && dayOf(client.followUpDate) - now <= 3 * day)
+      .map((client) => {
+        const due = dayOf(client.followUpDate);
+        const urgent = due < now;
+        return {
+          id: `client-${client.id}`,
+          kind: 'client' as const,
+          title: `Follow up ${clientLabel(client)}`,
+          detail: client.notes || client.email || client.phone || 'Open client profile',
+          date: due,
+          dateLabel: urgent
+            ? late(due)
+            : due === now
+              ? 'Today'
+              : shortDate(client.followUpDate ?? today()),
+          urgent,
+          section: 'clients',
+        };
+      }),
+  ].toSorted((left, right) => Number(right.urgent) - Number(left.urgent) || left.date - right.date);
+}
+
 function AttentionCenter({
   office,
   clients,
+  expenses,
   preferences,
   onSection,
 }: {
   office: OfficeOverview;
   clients: LocalClient[];
+  expenses: LocalExpense[];
   preferences: WorkspacePreferences;
   onSection: (section: Section) => void;
 }) {
-  const [filter, setFilter] = useState<'All' | 'Urgent' | 'Upcoming'>('All');
-  const [page, setPage] = useState(0);
   const [lastCloudSync, setLastCloudSync] = useState('');
   useEffect(() => {
     const refresh = (event?: Event) => {
@@ -2643,278 +3137,38 @@ function AttentionCenter({
   }, []);
   const now = new Date(`${today()}T00:00:00`).getTime();
   const day = 86_400_000;
-  const clientNames = new Map(clients.map((client) => [client.id, clientLabel(client)]));
-  const invoicePaid = (invoiceId: string) =>
-    office.payments
-      .filter(
-        (payment) =>
-          payment.invoiceId === invoiceId && payment.type === 'Income' && payment.status === 'Paid',
-      )
-      .reduce((sum, payment) => sum + localValue(payment.amount, payment.exchangeRate), 0);
-  const items = [
-    ...office.documents
-      .filter((item) => {
-        if (!preferences.notificationsEnabled || item.kind !== 'Invoice' || item.status === 'Paid')
-          return false;
-        const due = item.dueDate ? new Date(`${item.dueDate}T00:00:00`).getTime() : now;
-        return due - now <= preferences.invoiceReminderDays * day;
-      })
-      .map((item) => {
-        const due = item.dueDate ? new Date(`${item.dueDate}T00:00:00`).getTime() : now;
-        const balance = Math.max(
-          0,
-          localValue(item.amount, item.exchangeRate) - invoicePaid(item.id),
-        );
-        const urgent = due < now;
-        return {
-          id: `invoice-${item.id}`,
-          title: urgent ? `${item.number} is overdue` : `${item.number} needs payment`,
-          detail: `${clientNames.get(item.clientId ?? '') ?? 'Unknown client'} · ${compactMoney(balance)} balance`,
-          date: due,
-          dateLabel: urgent
-            ? `${Math.ceil((now - due) / day)} days overdue`
-            : `Due ${shortDate(item.dueDate)}`,
-          priority: urgent ? ('Urgent' as const) : ('Upcoming' as const),
-          section: 'invoices' as Section,
-        };
-      }),
-    ...office.payments
-      .filter((payment) => payment.status === 'Pending')
-      .map((payment) => ({
-        id: `payment-${payment.id}`,
-        title: payment.note || 'Pending finance record',
-        detail: `${payment.category} · ${formatMoney(payment.amount, payment.currency)}`,
-        date: payment.date ? new Date(`${payment.date}T00:00:00`).getTime() : now,
-        dateLabel: `Scheduled ${shortDate(payment.date)}`,
-        priority: 'Upcoming' as const,
-        section: 'payments' as Section,
-      })),
-    ...office.recurringInvoices
-      .filter((schedule) => {
-        if (!schedule.active || !schedule.nextRun) return false;
-        const due = new Date(`${schedule.nextRun}T00:00:00`).getTime();
-        return due - now <= 7 * day;
-      })
-      .map((schedule) => {
-        const due = new Date(`${schedule.nextRun}T00:00:00`).getTime();
-        const overdue = due < now;
-        return {
-          id: `recurring-${schedule.id}`,
-          title: schedule.description || 'Recurring invoice ready',
-          detail: `${clientNames.get(schedule.clientId) ?? 'Unknown client'} · ${formatMoney(schedule.amount, schedule.currency)}`,
-          date: due,
-          dateLabel: overdue ? 'Generation overdue' : `Runs ${shortDate(schedule.nextRun)}`,
-          priority: overdue ? ('Urgent' as const) : ('Upcoming' as const),
-          section: 'invoices' as Section,
-        };
-      }),
-    ...office.renewals
-      .filter((renewal) => renewal.siteStatus === 'Offline' || renewal.siteStatus === 'Issue')
-      .map((renewal) => ({
-        id: `website-health-${renewal.id}`,
-        title: `${renewal.website} needs attention`,
-        detail: renewal.monitorError || `Website status: ${renewal.siteStatus}`,
-        date: now,
-        dateLabel: renewal.siteStatus,
-        priority: 'Urgent' as const,
-        section: 'renewals' as Section,
-      })),
-    ...office.renewals.flatMap((renewal) =>
-      [
-        { label: 'Domain', date: renewal.domainDue },
-        { label: 'Hosting', date: renewal.hostingDue },
-      ]
-        .filter(
-          ({ date }) =>
-            date &&
-            preferences.notificationsEnabled &&
-            new Date(`${date}T00:00:00`).getTime() - now <= preferences.renewalReminderDays * day,
-        )
-        .map(({ label, date }) => {
-          const due = new Date(`${date}T00:00:00`).getTime();
-          const urgent = due < now;
-          return {
-            id: `renewal-${renewal.id}-${label}`,
-            title: `${renewal.website} ${label.toLowerCase()} renewal`,
-            detail: urgent
-              ? 'Renewal is overdue'
-              : `Renew within ${preferences.renewalReminderDays} days`,
-            date: due,
-            dateLabel: urgent
-              ? `${Math.ceil((now - due) / day)} days overdue`
-              : `Due ${shortDate(date)}`,
-            priority: urgent ? ('Urgent' as const) : ('Upcoming' as const),
-            section: 'renewals' as Section,
-          };
-        }),
-    ),
-    ...office.events
-      .filter((event) => {
-        const time = new Date(`${event.date}T00:00:00`).getTime();
-        return (
-          preferences.notificationsEnabled &&
-          time >= now &&
-          time - now <= preferences.eventReminderDays * day
-        );
-      })
-      .map((event) => ({
-        id: `event-${event.id}`,
-        title: event.title,
-        detail: `${event.type} this week`,
-        date: new Date(`${event.date}T00:00:00`).getTime(),
-        dateLabel: shortDate(event.date),
-        priority: 'Upcoming' as const,
-        section: 'calendar' as Section,
-      })),
-  ].toSorted((left, right) => left.date - right.date);
-  const visible = items.filter((item) => filter === 'All' || item.priority === filter);
-  const pageCount = Math.max(1, Math.ceil(visible.length / 10));
-  const safePage = Math.min(page, pageCount - 1);
-  const pageItems = visible.slice(safePage * 10, safePage * 10 + 10);
-  const urgentCount = items.filter((item) => item.priority === 'Urgent').length;
-  const websiteIssues = office.renewals.filter(
-    (renewal) => renewal.siteStatus === 'Offline' || renewal.siteStatus === 'Issue',
-  ).length;
-  const activeAutomations = office.recurringInvoices.filter((item) => item.active).length;
+  const items = useMemo(
+    () => buildAttentionItems(office, clients, expenses, preferences),
+    [office, clients, expenses, preferences],
+  );
   const lastCloudSyncTime = lastCloudSync ? Date.parse(lastCloudSync) : 0;
-  const cloudBackupHealthy = lastCloudSyncTime > 0 && lastCloudSyncTime >= now - day;
+  const health: AttentionHealth = {
+    backupOk: lastCloudSyncTime > 0 && lastCloudSyncTime >= now - day,
+    backupLabel: lastCloudSyncTime
+      ? `Last saved ${formatDateTime(lastCloudSync)}`
+      : 'Not backed up yet · tap to sync',
+    websites: office.renewals.length,
+    websiteIssues: office.renewals.filter(
+      (site) => site.siteStatus === 'Offline' || site.siteStatus === 'Issue',
+    ).length,
+    automations: office.recurringInvoices.filter((item) => item.active).length,
+    trash: office.trashedDocuments.length,
+  };
   return (
     <>
       <PageHeading
         eyebrow="PRIORITIES"
-        title="Attention center"
-        subtitle="Everything overdue, pending or coming up across your workspace."
+        title="Attention"
+        subtitle="What is overdue, broken or due soon across money, work and websites."
       />
-      <section className="attention-summary">
-        <article className="urgent">
-          <AlertTriangle size={19} />
-          <span>
-            <small>Urgent</small>
-            <strong>{urgentCount}</strong>
-          </span>
-        </article>
-        <article>
-          <Clock3 size={19} />
-          <span>
-            <small>Upcoming</small>
-            <strong>{items.length - urgentCount}</strong>
-          </span>
-        </article>
-        <article>
-          <ShieldCheck size={19} />
-          <span>
-            <small>Total attention</small>
-            <strong>{items.length}</strong>
-          </span>
-        </article>
-      </section>
-      <section className="operations-health" aria-label="Workspace protection and automation">
-        <button
-          className={cloudBackupHealthy ? 'healthy' : 'warning'}
-          onClick={() => window.dispatchEvent(new Event('infonits:sync-now'))}
-        >
-          <DatabaseBackup size={20} />
-          <span>
-            <small>Cloud backup</small>
-            <strong>{cloudBackupHealthy ? 'Protected' : 'Check backup'}</strong>
-            <em>
-              {lastCloudSyncTime
-                ? `Last saved ${formatDateTime(lastCloudSync)}`
-                : 'Click to sync now'}
-            </em>
-          </span>
-        </button>
-        <button
-          className={websiteIssues ? 'warning' : 'healthy'}
-          onClick={() => onSection('renewals')}
-        >
-          <Globe2 size={20} />
-          <span>
-            <small>Website health</small>
-            <strong>
-              {websiteIssues ? `${websiteIssues} need attention` : 'All checked sites healthy'}
-            </strong>
-            <em>{office.renewals.length} websites tracked</em>
-          </span>
-        </button>
-        <button className="automation" onClick={() => onSection('invoices')}>
-          <Repeat2 size={20} />
-          <span>
-            <small>Invoice automation</small>
-            <strong>{activeAutomations} active schedules</strong>
-            <em>Next invoices appear automatically</em>
-          </span>
-        </button>
-        <button className="trash" onClick={() => onSection('invoices')}>
-          <Archive size={20} />
-          <span>
-            <small>Recoverable trash</small>
-            <strong>{office.trashedDocuments.length} records</strong>
-            <em>Available to restore for 30 days</em>
-          </span>
-        </button>
-      </section>
-      <section className="attention-center-card">
-        <header>
-          <div>
-            <strong>Priority queue</strong>
-            <small>Ordered by due date</small>
-          </div>
-          <div>
-            {(['All', 'Urgent', 'Upcoming'] as const).map((item) => (
-              <button
-                key={item}
-                className={filter === item ? 'active' : ''}
-                onClick={() => {
-                  setFilter(item);
-                  setPage(0);
-                }}
-              >
-                {item}
-              </button>
-            ))}
-          </div>
-        </header>
-        {visible.length ? (
-          <div className="attention-center-list">
-            {pageItems.map((item) => (
-              <button key={item.id} onClick={() => onSection(item.section)}>
-                <i className={item.priority.toLowerCase()} />
-                <div>
-                  <strong>{item.title}</strong>
-                  <small>{item.detail}</small>
-                </div>
-                <span>
-                  {item.dateLabel}
-                  <ArrowUpRight size={14} />
-                </span>
-              </button>
-            ))}
-          </div>
-        ) : (
-          <div className="attention-center-empty">
-            <ShieldCheck size={25} />
-            <strong>Nothing needs attention</strong>
-            <p>Your filtered queue is clear.</p>
-          </div>
-        )}
-        {pageCount > 1 ? (
-          <div className="local-invoice-pagination">
-            <button disabled={safePage === 0} onClick={() => setPage((value) => value - 1)}>
-              Previous
-            </button>
-            <span>
-              {safePage + 1} / {pageCount}
-            </span>
-            <button
-              disabled={safePage + 1 >= pageCount}
-              onClick={() => setPage((value) => value + 1)}
-            >
-              Next
-            </button>
-          </div>
-        ) : null}
-      </section>
+      <AttentionBoard
+        items={items}
+        today={now}
+        health={health}
+        formatAmount={compactMoney}
+        onSection={(section) => onSection(section as Section)}
+        onSync={() => window.dispatchEvent(new Event('infonits:sync-now'))}
+      />
     </>
   );
 }
@@ -2968,6 +3222,7 @@ function Dashboard({
   onCreate,
   onSection,
   onInvoiceView,
+  cash,
 }: {
   totals: {
     otherIncome: number;
@@ -2975,6 +3230,7 @@ function Dashboard({
     expenses: number;
     net: number;
   };
+  cash: { inHand: number; toPay: number; topCategory?: string; topValue: number };
   activeProjectTotals: ReturnType<typeof summarizeProjectAmounts>;
   activeProjects: LocalRow[];
   month: string;
@@ -3200,21 +3456,68 @@ function Dashboard({
               )}
             </small>
           </div>
-          <div className="dash-kpi">
-            <span>Costs</span>
+          <div
+            className="dash-kpi"
+            title="Team and freelancer cost for these projects, plus this month's running costs (rent, internet, bills, one-time expenses)."
+          >
+            <span>Costs this month</span>
             <strong title={money(totalOutcome)}>{compactMoney(totalOutcome)}</strong>
             <small>
-              Work {compactNumber(totals.work)} · Expenses {compactNumber(totals.expenses)}
+              Team {compactNumber(totals.work)} · Running {compactNumber(totals.expenses)}
             </small>
           </div>
-          <div className={`dash-kpi dash-kpi-result ${totals.net < 0 ? 'is-loss' : 'is-gain'}`}>
-            <span>{totals.net < 0 ? 'Estimated loss' : 'Estimated profit'}</span>
+          <div
+            className={`dash-kpi dash-kpi-result ${totals.net < 0 ? 'is-loss' : 'is-gain'}`}
+            title="Project value after discounts, minus team cost and running costs. An estimate: unpaid amounts are included."
+          >
+            <span>{totals.net < 0 ? 'Loss this month' : 'Profit this month'}</span>
             <strong title={money(totals.net)}>
               {totals.net < 0 ? <ArrowDownRight size={20} /> : <ArrowUpRight size={20} />}
               {compactMoney(totals.net)}
             </strong>
-            <small>Value after discounts − costs</small>
+            <small>
+              {totals.net < 0
+                ? 'Costs are higher than project value'
+                : 'Project value left after all costs'}
+            </small>
           </div>
+        </div>
+        <div className="dash-cash">
+          <button type="button" className="dash-cash-main" onClick={() => onSection('payments')}>
+            <span className="dash-cash-icon" aria-hidden="true">
+              <Wallet size={16} />
+            </span>
+            <span className="dash-cash-copy">
+              <small>Cash in hand now</small>
+              <strong className={cash.inHand < 0 ? 'is-negative' : ''} title={money(cash.inHand)}>
+                {compactMoney(cash.inHand)}
+              </strong>
+            </span>
+            <ChevronRight size={15} className="dash-cash-arrow" aria-hidden="true" />
+          </button>
+          <div
+            className="dash-cash-item"
+            title="Unpaid monthly bills, team or freelancer balances and pending expenses"
+          >
+            <small>Still to pay</small>
+            <strong title={money(cash.toPay)}>{compactMoney(cash.toPay)}</strong>
+          </div>
+          {cash.topCategory && totalOutcome > 0 ? (
+            <button
+              type="button"
+              className="dash-cash-item dash-cash-tip"
+              onClick={() => onSection('expenses')}
+            >
+              <small>Biggest running cost</small>
+              <strong>
+                {cash.topCategory}
+                <em>{Math.round((cash.topValue / totalOutcome) * 100)}% of costs</em>
+              </strong>
+              <span className="dash-cash-cta">
+                Cut costs <ChevronRight size={13} />
+              </span>
+            </button>
+          ) : null}
         </div>
       </section>
       <section className="dash-row dash-row-main">
@@ -3368,180 +3671,64 @@ function Dashboard({
   );
 }
 
-function ProjectForm({
-  draft,
-  setDraft,
+function projectDraftFromRow(row: LocalRow): ProjectDraft {
+  const text = (value: number) => (value ? String(value) : '');
+  return {
+    project: row.project,
+    clientId: row.clientId,
+    phase: row.phase ?? '',
+    note: row.note,
+    currency: row.currency,
+    exchangeRate: String(row.exchangeRate || 1),
+    value: String(row.value ?? 0),
+    discount: text(row.discount),
+    advance: text(row.advance),
+    workDue: text(row.workDue),
+    workPaid: text(row.workPaid),
+    recurring: row.recurring,
+    startDate: row.createdAt,
+    endDate: row.endDate ?? '',
+  };
+}
+
+/** Edits a copy of the project; nothing changes until "Save changes". */
+function ProjectEditDialog({
+  row,
   clients,
   rates,
-  onSubmit,
-  onCancel,
+  onSave,
+  onClose,
 }: {
-  draft: typeof emptyProject;
-  setDraft: React.Dispatch<React.SetStateAction<typeof emptyProject>>;
+  row: LocalRow;
   clients: LocalClient[];
   rates: Record<string, number>;
-  onSubmit: (event: React.FormEvent) => void;
-  onCancel: () => void;
+  onSave: (values: ProjectValues) => void;
+  onClose: () => void;
 }) {
-  const rate = draft.currency === 'LKR' ? 1 : (rates[draft.currency] ?? 1);
-  const projectValue = Number(draft.value || 0) * rate;
-  const discountValue = Number(draft.discount || 0) * rate;
-  const advanceValue = Number(draft.advance || 0) * rate;
+  const [draft, setDraft] = useState(() => projectDraftFromRow(row));
+  const advanceLkr = localValue(row.advance, row.exchangeRate);
+  const received = row.receivedLkr ?? 0;
   return (
-    <form className="local-entry-form modal-project-form" onSubmit={onSubmit}>
-      <div className="project-template-picker" aria-label="Project templates">
-        <span>Start with a template</span>
-        <div>
-          {projectTemplates.map((template) => (
-            <button
-              type="button"
-              key={template.id}
-              onClick={() =>
-                setDraft((current) => ({
-                  ...current,
-                  project: template.project,
-                  note: template.note,
-                  recurring: template.recurring,
-                }))
-              }
-            >
-              {template.id === 'website' ? (
-                <Globe2 size={15} />
-              ) : template.id === 'maintenance' ? (
-                <RefreshCw size={15} />
-              ) : (
-                <MessagesSquare size={15} />
-              )}
-              {template.label}
-            </button>
-          ))}
-        </div>
-      </div>
-      <fieldset className="form-section">
-        <legend>
-          <span>1</span> Project details
-        </legend>
-        <div className="form-section-grid">
-          <label>
-            <span>Project name *</span>
-            <input
-              autoFocus
-              required
-              value={draft.project}
-              onChange={(event) => setDraft({ ...draft, project: event.target.value })}
-              placeholder="Website redesign"
-            />
-          </label>
-          <label>
-            <span>Client</span>
-            <select
-              value={draft.clientId}
-              onChange={(event) => setDraft({ ...draft, clientId: event.target.value })}
-            >
-              <option value="">No client</option>
-              {clients.map((client) => (
-                <option key={client.id} value={client.id}>
-                  {clientLabel(client)}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="wide">
-            <span>Project description</span>
-            <textarea
-              rows={3}
-              value={draft.note}
-              onChange={(event) => setDraft({ ...draft, note: event.target.value })}
-              placeholder="Scope, deliverables and important project details"
-            />
-            <DescriptionAssistant
-              value={draft.note}
-              context="project description for an invoice"
-              onChange={(note) => setDraft({ ...draft, note })}
-            />
-          </label>
-        </div>
-      </fieldset>
-      <fieldset className="form-section">
-        <legend>
-          <span>2</span> Finance &amp; schedule
-        </legend>
-        <div className="form-section-grid">
-          <label>
-            <span>Currency *</span>
-            <select
-              value={draft.currency}
-              onChange={(event) => setDraft({ ...draft, currency: event.target.value })}
-            >
-              {currencies.map((currency) => (
-                <option key={currency}>{currency}</option>
-              ))}
-            </select>
-          </label>
-          <label>
-            <span>Project amount *</span>
-            <input
-              required
-              type="number"
-              min="0"
-              step="0.01"
-              value={draft.value}
-              onChange={(event) => setDraft({ ...draft, value: event.target.value })}
-              placeholder="0.00"
-            />
-          </label>
-          <label>
-            <span>Project discount</span>
-            <input
-              type="number"
-              min="0"
-              step="0.01"
-              value={draft.discount}
-              onChange={(event) => setDraft({ ...draft, discount: event.target.value })}
-              placeholder="0.00"
-            />
-          </label>
-          <label className="form-feature-field">
-            <span>Advance payment</span>
-            <input
-              type="number"
-              min="0"
-              step="0.01"
-              value={draft.advance}
-              onChange={(event) => setDraft({ ...draft, advance: event.target.value })}
-              placeholder="0.00"
-            />
-          </label>
-          <div className="local-rate-preview compact">
-            <small>Converted project value</small>
-            <strong>{money(projectValue)}</strong>
-            <span>
-              Discount {money(discountValue)} · Advance {money(advanceValue)} · 1 {draft.currency} ={' '}
-              {rate.toFixed(4)} LKR
-            </span>
-          </div>
-          <label className="settings-switch project-recurring-switch wide">
-            <input
-              type="checkbox"
-              checked={draft.recurring}
-              onChange={(event) => setDraft({ ...draft, recurring: event.target.checked })}
-            />
-            <span>Repeat this project every month</span>
-          </label>
-          <p className="project-carry-note wide">
-            Incomplete projects automatically remain visible in the next month.
-          </p>
-        </div>
-      </fieldset>
-      <div className="local-modal-actions">
-        <button className="button button-outline" type="button" onClick={onCancel}>
-          Cancel
-        </button>
-        <button className="button button-primary" type="submit">
-          <Plus size={16} /> Add project
-        </button>
-      </div>
-    </form>
+    <FormModal
+      title="Edit project"
+      subtitle={row.phase ? `${row.project} · ${row.phase}` : row.project}
+      icon={<Pencil size={18} />}
+      className="ps-modal"
+      onClose={onClose}
+    >
+      <ProjectSheet
+        mode="edit"
+        draft={draft}
+        setDraft={setDraft}
+        clients={clients}
+        currencies={currencies}
+        rates={rates}
+        defaultStartDate={row.createdAt}
+        invoiceReceivedLkr={received > advanceLkr + 0.5 ? received : 0}
+        onSubmit={onSave}
+        onCancel={onClose}
+      />
+    </FormModal>
   );
 }
 
@@ -3568,9 +3755,10 @@ function ProjectTable({
 }) {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [page, setPage] = useState(0);
-  const pageCount = Math.max(1, Math.ceil(rows.length / 10));
+  const pageCount = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
   const safePage = Math.min(page, pageCount - 1);
-  const pageRows = rows.slice(safePage * 10, safePage * 10 + 10);
+  const pageRows = rows.slice(safePage * PAGE_SIZE, safePage * PAGE_SIZE + PAGE_SIZE);
+  const editingRow = editingId ? rows.find((row) => row.id === editingId) : undefined;
   if (!rows.length)
     return (
       <div className="local-empty-table">
@@ -3606,7 +3794,6 @@ function ProjectTable({
                 : 0;
           const client = clients.find((item) => item.id === row.clientId);
           const clientName = client ? clientLabel(client) : '';
-          const isEditing = editingId === row.id;
           return (
             <article
               className="local-project-record is-clickable"
@@ -3618,10 +3805,13 @@ function ProjectTable({
               }}
             >
               <span className="local-project-number">
-                {String(safePage * 10 + index + 1).padStart(2, '0')}
+                {String(safePage * PAGE_SIZE + index + 1).padStart(2, '0')}
               </span>
               <div className="local-project-main">
-                <strong>{row.project}</strong>
+                <strong>
+                  {row.project}
+                  {row.phase && <span className="project-phase-tag">{row.phase}</span>}
+                </strong>
                 <small>
                   {clientName || 'No client'} · {shortDate(row.createdAt)}
                   {row.recurring ? ' · Monthly recurring' : ''}
@@ -3685,13 +3875,13 @@ function ProjectTable({
               </div>
               <div className="local-card-actions">
                 <button
-                  className={`local-row-action neutral ${isEditing ? 'active' : ''}`}
-                  aria-label={`${isEditing ? 'Close editor for' : 'Edit'} ${row.project}`}
-                  title={isEditing ? 'Close editor' : 'Edit project'}
-                  onClick={() => setEditingId(isEditing ? null : row.id)}
+                  className="local-row-action neutral"
+                  aria-label={`Edit ${row.project}`}
+                  title="Edit project"
+                  onClick={() => setEditingId(row.id)}
                 >
-                  {isEditing ? <X size={16} /> : <Pencil size={16} />}
-                  <span>{isEditing ? 'Close' : 'Edit'}</span>
+                  <Pencil size={16} />
+                  <span>Edit</span>
                 </button>
                 <button
                   className="local-row-action neutral"
@@ -3720,217 +3910,29 @@ function ProjectTable({
                   <span>Delete</span>
                 </button>
               </div>
-              {isEditing && (
-                <div
-                  className="local-modal-layer"
-                  role="presentation"
-                  onMouseDown={() => setEditingId(null)}
-                >
-                  <section
-                    className="local-modal local-project-edit-modal"
-                    role="dialog"
-                    aria-modal="true"
-                    aria-labelledby={`edit-project-${row.id}`}
-                    onMouseDown={(event) => event.stopPropagation()}
-                  >
-                    <header>
-                      <div>
-                        <span className="local-modal-icon">
-                          <Pencil size={18} />
-                        </span>
-                        <div>
-                          <h2 id={`edit-project-${row.id}`}>Edit project</h2>
-                          <p>Update project details, recurrence and financial progress.</p>
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        aria-label="Close project editor"
-                        onClick={() => setEditingId(null)}
-                      >
-                        <X size={19} />
-                      </button>
-                    </header>
-                    <div className="local-project-editor">
-                      <fieldset className="form-section">
-                        <legend>
-                          <span>1</span> Project details
-                        </legend>
-                        <div className="form-section-grid">
-                          <label>
-                            <span>Project name</span>
-                            <input
-                              aria-label="Project name"
-                              value={row.project}
-                              onChange={(event) =>
-                                onUpdate(row.id, { project: event.target.value })
-                              }
-                            />
-                          </label>
-                          <label>
-                            <span>Client</span>
-                            <select
-                              aria-label="Client"
-                              value={row.clientId}
-                              onChange={(event) =>
-                                onUpdate(row.id, { clientId: event.target.value })
-                              }
-                            >
-                              <option value="">No client</option>
-                              {clients.map((client) => (
-                                <option key={client.id} value={client.id}>
-                                  {clientLabel(client)}
-                                </option>
-                              ))}
-                            </select>
-                          </label>
-                          <label className="wide">
-                            <span>Description</span>
-                            <textarea
-                              aria-label="Project description"
-                              rows={3}
-                              value={row.note}
-                              onChange={(event) => onUpdate(row.id, { note: event.target.value })}
-                              placeholder="Scope, deliverables and project details"
-                            />
-                            <DescriptionAssistant
-                              value={row.note}
-                              context="project description for an invoice"
-                              onChange={(note) => onUpdate(row.id, { note })}
-                            />
-                          </label>
-                        </div>
-                      </fieldset>
-                      <fieldset className="form-section">
-                        <legend>
-                          <span>2</span> Project finance
-                        </legend>
-                        <div className="form-section-grid project-finance-grid">
-                          <label className="local-project-editor-amount">
-                            <span>Project amount</span>
-                            <div>
-                              <select
-                                aria-label="Currency"
-                                value={row.currency}
-                                onChange={(event) =>
-                                  onUpdate(row.id, {
-                                    currency: event.target.value,
-                                    exchangeRate:
-                                      event.target.value === 'LKR'
-                                        ? 1
-                                        : (rates[event.target.value] ?? row.exchangeRate),
-                                  })
-                                }
-                              >
-                                {currencies.map((currency) => (
-                                  <option key={currency}>{currency}</option>
-                                ))}
-                              </select>
-                              <input
-                                aria-label="Project amount"
-                                type="number"
-                                min="0"
-                                step="0.01"
-                                value={row.value || ''}
-                                onChange={(event) =>
-                                  onUpdate(row.id, { value: Number(event.target.value) })
-                                }
-                              />
-                            </div>
-                          </label>
-                          <label>
-                            <span>Rate to LKR</span>
-                            <input
-                              aria-label="Exchange rate to LKR"
-                              type="number"
-                              min="0"
-                              step="0.0001"
-                              value={row.exchangeRate}
-                              onChange={(event) =>
-                                onUpdate(row.id, { exchangeRate: Number(event.target.value) })
-                              }
-                            />
-                          </label>
-                          {(
-                            [
-                              ['discount', 'Project discount'],
-                              ['advance', 'Advance received'],
-                              ['workDue', 'Work cost to pay'],
-                              ['workPaid', 'Work cost paid'],
-                            ] as const
-                          ).map(([field, label]) => (
-                            <label key={field}>
-                              <span>{label}</span>
-                              <input
-                                aria-label={label}
-                                type="number"
-                                min="0"
-                                step="0.01"
-                                value={row[field] || ''}
-                                placeholder="0.00"
-                                onChange={(event) =>
-                                  onUpdate(row.id, { [field]: Number(event.target.value) })
-                                }
-                              />
-                            </label>
-                          ))}
-                          <label className="settings-switch project-recurring-switch wide">
-                            <input
-                              type="checkbox"
-                              checked={row.recurring}
-                              onChange={(event) =>
-                                onUpdate(row.id, { recurring: event.target.checked })
-                              }
-                            />
-                            <span>Repeat this project every month</span>
-                          </label>
-                        </div>
-                      </fieldset>
-                      <div className="local-project-edit-summary" aria-label="Amount to collect">
-                        <span>To collect</span>
-                        <strong>{compactCurrency(toCollect.original, row.currency)}</strong>
-                        <small>{money(toCollect.lkr)}</small>
-                      </div>
-                      <div className="local-modal-actions">
-                        <button
-                          className="button button-outline"
-                          type="button"
-                          onClick={() => setEditingId(null)}
-                        >
-                          Cancel
-                        </button>
-                        <button
-                          className="button button-primary"
-                          type="button"
-                          onClick={() => setEditingId(null)}
-                        >
-                          Done
-                        </button>
-                      </div>
-                    </div>
-                  </section>
-                </div>
-              )}
             </article>
           );
         })}
       </div>
-      {pageCount > 1 ? (
-        <div className="local-invoice-pagination">
-          <button disabled={safePage === 0} onClick={() => setPage((value) => value - 1)}>
-            Previous
-          </button>
-          <span>
-            {safePage + 1} / {pageCount}
-          </span>
-          <button
-            disabled={safePage + 1 >= pageCount}
-            onClick={() => setPage((value) => value + 1)}
-          >
-            Next
-          </button>
-        </div>
-      ) : null}
+      {editingRow && (
+        <ProjectEditDialog
+          key={editingRow.id}
+          row={editingRow}
+          clients={clients}
+          rates={rates}
+          onSave={(values) => {
+            onUpdate(editingRow.id, values);
+            setEditingId(null);
+          }}
+          onClose={() => setEditingId(null)}
+        />
+      )}
+      <Pagination
+        page={safePage}
+        pageCount={pageCount}
+        onPageChange={setPage}
+        label="Project pages"
+      />
       <footer className="local-project-totals">
         <div>
           <span>Total value before discounts</span>
@@ -4108,6 +4110,15 @@ function ClientList({
   const [page, setPage] = useState(0);
   const [clientQuery, setClientQuery] = useState('');
   const [removingId, setRemovingId] = useState('');
+  const [copied, setCopied] = useState(false);
+  const [statusFilter, setStatusFilter] = useState<'all' | 'due' | 'paid' | 'follow' | 'none'>(
+    'all',
+  );
+  const [countryFilter, setCountryFilter] = useState('');
+  const [sort, setSort] = useState<{ key: 'name' | 'value' | 'due' | 'follow'; dir: 1 | -1 }>({
+    key: 'name',
+    dir: 1,
+  });
   const todayKey = today();
   const clientStats = new Map(
     clients.map((client) => {
@@ -4126,6 +4137,9 @@ function ClientList({
     }),
   );
   const normalizedQuery = clientQuery.trim().toLowerCase();
+  const countries = [...new Set(clients.map((client) => client.country).filter(Boolean))].toSorted();
+  const statsOf = (id: string) => clientStats.get(id) ?? { projects: 0, value: 0, toCollect: 0 };
+  const titleOf = (client: LocalClient) => client.company.trim() || client.name;
   const visibleClients = clients
     .filter(
       (client) =>
@@ -4135,12 +4149,51 @@ function ClientList({
           .toLowerCase()
           .includes(normalizedQuery),
     )
-    .toSorted((left, right) =>
-      (left.company.trim() || left.name).localeCompare(right.company.trim() || right.name),
-    );
-  const pageCount = Math.max(1, Math.ceil(visibleClients.length / 10));
+    .filter((client) => !countryFilter || client.country === countryFilter)
+    .filter((client) => {
+      const stats = statsOf(client.id);
+      if (statusFilter === 'due') return stats.toCollect > 0;
+      if (statusFilter === 'paid') return stats.projects > 0 && stats.toCollect <= 0;
+      if (statusFilter === 'none') return stats.projects === 0;
+      if (statusFilter === 'follow') return !!client.followUpDate;
+      return true;
+    })
+    .toSorted((left, right) => {
+      const a = statsOf(left.id);
+      const b = statsOf(right.id);
+      const byName = titleOf(left).localeCompare(titleOf(right));
+      if (sort.key === 'value') return (a.value - b.value) * sort.dir || byName;
+      if (sort.key === 'due') return (a.toCollect - b.toCollect) * sort.dir || byName;
+      if (sort.key === 'follow') {
+        // Clients without a follow-up date always go last.
+        const left_ = left.followUpDate || '';
+        const right_ = right.followUpDate || '';
+        if (!left_ || !right_) return (left_ ? -1 : right_ ? 1 : 0) || byName;
+        return left_.localeCompare(right_) * sort.dir || byName;
+      }
+      return byName * sort.dir;
+    });
+  const filtered = !!(normalizedQuery || countryFilter || statusFilter !== 'all');
+  const sortButton = (key: typeof sort.key, label: string) => (
+    <button
+      type="button"
+      className={sort.key === key ? 'active' : ''}
+      aria-label={`Sort by ${label.toLowerCase()}`}
+      onClick={() => {
+        setSort((current) => ({
+          key,
+          dir: current.key === key ? (current.dir === 1 ? -1 : 1) : key === 'name' || key === 'follow' ? 1 : -1,
+        }));
+        setPage(0);
+      }}
+    >
+      {label}
+      {sort.key === key && sort.dir === -1 ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+    </button>
+  );
+  const pageCount = Math.max(1, Math.ceil(visibleClients.length / PAGE_SIZE));
   const safePage = Math.min(page, pageCount - 1);
-  const pageClients = visibleClients.slice(safePage * 10, safePage * 10 + 10);
+  const pageClients = visibleClients.slice(safePage * PAGE_SIZE, safePage * PAGE_SIZE + PAGE_SIZE);
   const totalValue = [...clientStats.values()].reduce((sum, item) => sum + item.value, 0);
   const totalToCollect = [...clientStats.values()].reduce((sum, item) => sum + item.toCollect, 0);
   const followUpsDue = clients.filter(
@@ -4214,31 +4267,74 @@ function ClientList({
       </section>
       <section className="client-directory" aria-label="Client list">
         <div className="client-directory-toolbar">
-          <label className="client-directory-search">
-            <Search size={16} aria-hidden="true" />
-            <input
-              type="search"
-              value={clientQuery}
-              onChange={(event) => {
-                setClientQuery(event.target.value);
-                setPage(0);
-              }}
-              placeholder="Search name, email, phone or country"
-              aria-label="Search clients"
-            />
-          </label>
-          <span>
-            {visibleClients.length} {visibleClients.length === 1 ? 'client' : 'clients'}
-          </span>
+          <div className="client-directory-total">
+            <small>{filtered ? 'Showing' : 'Total results'}</small>
+            <strong>
+              {visibleClients.length} {visibleClients.length === 1 ? 'client' : 'clients'}
+              {filtered ? <em> of {clients.length}</em> : null}
+            </strong>
+          </div>
+          <div className="client-directory-filters">
+            <label className="client-filter">
+              <select
+                value={statusFilter}
+                onChange={(event) => {
+                  setStatusFilter(event.target.value as typeof statusFilter);
+                  setPage(0);
+                }}
+                aria-label="Filter by payment status"
+              >
+                <option value="all">All status</option>
+                <option value="due">To collect</option>
+                <option value="paid">Paid up</option>
+                <option value="follow">Has follow-up</option>
+                <option value="none">No projects</option>
+              </select>
+              <ChevronDown size={14} aria-hidden="true" />
+            </label>
+            {countries.length > 1 && (
+              <label className="client-filter">
+                <select
+                  value={countryFilter}
+                  onChange={(event) => {
+                    setCountryFilter(event.target.value);
+                    setPage(0);
+                  }}
+                  aria-label="Filter by country"
+                >
+                  <option value="">All countries</option>
+                  {countries.map((country) => (
+                    <option key={country} value={country}>
+                      {country}
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown size={14} aria-hidden="true" />
+              </label>
+            )}
+            <label className="client-directory-search">
+              <Search size={16} aria-hidden="true" />
+              <input
+                type="search"
+                value={clientQuery}
+                onChange={(event) => {
+                  setClientQuery(event.target.value);
+                  setPage(0);
+                }}
+                placeholder="Search"
+                aria-label="Search clients by name, email, phone or country"
+              />
+            </label>
+          </div>
         </div>
-        <div className="client-directory-head" aria-hidden="true">
-          <span>Client</span>
+        <div className="client-directory-head">
+          {sortButton('name', 'Client')}
           <span>Contact</span>
           <span>Projects</span>
-          <span>Project value</span>
-          <span>To collect</span>
-          <span>Follow-up</span>
-          <span />
+          {sortButton('value', 'Project value')}
+          {sortButton('due', 'To collect')}
+          {sortButton('follow', 'Follow-up')}
+          <span>Actions</span>
         </div>
         {pageClients.length ? (
           pageClients.map((client) => {
@@ -4253,7 +4349,10 @@ function ClientList({
             return (
               <article className="client-directory-row" key={client.id}>
                 <button className="client-directory-main" onClick={openClient}>
-                  <span className="client-directory-avatar" aria-hidden="true">
+                  <span
+                    className={`client-directory-avatar tone-${(title.charCodeAt(0) + title.length) % 6}`}
+                    aria-hidden="true"
+                  >
                     {title.slice(0, 2).toUpperCase()}
                   </span>
                   <span className="client-directory-name">
@@ -4273,27 +4372,31 @@ function ClientList({
                   {stats.projects}
                 </span>
                 <span className="client-directory-num" data-label="Project value">
-                  <b title={money(stats.value)}>{compactMoney(stats.value)}</b>
+                  <b className="client-chip" title={money(stats.value)}>
+                    {compactMoney(stats.value)}
+                  </b>
                 </span>
                 <span className="client-directory-num" data-label="To collect">
                   <b
-                    className={stats.toCollect ? 'client-due' : 'client-clear'}
+                    className={`client-badge ${stats.toCollect ? 'is-due' : stats.projects ? 'is-paid' : 'is-none'}`}
                     title={money(stats.toCollect)}
                   >
                     {stats.toCollect
                       ? compactMoney(stats.toCollect)
                       : stats.projects
-                        ? 'Paid'
-                        : '—'}
+                        ? 'Paid up'
+                        : 'No projects'}
                   </b>
                 </span>
                 <span className="client-directory-follow" data-label="Follow-up">
                   {client.followUpDate ? (
-                    <em className={followUpDue ? 'due' : ''}>
-                      <Clock3 size={12} /> {shortDate(client.followUpDate, false)}
+                    <em className={`client-follow ${followUpDue ? 'is-due' : 'is-set'}`}>
+                      <i aria-hidden="true" />
+                      {followUpDue ? 'Due ' : ''}
+                      {shortDate(client.followUpDate, false)}
                     </em>
                   ) : (
-                    <small>—</small>
+                    <small>Not set</small>
                   )}
                 </span>
                 <span className="client-directory-actions">
@@ -4324,7 +4427,19 @@ function ClientList({
             );
           })
         ) : (
-          <p className="client-directory-empty">No clients match “{clientQuery}”.</p>
+          <p className="client-directory-empty">
+            No clients match these filters.{' '}
+            <button
+              type="button"
+              onClick={() => {
+                setClientQuery('');
+                setStatusFilter('all');
+                setCountryFilter('');
+              }}
+            >
+              Clear filters
+            </button>
+          </p>
         )}
       </section>
       {(() => {
@@ -4349,22 +4464,12 @@ function ClientList({
           />
         );
       })()}
-      {pageCount > 1 ? (
-        <div className="local-invoice-pagination standalone">
-          <button disabled={safePage === 0} onClick={() => setPage((value) => value - 1)}>
-            Previous
-          </button>
-          <span>
-            {safePage + 1} / {pageCount}
-          </span>
-          <button
-            disabled={safePage + 1 >= pageCount}
-            onClick={() => setPage((value) => value + 1)}
-          >
-            Next
-          </button>
-        </div>
-      ) : null}
+      <Pagination
+        page={safePage}
+        pageCount={pageCount}
+        onPageChange={setPage}
+        label="Client pages"
+      />
       {selected && (
         <div
           className="local-modal-layer"
@@ -4378,20 +4483,69 @@ function ClientList({
             aria-labelledby="client-detail-title"
             onMouseDown={(event) => event.stopPropagation()}
           >
-            <header>
+            <header className="client-detail-head">
               <div>
-                <span className="local-modal-icon">
-                  <Users size={19} />
+                <span
+                  className={`client-directory-avatar client-detail-avatar tone-${(titleOf(selected).charCodeAt(0) + titleOf(selected).length) % 6}`}
+                  aria-hidden="true"
+                >
+                  {titleOf(selected).slice(0, 2).toUpperCase()}
                 </span>
                 <div>
-                  <h2 id="client-detail-title">{selected.company || selected.name}</h2>
-                  <p>{selected.name} · Company workspace</p>
+                  <h2 id="client-detail-title">{titleOf(selected)}</h2>
+                  <p>
+                    {selected.company.trim() ? `${selected.name} · ` : ''}
+                    {countryFlags[selected.country] ?? '🌐'} {selected.country || 'Country not set'}
+                  </p>
                 </div>
               </div>
               <button aria-label="Close client details" onClick={() => setSelectedId('')}>
                 <X size={19} />
               </button>
             </header>
+            {editingId !== selected.id && (
+              <div className="client-quick-actions">
+                <a
+                  className={selected.email ? '' : 'is-disabled'}
+                  href={selected.email ? `mailto:${selected.email}` : undefined}
+                  aria-disabled={!selected.email}
+                >
+                  <Mail size={15} /> Email
+                </a>
+                <a
+                  className={selected.phone ? '' : 'is-disabled'}
+                  href={selected.phone ? `tel:${selected.phone.replace(/[^\d+]/g, '')}` : undefined}
+                  aria-disabled={!selected.phone}
+                >
+                  <Phone size={15} /> Call
+                </a>
+                <a
+                  className={selected.phone ? '' : 'is-disabled'}
+                  href={
+                    selected.phone
+                      ? `https://wa.me/${selected.phone.replace(/\D/g, '')}`
+                      : undefined
+                  }
+                  target="_blank"
+                  rel="noreferrer"
+                  aria-disabled={!selected.phone}
+                >
+                  <MessageCircle size={15} /> WhatsApp
+                </a>
+                <button
+                  type="button"
+                  disabled={!selected.email}
+                  onClick={() => {
+                    void navigator.clipboard?.writeText(selected.email);
+                    setCopied(true);
+                    window.setTimeout(() => setCopied(false), 1500);
+                  }}
+                >
+                  {copied ? <Check size={15} /> : <Copy size={15} />}
+                  {copied ? 'Copied' : 'Copy email'}
+                </button>
+              </div>
+            )}
             {editingId === selected.id ? (
               <div className="client-sheet">
                 <ClientFields
@@ -4412,26 +4566,48 @@ function ClientList({
               </div>
             ) : (
               <div className="local-client-profile">
-                <div className="client-workspace-summary">
-                  <span>
-                    <small>Projects</small>
-                    <strong>{selectedRows.length}</strong>
-                  </span>
-                  <span>
-                    <small>Invoices</small>
-                    <strong>
-                      {selectedDocuments.filter((item) => item.kind === 'Invoice').length}
-                    </strong>
-                  </span>
-                  <span>
-                    <small>Billed</small>
-                    <strong>{compactMoney(selectedBilled)}</strong>
-                  </span>
-                  <span>
-                    <small>Received</small>
-                    <strong>{compactMoney(selectedReceived)}</strong>
-                  </span>
-                </div>
+                {(() => {
+                  const stats = statsOf(selected.id);
+                  const collected = Math.max(0, stats.value - stats.toCollect);
+                  const share = stats.value ? Math.min(100, Math.round((collected / stats.value) * 100)) : 0;
+                  return (
+                    <div className="client-workspace-summary">
+                      <span>
+                        <small>Project value</small>
+                        <strong title={money(stats.value)}>{compactMoney(stats.value)}</strong>
+                        <em>
+                          {selectedRows.length} project{selectedRows.length === 1 ? '' : 's'}
+                        </em>
+                      </span>
+                      <span>
+                        <small>Collected</small>
+                        <strong title={money(collected)}>{compactMoney(collected)}</strong>
+                        <i className="client-meter" aria-hidden="true">
+                          <b style={{ width: `${share}%` }} />
+                        </i>
+                        <em className={share ? 'client-delta' : ''}>{share}% collected</em>
+                      </span>
+                      <span>
+                        <small>To collect</small>
+                        <strong
+                          className={stats.toCollect ? 'client-due' : 'client-clear'}
+                          title={money(stats.toCollect)}
+                        >
+                          {compactMoney(stats.toCollect)}
+                        </strong>
+                        <em>{stats.toCollect ? 'Still open' : 'All paid'}</em>
+                      </span>
+                      <span>
+                        <small>Invoiced</small>
+                        <strong title={money(selectedBilled)}>{compactMoney(selectedBilled)}</strong>
+                        <em>
+                          {selectedDocuments.filter((item) => item.kind === 'Invoice').length}{' '}
+                          invoices · {compactMoney(selectedReceived)} paid
+                        </em>
+                      </span>
+                    </div>
+                  );
+                })()}
                 <div className="client-workspace-tabs" role="tablist">
                   {(['overview', 'billing', 'activity'] as const).map((tab) => (
                     <button
@@ -4491,18 +4667,33 @@ function ClientList({
                         <small>{selectedRows.length} connected</small>
                       </div>
                       {selectedRows.length ? (
-                        selectedRows.map((row) => (
-                          <button key={row.id}>
-                            <span>
-                              <b>{row.project}</b>
-                              <small>{row.status}</small>
-                            </span>
-                            <strong>
-                              {compactCurrency(row.value, row.currency)}
-                              <small>{compactMoney(localValue(row.value, row.exchangeRate))}</small>
-                            </strong>
-                          </button>
-                        ))
+                        selectedRows.map((row) => {
+                          const value = localValue(projectValueAfterDiscount(row), row.exchangeRate);
+                          const open = projectToCollect(row).lkr;
+                          const share = value
+                            ? Math.min(100, Math.round(((value - open) / value) * 100))
+                            : 0;
+                          return (
+                            <button key={row.id}>
+                              <span>
+                                <b>{row.project}</b>
+                                <small>
+                                  <em className={`client-project-status is-${row.status.toLowerCase().replace(/\s+/g, '-')}`}>
+                                    {row.status}
+                                  </em>
+                                  {share}% collected
+                                </small>
+                                <i className="client-meter" aria-hidden="true">
+                                  <b style={{ width: `${share}%` }} />
+                                </i>
+                              </span>
+                              <strong>
+                                {compactCurrency(row.value, row.currency)}
+                                <small>{compactMoney(localValue(row.value, row.exchangeRate))}</small>
+                              </strong>
+                            </button>
+                          );
+                        })
                       ) : (
                         <p>No projects connected.</p>
                       )}
@@ -4584,274 +4775,26 @@ function ClientList({
                     ) : null}
                   </div>
                 )}
-                <button className="button button-primary" onClick={() => setEditingId(selected.id)}>
-                  <Pencil size={16} /> Edit client
-                </button>
+                <footer className="client-detail-foot">
+                  <button
+                    type="button"
+                    className="button button-outline"
+                    onClick={() => setSelectedId('')}
+                  >
+                    Close
+                  </button>
+                  <button
+                    className="button button-primary"
+                    onClick={() => setEditingId(selected.id)}
+                  >
+                    <Pencil size={16} /> Edit client
+                  </button>
+                </footer>
               </div>
             )}
           </section>
         </div>
       )}
     </>
-  );
-}
-
-function ExpenseForm({
-  draft,
-  setDraft,
-  rates,
-  onSubmit,
-}: {
-  draft: typeof emptyExpense;
-  setDraft: React.Dispatch<React.SetStateAction<typeof emptyExpense>>;
-  rates: Record<string, number>;
-  onSubmit: (event: React.FormEvent) => void;
-}) {
-  const rate = draft.currency === 'LKR' ? 1 : (rates[draft.currency] ?? 1);
-  return (
-    <form className="local-entry-form expense-form" onSubmit={onSubmit}>
-      <fieldset className="form-section expense-details-section">
-        <legend>
-          <span>
-            <ReceiptText size={13} />
-          </span>
-          Expense details
-        </legend>
-        <div className="form-section-grid">
-          <label>
-            <span>Description *</span>
-            <input
-              autoFocus
-              required
-              value={draft.description}
-              onChange={(event) => setDraft({ ...draft, description: event.target.value })}
-              placeholder="Software subscription"
-            />
-            <DescriptionAssistant
-              value={draft.description}
-              context="expense description for finance records"
-              targetWords={18}
-              onChange={(description) => setDraft({ ...draft, description })}
-            />
-          </label>
-          <label>
-            <span>Category</span>
-            <select
-              value={draft.category}
-              onChange={(event) => setDraft({ ...draft, category: event.target.value })}
-            >
-              <option>Office</option>
-              <option>Software</option>
-              <option>Marketing</option>
-              <option>Travel</option>
-              <option>Utilities</option>
-              <option>Other</option>
-            </select>
-          </label>
-          <label>
-            <span>Currency</span>
-            <select
-              value={draft.currency}
-              onChange={(event) => setDraft({ ...draft, currency: event.target.value })}
-            >
-              {currencies.map((currency) => (
-                <option key={currency}>{currency}</option>
-              ))}
-            </select>
-          </label>
-          <label>
-            <span>Amount *</span>
-            <input
-              required
-              type="number"
-              min="0"
-              step="0.01"
-              value={draft.amount}
-              onChange={(event) => setDraft({ ...draft, amount: event.target.value })}
-              placeholder="0.00"
-            />
-          </label>
-          <label>
-            <span>Date</span>
-            <input
-              type="date"
-              value={draft.date}
-              onChange={(event) => setDraft({ ...draft, date: event.target.value })}
-            />
-          </label>
-          <div className="local-rate-preview compact">
-            <small>Converted value</small>
-            <strong>{money(Number(draft.amount || 0) * rate)}</strong>
-            <span>
-              1 {draft.currency} = {rate.toFixed(4)} LKR
-            </span>
-          </div>
-        </div>
-      </fieldset>
-      <button className="button button-primary" type="submit">
-        <Plus size={16} /> Save expense
-      </button>
-    </form>
-  );
-}
-
-function ExpenseList({
-  expenses,
-  rates,
-  onAdd,
-  onUpdate,
-  onDelete,
-}: {
-  expenses: LocalExpense[];
-  rates: Record<string, number>;
-  onAdd: () => void;
-  onUpdate: (id: string, patch: Partial<LocalExpense>) => void;
-  onDelete: (id: string) => void;
-}) {
-  const [editingId, setEditingId] = useState('');
-  const [page, setPage] = useState(0);
-  const pageCount = Math.max(1, Math.ceil(expenses.length / 10));
-  const safePage = Math.min(page, pageCount - 1);
-  const pageExpenses = expenses.slice(safePage * 10, safePage * 10 + 10);
-  if (!expenses.length)
-    return (
-      <section className="local-empty-clients">
-        <div className="expense">
-          <ReceiptText size={28} />
-        </div>
-        <h2>No expenses yet</h2>
-        <p>Add rent, software, marketing and other operating costs.</p>
-        <button className="button button-primary" onClick={onAdd}>
-          <Plus size={16} /> Add first expense
-        </button>
-      </section>
-    );
-  const total = expenses.reduce((sum, item) => sum + localValue(item.amount, item.exchangeRate), 0);
-  return (
-    <section className="local-expense-list">
-      <div className="local-expense-total">
-        <span>Total operating expenses</span>
-        <strong title={money(-total)}>{compactMoney(-total)}</strong>
-      </div>
-      {pageExpenses.map((expense) => (
-        <article className={editingId === expense.id ? 'is-editing' : ''} key={expense.id}>
-          <span className="local-expense-icon">
-            <ReceiptText size={17} />
-          </span>
-          <div>
-            <strong>{expense.description}</strong>
-            <small>
-              {expense.category} · {shortDate(expense.date)}
-            </small>
-          </div>
-          <div className="local-expense-amount">
-            <span>{formatMoney(expense.amount, expense.currency)}</span>
-            <strong title={money(localValue(expense.amount, expense.exchangeRate))}>
-              {compactMoney(-localValue(expense.amount, expense.exchangeRate))}
-            </strong>
-          </div>
-          <button
-            className="local-row-action neutral"
-            aria-label={`Edit ${expense.description}`}
-            title="Edit expense"
-            onClick={() => setEditingId(editingId === expense.id ? '' : expense.id)}
-          >
-            {editingId === expense.id ? <X size={15} /> : <Pencil size={15} />}
-          </button>
-          <button
-            className="local-delete"
-            aria-label={`Delete ${expense.description}`}
-            onClick={() => onDelete(expense.id)}
-          >
-            <Trash2 size={15} />
-          </button>
-          {editingId === expense.id && (
-            <FormModal
-              title="Edit expense"
-              subtitle="Update the cost, currency, category or transaction date."
-              icon={<Pencil size={18} />}
-              onClose={() => setEditingId('')}
-            >
-              <div className="local-expense-editor modal-editor">
-                <label>
-                  <span>Description</span>
-                  <input
-                    value={expense.description}
-                    onChange={(event) => onUpdate(expense.id, { description: event.target.value })}
-                  />
-                </label>
-                <label>
-                  <span>Category</span>
-                  <input
-                    value={expense.category}
-                    onChange={(event) => onUpdate(expense.id, { category: event.target.value })}
-                  />
-                </label>
-                <label>
-                  <span>Amount</span>
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    value={expense.amount}
-                    onChange={(event) =>
-                      onUpdate(expense.id, { amount: Number(event.target.value) || 0 })
-                    }
-                  />
-                </label>
-                <label>
-                  <span>Currency</span>
-                  <select
-                    value={expense.currency}
-                    onChange={(event) =>
-                      onUpdate(expense.id, {
-                        currency: event.target.value,
-                        exchangeRate:
-                          event.target.value === 'LKR' ? 1 : (rates[event.target.value] ?? 1),
-                      })
-                    }
-                  >
-                    {currencies.map((currency) => (
-                      <option key={currency}>{currency}</option>
-                    ))}
-                  </select>
-                </label>
-                <label>
-                  <span>Date</span>
-                  <input
-                    type="date"
-                    value={expense.date}
-                    onChange={(event) => onUpdate(expense.id, { date: event.target.value })}
-                  />
-                </label>
-                <button
-                  className="button button-primary"
-                  type="button"
-                  onClick={() => setEditingId('')}
-                >
-                  Done
-                </button>
-              </div>
-            </FormModal>
-          )}
-        </article>
-      ))}
-      {pageCount > 1 ? (
-        <div className="local-invoice-pagination standalone">
-          <button disabled={safePage === 0} onClick={() => setPage((value) => value - 1)}>
-            Previous
-          </button>
-          <span>
-            {safePage + 1} / {pageCount}
-          </span>
-          <button
-            disabled={safePage + 1 >= pageCount}
-            onClick={() => setPage((value) => value + 1)}
-          >
-            Next
-          </button>
-        </div>
-      ) : null}
-    </section>
   );
 }

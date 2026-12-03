@@ -1,0 +1,714 @@
+/*
+ * Expenses page: month bar, stats, monthly bills and one-time costs, and the
+ * add / edit sheet. Colours use the theme tokens so light and dark both work.
+ */
+.exp {
+  display: grid;
+  gap: 14px;
+}
+
+/* ---------- Toolbar ---------- */
+.exp-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.exp-month {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+  border: 1px solid var(--c-line);
+  border-radius: 11px;
+  background: var(--c-surface);
+}
+.exp-month > button {
+  display: grid;
+  place-items: center;
+  height: 30px;
+  min-width: 30px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--c-muted);
+  cursor: pointer;
+}
+.exp-month > button:hover {
+  background: var(--c-hover);
+  color: var(--c-ink);
+}
+.exp-month > strong {
+  min-width: 128px;
+  color: var(--c-ink);
+  font-size: 13.5px;
+  font-weight: 650;
+  text-align: center;
+}
+.exp-month > .exp-today {
+  padding: 0 10px;
+  border-left: 1px solid var(--c-line);
+  border-radius: 0 8px 8px 0;
+  color: var(--c-accent);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.exp-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 3px;
+  border: 1px solid var(--c-line);
+  border-radius: 11px;
+  background: var(--c-surface-2);
+}
+.exp-tabs > button {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 30px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--c-muted);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.exp-tabs > button b {
+  min-width: 18px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--c-line);
+  color: var(--c-muted);
+  font-size: 11px;
+  font-weight: 700;
+}
+.exp-tabs > button.active {
+  background: var(--c-surface);
+  box-shadow:
+    var(--c-shadow),
+    0 0 0 1px var(--c-line);
+  color: var(--c-ink);
+}
+.exp-tabs > button.active b {
+  background: var(--c-accent);
+  color: var(--c-surface);
+}
+
+/* ---------- Stats ---------- */
+.exp-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+.exp-stat {
+  display: grid;
+  align-content: start;
+  gap: 4px;
+  padding: 14px 16px;
+  border: 1px solid var(--c-line);
+  border-radius: 14px;
+  background: var(--c-surface);
+  box-shadow: var(--c-shadow);
+}
+.exp-stat > span {
+  color: var(--c-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+.exp-stat > strong {
+  color: var(--c-ink);
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+.exp-stat > small {
+  color: var(--c-muted);
+  font-size: 12px;
+}
+.exp-stat.is-good > strong {
+  color: var(--c-good);
+}
+.exp-stat.is-warn > strong {
+  color: var(--c-warn);
+}
+.exp-stat.is-bad > strong {
+  color: var(--c-bad);
+}
+.exp-meter {
+  height: 5px;
+  margin-top: 6px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--c-surface-2);
+  box-shadow: inset 0 0 0 1px var(--c-line);
+}
+.exp-meter > i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--c-good);
+}
+
+/* ---------- Groups and rows ---------- */
+.exp-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  align-items: start;
+  gap: 14px;
+}
+.exp-group {
+  overflow: hidden;
+  border: 1px solid var(--c-line);
+  border-radius: 14px;
+  background: var(--c-surface);
+  box-shadow: var(--c-shadow);
+}
+.exp-group > header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px 12px;
+  padding: 13px 16px;
+  border-bottom: 1px solid var(--c-line);
+}
+.exp-group > header h2 {
+  margin: 0;
+  color: var(--c-ink);
+  font-size: 14px;
+  font-weight: 650;
+}
+.exp-group > header p {
+  margin: 0;
+  color: var(--c-muted);
+  font-size: 12px;
+}
+.exp-rows > .exp-row + .exp-row {
+  border-top: 1px solid var(--c-line);
+}
+.exp-row {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr) auto auto auto;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 14px 11px 16px;
+  transition: background 0.15s;
+}
+.exp-row:hover {
+  background: var(--c-hover);
+}
+.exp-icon {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--c-accent) 11%, var(--c-surface));
+  color: var(--c-accent);
+}
+.exp-row.is-overdue .exp-icon {
+  background: color-mix(in srgb, var(--c-bad) 12%, var(--c-surface));
+  color: var(--c-bad);
+}
+.exp-row.is-paid .exp-icon {
+  background: color-mix(in srgb, var(--c-good) 12%, var(--c-surface));
+  color: var(--c-good);
+}
+.exp-row.is-skipped,
+.exp-row.is-muted {
+  opacity: 0.6;
+}
+.exp-row.is-skipped .exp-amount strong {
+  text-decoration: line-through;
+}
+.exp-copy {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.exp-copy > strong {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--c-ink);
+  font-size: 13.5px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.exp-copy > small {
+  overflow: hidden;
+  color: var(--c-muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.exp-repeat {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--c-surface-2);
+  box-shadow: inset 0 0 0 1px var(--c-line);
+  color: var(--c-muted);
+  font-size: 10.5px;
+  font-weight: 600;
+}
+.exp-pill {
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+.exp-pill.is-paid {
+  background: color-mix(in srgb, var(--c-good) 13%, var(--c-surface));
+  color: var(--c-good);
+}
+.exp-pill.is-due {
+  background: color-mix(in srgb, var(--c-warn) 14%, var(--c-surface));
+  color: var(--c-warn);
+}
+.exp-pill.is-overdue {
+  background: color-mix(in srgb, var(--c-bad) 13%, var(--c-surface));
+  color: var(--c-bad);
+}
+.exp-pill.is-skipped {
+  background: var(--c-surface-2);
+  color: var(--c-muted);
+}
+.exp-amount {
+  display: grid;
+  justify-items: end;
+  min-width: 82px;
+}
+.exp-amount strong {
+  color: var(--c-ink);
+  font-size: 14px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.exp-amount small {
+  color: var(--c-muted);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+.exp-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 4px;
+}
+.exp-actions > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 32px;
+  height: 32px;
+  padding: 0 8px;
+  border: 1px solid var(--c-line);
+  border-radius: 9px;
+  background: var(--c-surface);
+  color: var(--c-muted);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    border-color 0.15s,
+    color 0.15s,
+    background 0.15s;
+}
+.exp-actions > button:hover {
+  border-color: var(--c-line-strong);
+  color: var(--c-ink);
+}
+.exp-actions > button.is-primary {
+  border-color: var(--c-accent);
+  background: var(--c-accent);
+  color: var(--c-surface);
+}
+.exp-actions > button.is-primary:hover {
+  color: var(--c-surface);
+  filter: brightness(1.08);
+}
+.exp-actions > button.is-on {
+  border-color: color-mix(in srgb, var(--c-good) 35%, var(--c-line));
+  background: color-mix(in srgb, var(--c-good) 10%, var(--c-surface));
+  color: var(--c-good);
+}
+.exp-actions > button.is-danger:hover {
+  border-color: var(--c-bad);
+  color: var(--c-bad);
+}
+.exp-empty {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  padding: 28px 16px;
+  text-align: center;
+}
+.exp-empty p {
+  max-width: 340px;
+  margin: 0;
+  color: var(--c-muted);
+  font-size: 13px;
+}
+.exp-pager {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 10px;
+  border-top: 1px solid var(--c-line);
+  color: var(--c-muted);
+  font-size: 12.5px;
+}
+.exp-pager button {
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--c-line);
+  border-radius: 8px;
+  background: var(--c-surface);
+  color: var(--c-ink);
+  cursor: pointer;
+}
+.exp-pager button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* ---------- Add / edit sheet ---------- */
+.local-modal.ui-form-modal.exp-sheet {
+  width: min(620px, calc(100vw - 32px));
+  background: var(--c-surface);
+}
+.exp-form {
+  display: grid;
+  gap: 14px;
+  min-height: 0;
+  padding: 18px 22px 0;
+  overflow-y: auto;
+}
+.exp-type {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.exp-type > button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--c-line);
+  border-radius: 12px;
+  background: var(--c-surface);
+  color: var(--c-muted);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color 0.15s,
+    background 0.15s;
+}
+.exp-type > button > span {
+  display: grid;
+  gap: 1px;
+}
+.exp-type > button strong {
+  color: var(--c-ink);
+  font-size: 13.5px;
+  font-weight: 650;
+}
+.exp-type > button small {
+  font-size: 12px;
+}
+.exp-type > button.active {
+  border-color: var(--c-accent);
+  background: var(--c-selected);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--c-accent) 14%, transparent);
+  color: var(--c-accent);
+}
+.exp-quick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.exp-quick > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 11px;
+  border: 1px dashed var(--c-line-strong);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--c-muted);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.exp-quick > button:hover,
+.exp-quick > button.active {
+  border-style: solid;
+  border-color: var(--c-accent);
+  color: var(--c-accent);
+}
+.exp-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px 14px;
+}
+.exp-grid .wide {
+  grid-column: 1 / -1;
+}
+.exp-grid label,
+.exp-money label {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.exp-grid label > span {
+  color: var(--c-muted);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.exp-grid label > span em {
+  margin-left: 4px;
+  color: var(--c-muted);
+  font-size: 11.5px;
+  font-style: normal;
+  font-weight: 500;
+  opacity: 0.8;
+}
+.exp-form :is(input:not([type='checkbox']), select) {
+  width: 100%;
+  height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--c-line);
+  border-radius: 10px;
+  background: var(--c-surface);
+  color: var(--c-ink);
+  font: inherit;
+  font-size: 14px;
+}
+.exp-form :is(input, select):focus {
+  border-color: var(--c-accent);
+  outline: none;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--c-accent) 16%, transparent);
+}
+.exp-money {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 92px;
+  align-items: end;
+  gap: 6px;
+}
+.exp-check {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: var(--c-ink);
+  font-size: 13px;
+  cursor: pointer;
+}
+.exp-check input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--c-accent);
+}
+.exp-apply {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid color-mix(in srgb, var(--c-warn) 35%, var(--c-line));
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--c-warn) 7%, var(--c-surface));
+}
+.exp-apply > span {
+  grid-column: 1 / -1;
+  color: var(--c-ink);
+  font-size: 12.5px;
+  font-weight: 650;
+}
+.exp-apply > button {
+  display: grid;
+  gap: 2px;
+  padding: 9px 11px;
+  border: 1px solid var(--c-line);
+  border-radius: 10px;
+  background: var(--c-surface);
+  color: var(--c-muted);
+  text-align: left;
+  cursor: pointer;
+}
+.exp-apply > button strong {
+  color: var(--c-ink);
+  font-size: 13px;
+}
+.exp-apply > button small {
+  font-size: 11.5px;
+}
+.exp-apply > button.active {
+  border-color: var(--c-accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--c-accent) 18%, transparent);
+}
+.exp-summary {
+  display: grid;
+  gap: 6px;
+  padding: 13px 14px;
+  border-radius: 12px;
+  background: var(--c-surface-2);
+  box-shadow: inset 0 0 0 1px var(--c-line);
+}
+.exp-summary > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+}
+.exp-summary small {
+  color: var(--c-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+.exp-summary strong {
+  color: var(--c-ink);
+  font-size: 18px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.exp-summary span {
+  color: var(--c-muted);
+  font-size: 12px;
+}
+.exp-summary p {
+  margin: 0;
+  color: var(--c-muted);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+.exp-error {
+  margin: 0;
+  color: var(--c-bad);
+  font-size: 13px;
+  font-weight: 600;
+}
+.exp-foot {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin: 0 -22px;
+  padding: 14px 22px;
+  border-top: 1px solid var(--c-line);
+  background: var(--c-surface);
+}
+.exp-foot .button {
+  height: 40px;
+  border-radius: 10px;
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* ---------- Responsive ---------- */
+@media (max-width: 1100px) {
+  .exp-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .exp-columns {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 640px) {
+  .exp-toolbar {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .exp-month > strong {
+    flex: 1;
+  }
+  .exp-tabs {
+    overflow-x: auto;
+  }
+  .exp-tabs > button {
+    flex: 1 0 auto;
+  }
+  .exp-stat > strong {
+    font-size: 19px;
+  }
+  .exp-row {
+    grid-template-columns: 34px minmax(0, 1fr) auto;
+    gap: 6px 10px;
+  }
+  .exp-row > .exp-pill {
+    grid-column: 3;
+    grid-row: 1;
+  }
+  .exp-row > span:empty {
+    display: none;
+  }
+  .exp-row > .exp-amount {
+    grid-column: 2;
+    grid-row: 2;
+    justify-items: start;
+  }
+  .exp-row > .exp-actions {
+    grid-column: 3;
+    grid-row: 2;
+  }
+  .exp-actions > button > span {
+    display: none;
+  }
+  .exp-type,
+  .exp-grid,
+  .exp-apply {
+    grid-template-columns: 1fr;
+  }
+  .exp-form {
+    padding-inline: 16px;
+  }
+  .exp-foot {
+    margin-inline: -16px;
+    padding-inline: 16px;
+  }
+}
+
+/* ---------- Earlier unpaid bills ---------- */
+.exp-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 11px 14px;
+  border: 1px solid color-mix(in srgb, var(--c-bad) 30%, var(--c-line));
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--c-bad) 6%, var(--c-surface));
+}
+.exp-notice strong {
+  color: var(--c-bad);
+  font-size: 13px;
+}
+.exp-notice span {
+  flex: 1 1 200px;
+  color: var(--c-muted);
+  font-size: 12.5px;
+}
+.exp-notice .button {
+  height: 32px;
+  border-radius: 9px;
+  font-size: 12.5px;
+}

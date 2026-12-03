@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { authorize } from '@/lib/supabase/server';
-import { checkWebsite } from '@/lib/website-monitor';
+import { checkDomainExpiry, checkSslExpiry, checkWebsite } from '@/lib/website-monitor';
 import { websitesFromWorkspace } from '@/lib/website-workspace';
 
 export const runtime = 'nodejs';
@@ -28,7 +28,13 @@ export async function POST(request: Request) {
     if (typeof site.websiteUrl !== 'string' || !site.websiteUrl.trim()) {
       return Response.json({ error: 'Add the website URL before checking.' }, { status: 400 });
     }
-    return Response.json({ ok: true, check: await checkWebsite(site.websiteUrl) });
+    const url = site.websiteUrl.trim();
+    const [check, ssl, domain] = await Promise.all([
+      checkWebsite(url),
+      checkSslExpiry(url),
+      checkDomainExpiry(url),
+    ]);
+    return Response.json({ ok: true, check, ssl, domain });
   } catch (error) {
     console.error('Website check failed', error);
     const message = error instanceof Error ? error.message : 'Website check failed.';

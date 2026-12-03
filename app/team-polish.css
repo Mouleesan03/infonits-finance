@@ -1,0 +1,374 @@
+/*
+ * Team, matched to the rest of the workspace: neutral KPI tiles with tinted
+ * round badges, white glass member cards and one row of 32px icon buttons.
+ */
+
+/* ---------- KPI tiles ---------- */
+.finance-workspace .team-stats {
+  gap: 10px;
+  overflow: visible;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.finance-workspace .team-stats article {
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid rgb(0 0 0 / 7%);
+  border-radius: 14px;
+  background: #fff;
+  box-shadow:
+    0 1px 2px rgb(0 0 0 / 4%),
+    inset 0 1px 0 rgb(255 255 255 / 90%);
+}
+.finance-workspace .team-stats article + article {
+  border-left: 1px solid rgb(0 0 0 / 7%);
+}
+.finance-workspace .team-stats small {
+  color: #737373;
+  font-size: 12.5px;
+  font-weight: 500;
+}
+.finance-workspace .team-stats strong {
+  color: #171717;
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+.finance-workspace .team-stats em {
+  color: #8a8a8a;
+  font-size: 12px;
+}
+.finance-workspace .team-stat-icon {
+  width: 38px;
+  height: 38px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--tone) 13%, transparent);
+  color: var(--tone);
+}
+.finance-workspace .team-stat-icon.is-blue {
+  --tone: #2563eb;
+}
+.finance-workspace .team-stat-icon.is-green {
+  --tone: #4d7c0f;
+}
+.finance-workspace .team-stat-icon.is-red {
+  --tone: #dc2626;
+}
+.finance-workspace .team-stat-icon.is-amber {
+  --tone: #c2410c;
+}
+.finance-workspace .team-stats article.is-alert strong,
+.finance-workspace .team-stats article.is-alert em {
+  color: #dc2626;
+}
+.finance-workspace .team-stats article.is-warn strong,
+.finance-workspace .team-stats article.is-warn em {
+  color: #c2410c;
+}
+
+/* ---------- Toolbar ---------- */
+.finance-workspace .team-toolbar .office-search {
+  height: 38px;
+  border: 1px solid #ebebeb;
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 4%);
+}
+.finance-workspace .team-toolbar .office-filter-pills {
+  padding: 3px;
+  border: 1px solid #ebebeb;
+  border-radius: 12px;
+  background: #f5f5f5;
+}
+.finance-workspace .team-toolbar .office-filter-pills button {
+  height: 30px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  color: #737373;
+  font-size: 13px;
+  font-weight: 500;
+}
+.finance-workspace .team-toolbar .office-filter-pills button.active {
+  border-color: #ebebeb;
+  background: #fff;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 6%);
+  color: #171717;
+}
+
+/* ---------- Member cards ---------- */
+.finance-workspace .team-grid {
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 10px;
+}
+.finance-workspace .team-card {
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid rgb(0 0 0 / 7%);
+  border-radius: 18px;
+  background: #fff;
+  box-shadow:
+    0 1px 2px rgb(0 0 0 / 4%),
+    inset 0 1px 0 rgb(255 255 255 / 90%);
+}
+.finance-workspace .team-card:hover {
+  border-color: rgb(0 0 0 / 10%);
+  box-shadow:
+    0 8px 24px rgb(15 23 42 / 8%),
+    inset 0 1px 0 rgb(255 255 255 / 90%);
+}
+.finance-workspace .team-card h3 {
+  color: #171717;
+  font-size: 15px;
+  font-weight: 650;
+}
+.finance-workspace .team-card header p {
+  color: #737373;
+  font-size: 13px;
+}
+.finance-workspace .team-avatar {
+  width: 44px;
+  height: 44px;
+  border-radius: 13px;
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 25%),
+    0 2px 6px rgb(0 0 0 / 12%);
+}
+.finance-workspace .team-avatar i {
+  border-color: #fff;
+}
+.finance-workspace .team-avatar i.is-on {
+  background: #22c55e;
+}
+.finance-workspace .team-employment {
+  gap: 5px;
+  padding: 2px 8px;
+  border: 1px solid #ebebeb;
+  background: #fff;
+  color: #404040;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.finance-workspace .team-employment svg {
+  color: #2563eb;
+}
+.finance-workspace .team-employment.is-parttime svg {
+  color: #7c3aed;
+}
+.finance-workspace .team-employment.is-freelance svg,
+.finance-workspace .team-employment.is-contract svg {
+  color: #c2410c;
+}
+
+/* Workload: thin meter on a soft track. */
+.finance-workspace .team-load > div {
+  font-size: 12.5px;
+}
+.finance-workspace .team-load > div b {
+  font-weight: 650;
+}
+.finance-workspace .team-load > i {
+  display: block;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #f0f0f0;
+}
+.finance-workspace .team-load .is-free {
+  color: #4d7c0f;
+}
+.finance-workspace .team-load .is-light {
+  color: #2563eb;
+}
+.finance-workspace .team-load .is-busy {
+  color: #c2410c;
+}
+.finance-workspace .team-load .is-overloaded {
+  color: #dc2626;
+}
+.finance-workspace .team-next {
+  padding: 9px 10px;
+  border: 1px solid #f0f0f0;
+  border-radius: 10px;
+  background: #f7f7f7;
+  font-size: 12.5px;
+}
+.finance-workspace .team-next span {
+  color: #171717;
+}
+.finance-workspace .team-next.is-late {
+  border-color: #fecaca;
+  background: #fef2f2;
+  color: #dc2626;
+}
+
+/* One row of matching 32px icon buttons. */
+.finance-workspace .team-card footer {
+  padding-top: 10px;
+  border-top: 1px solid #f0f0f0;
+}
+.finance-workspace :is(.team-contact a, .team-actions button) {
+  width: 32px;
+  height: 32px;
+  border: 1px solid #ebebeb;
+  border-radius: 9px;
+  background: #fff;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 4%);
+  color: #525252;
+}
+.finance-workspace :is(.team-contact a, .team-actions button):hover {
+  border-color: #dcdcdc;
+  background: #f7f7f7;
+  color: #171717;
+}
+.finance-workspace .team-contact a.is-wa:hover {
+  color: #16a34a;
+}
+.finance-workspace .team-actions .team-toggle {
+  width: 32px;
+  padding: 0;
+}
+.finance-workspace .team-actions .team-toggle.is-on {
+  color: #16a34a;
+}
+.finance-workspace .team-actions .team-toggle:not(.is-on) {
+  color: #a3a3a3;
+}
+
+/* ---------- Dark ---------- */
+html[data-theme='dark'] .finance-workspace :is(.team-stats article, .team-card) {
+  border-color: #2e2e2e;
+  background: #1f1f1f;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 5%);
+}
+html[data-theme='dark'] .finance-workspace .team-card:hover {
+  border-color: #3a3a3a;
+  box-shadow:
+    0 10px 28px rgb(0 0 0 / 40%),
+    inset 0 1px 0 rgb(255 255 255 / 5%);
+}
+html[data-theme='dark'] .finance-workspace :is(.team-stats strong, .team-card h3, .team-next span) {
+  color: #f5f5f5;
+}
+html[data-theme='dark'] .finance-workspace :is(.team-stats small, .team-card header p) {
+  color: #a3a3a3;
+}
+html[data-theme='dark'] .finance-workspace .team-stats em {
+  color: #8a8a8a;
+}
+html[data-theme='dark'] .finance-workspace .team-stat-icon {
+  background: color-mix(in srgb, var(--tone) 22%, #1f1f1f);
+}
+html[data-theme='dark'] .finance-workspace .team-stat-icon.is-blue {
+  --tone: #60a5fa;
+}
+html[data-theme='dark'] .finance-workspace .team-stat-icon.is-green {
+  --tone: #a3e635;
+}
+html[data-theme='dark'] .finance-workspace .team-stat-icon.is-red {
+  --tone: #f87171;
+}
+html[data-theme='dark'] .finance-workspace .team-stat-icon.is-amber {
+  --tone: #fbbf24;
+}
+html[data-theme='dark'] .finance-workspace .team-stats article.is-alert :is(strong, em) {
+  color: #f87171;
+}
+html[data-theme='dark'] .finance-workspace .team-stats article.is-warn :is(strong, em) {
+  color: #fbbf24;
+}
+html[data-theme='dark'] .finance-workspace .team-toolbar .office-search {
+  border-color: #2e2e2e;
+  background: #1f1f1f;
+  box-shadow: none;
+}
+html[data-theme='dark'] .finance-workspace .team-toolbar .office-filter-pills {
+  border-color: #2e2e2e;
+  background: #171717;
+}
+html[data-theme='dark'] .finance-workspace .team-toolbar .office-filter-pills button {
+  color: #a3a3a3;
+}
+html[data-theme='dark'] .finance-workspace .team-toolbar .office-filter-pills button.active {
+  border-color: #333;
+  background: #262626;
+  box-shadow: none;
+  color: #f5f5f5;
+}
+html[data-theme='dark'] .finance-workspace .team-avatar i {
+  border-color: #1f1f1f;
+}
+html[data-theme='dark'] .finance-workspace .team-employment {
+  border-color: #333;
+  background: #262626;
+  color: #e5e5e5;
+}
+html[data-theme='dark'] .finance-workspace .team-employment svg {
+  color: #60a5fa;
+}
+html[data-theme='dark'] .finance-workspace .team-employment.is-parttime svg {
+  color: #c4b5fd;
+}
+html[data-theme='dark']
+  .finance-workspace
+  :is(.team-employment.is-freelance, .team-employment.is-contract)
+  svg {
+  color: #fbbf24;
+}
+html[data-theme='dark'] .finance-workspace .team-load > i {
+  background: #2a2a2a;
+}
+html[data-theme='dark'] .finance-workspace .team-load .is-free {
+  color: #a3e635;
+}
+html[data-theme='dark'] .finance-workspace .team-load .is-light {
+  color: #60a5fa;
+}
+html[data-theme='dark'] .finance-workspace .team-load .is-busy {
+  color: #fbbf24;
+}
+html[data-theme='dark'] .finance-workspace .team-load .is-overloaded {
+  color: #f87171;
+}
+html[data-theme='dark'] .finance-workspace .team-next {
+  border-color: #2a2a2a;
+  background: #171717;
+  color: #a3a3a3;
+}
+html[data-theme='dark'] .finance-workspace .team-next.is-late {
+  border-color: #4c1d1d;
+  background: #261515;
+  color: #f87171;
+}
+html[data-theme='dark'] .finance-workspace .team-card footer {
+  border-color: #2a2a2a;
+}
+html[data-theme='dark'] .finance-workspace :is(.team-contact a, .team-actions button) {
+  border-color: #333;
+  background: #262626;
+  box-shadow: none;
+  color: #d4d4d4;
+}
+html[data-theme='dark'] .finance-workspace :is(.team-contact a, .team-actions button):hover {
+  background: #2e2e2e;
+  color: #fff;
+}
+html[data-theme='dark'] .finance-workspace .team-actions .team-toggle.is-on {
+  color: #4ade80;
+}
+html[data-theme='dark'] .finance-workspace .team-actions .team-toggle:not(.is-on) {
+  color: #737373;
+}
+
+@media (max-width: 1100px) {
+  .finance-workspace .team-stats article:nth-child(3) {
+    border-left: 1px solid rgb(0 0 0 / 7%);
+  }
+  .finance-workspace .team-stats article:nth-child(n + 3) {
+    border-top: 1px solid rgb(0 0 0 / 7%);
+  }
+  html[data-theme='dark'] .finance-workspace .team-stats article {
+    border-color: #2e2e2e;
+  }
+}

@@ -29,12 +29,13 @@ export function websitesFromWorkspace(data: unknown): WebsiteRecord[] {
   );
 }
 
+/** Applies a patch (or a function of the current site) and returns the saved site. */
 export async function updateWorkspaceWebsite(
   userId: string,
   siteId: string,
-  patch: Record<string, unknown>,
+  patch: Record<string, unknown> | ((site: WebsiteRecord) => Record<string, unknown>),
   expectedAgentTokenVersion?: string,
-) {
+): Promise<WebsiteRecord> {
   const db = serviceDatabase();
   for (let attempt = 0; attempt < 3; attempt += 1) {
     const { data: row, error: readError } = await db
@@ -55,11 +56,12 @@ export async function updateWorkspaceWebsite(
     ) {
       throw new Error('Agent token has been replaced.');
     }
+    const nextSite = { ...site, ...(typeof patch === 'function' ? patch(site) : patch) };
     const nextData: WorkspaceData = {
       ...workspace,
       office: {
         ...(workspace.office ?? {}),
-        renewals: sites.map((item) => (item.id === siteId ? { ...item, ...patch } : item)),
+        renewals: sites.map((item) => (item.id === siteId ? nextSite : item)),
       },
     };
     const { data: updated, error: updateError } = await db
@@ -70,7 +72,35 @@ export async function updateWorkspaceWebsite(
       .select('user_id')
       .maybeSingle();
     if (updateError) throw updateError;
-    if (updated) return;
+    if (updated) return nextSite;
   }
   throw new Error('Workspace changed while monitoring. The next check will retry.');
+}
+
+export type AgentCommand = {
+  id: string;
+  type: string;
+  target?: string;
+  label?: string;
+  status: 'pending' | 'sent' | 'done' | 'failed';
+  createdAt: string;
+  sentAt?: string;
+  finishedAt?: string;
+  message?: string;
+};
+
+export function agentCommandsOf(site: WebsiteRecord): AgentCommand[] {
+  return Array.isArray(site.agentCommands)
+    ? (site.agentCommands as AgentCommand[]).filter(
+        (item) => item && typeof item.id === 'string' && typeof item.type === 'string',
+      )
+    : [];
+}
+
+export type UptimeEntry = { id: string; status: string; ms: number | null };
+
+/** Keeps the latest 96 checks (a day at 15-minute checks). */
+export function withUptime(site: WebsiteRecord, entry: UptimeEntry) {
+  const log = Array.isArray(site.uptimeLog) ? (site.uptimeLog as UptimeEntry[]) : [];
+  return [...log.filter((item) => item && item.id !== entry.id), entry].slice(-96);
 }

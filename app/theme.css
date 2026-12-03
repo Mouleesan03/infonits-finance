@@ -1,0 +1,41 @@
+/*
+ * Theme tokens. Light is the default; html[data-theme='dark'] switches the
+ * whole app. New UI should use these tokens; dark.css re-colours older parts.
+ */
+:root {
+  color-scheme: light;
+  --c-bg: #f5f7fb;
+  --c-surface: #ffffff;
+  --c-surface-2: #f6f8fb;
+  --c-surface-weekend: #fbfcfe;
+  --c-hover: #f1f5fa;
+  --c-selected: #eef4fb;
+  --c-line: #e3e8ef;
+  --c-line-strong: #c7d1dd;
+  --c-ink: #0f1d33;
+  --c-muted: #5d6a82;
+  --c-accent: #1b5694;
+  --c-good: #15803d;
+  --c-warn: #b45309;
+  --c-bad: #b42318;
+  --c-shadow: 0 1px 2px rgba(15, 32, 56, 0.04);
+}
+
+html[data-theme='dark'] {
+  color-scheme: dark;
+  --c-bg: #111111;
+  --c-surface: #181818;
+  --c-surface-2: #1f1f1f;
+  --c-surface-weekend: #161616;
+  --c-hover: #242424;
+  --c-selected: #262626;
+  --c-line: #272727;
+  --c-line-strong: #353535;
+  --c-ink: #eeeeee;
+  --c-muted: #a5a5a5;
+  --c-accent: #6aa3e8;
+  --c-good: #4ade80;
+  --c-warn: #fbbf24;
+  --c-bad: #f87171;
+  --c-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+}

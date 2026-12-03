@@ -11,10 +11,12 @@
     "test": "vitest run",
     "test:db": "vitest run tests/database.test.ts",
     "format": "prettier --write .",
-    "format:check": "prettier --check ."
+    "format:check": "prettier --check .",
+    "theme:dark": "node scripts/build-dark-css.mjs"
   },
   "dependencies": {
     "@ai-sdk/anthropic": "^4.0.78",
+    "@anthropic-ai/sdk": "^1.16.0",
     "@radix-ui/react-dialog": "1.2.0",
     "@radix-ui/react-slot": "1.4.0",
     "@supabase/ssr": "0.12.7",
@@ -28,6 +30,7 @@
     "lucide-react": "1.53.0",
     "next": "16.5.0",
     "papaparse": "5.7.0",
+    "qrcode": "^1.5.4",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "react-hook-form": "7.89.0",
@@ -39,6 +42,7 @@
     "@tailwindcss/postcss": "4.3.3",
     "@types/node": "22.20.5",
     "@types/papaparse": "5.5.2",
+    "@types/qrcode": "^1.5.6",
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
     "eslint": "^9.39.5",
