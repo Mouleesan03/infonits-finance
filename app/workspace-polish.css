@@ -980,3 +980,128 @@ html[data-theme='dark'] .ui-pagination.is-compact > span {
     padding-bottom: 12px;
   }
 }
+
+/* ---------- Projects: three amounts (work cost lives in the project popup) ---------- */
+@media (min-width: 1121px) {
+  .finance-workspace .local-main .local-project-ledger {
+    --sheet-cols: 40px minmax(200px, 2fr) repeat(3, minmax(110px, 1fr)) 120px 80px;
+  }
+  .finance-workspace .local-main .local-project-ledger > * {
+    min-width: 700px;
+  }
+  .finance-workspace .local-main .local-project-totals > div:nth-child(3) {
+    grid-column: 5;
+    border-right: 1px solid var(--sheet-line) !important;
+  }
+}
+@media (max-width: 1120px) {
+  .local-project-metrics > .local-project-value:nth-child(3)::before {
+    content: 'To collect';
+  }
+}
+@media (min-width: 721px) and (max-width: 1120px) {
+  .finance-workspace .local-main .local-project-record > .local-project-metrics {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (max-width: 720px) {
+  .finance-workspace .local-main .local-project-metrics {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .finance-workspace
+    .local-main
+    .local-project-metrics
+    > :is(.local-project-value, .local-project-money) {
+    border-right: 1px solid #e4eaf1;
+    border-bottom: 0;
+  }
+  .finance-workspace .local-main .local-project-metrics > :last-child {
+    border-right: 0;
+  }
+  html[data-theme='dark']
+    .finance-workspace
+    .local-main
+    .local-project-metrics
+    > :is(.local-project-value, .local-project-money) {
+    border-color: #2a2a2a;
+  }
+}
+
+/* Project rows: client, start date and recurring shown as icons. */
+.finance-workspace .local-project-main > small.local-project-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  min-width: 0;
+}
+.local-project-meta > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  white-space: nowrap;
+}
+.local-project-meta > span > svg {
+  flex: none;
+  opacity: 0.7;
+}
+.local-project-meta > span.is-recurring {
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  background: #e8f0fe;
+  color: #2563eb;
+}
+.local-project-meta > span.is-recurring > svg {
+  opacity: 1;
+}
+html[data-theme='dark'] .local-project-meta > span.is-recurring {
+  background: rgb(59 130 246 / 18%);
+  color: #60a5fa;
+}
+
+/* Projects: the four row actions sit in one line. */
+@media (min-width: 1121px) {
+  .finance-workspace .local-main .local-project-ledger {
+    --sheet-cols: 40px minmax(190px, 2fr) repeat(3, minmax(104px, 1fr)) 118px 136px;
+  }
+  .local-app.finance-workspace .local-main .local-project-record > .local-card-actions {
+    grid-template-columns: repeat(4, 28px);
+    gap: 4px;
+  }
+  .finance-workspace .local-main .local-project-ledger > * {
+    min-width: 760px;
+  }
+}
+
+/* Add event popup: footer runs edge to edge and sits flush with the bottom. */
+.ui-form-modal.office-event-modal {
+  overflow: hidden;
+}
+.ui-form-modal.office-event-modal > .office-event-form {
+  gap: 14px 16px;
+  padding: 18px 20px 0;
+}
+.ui-form-modal.office-event-modal > .office-event-form > footer {
+  margin: 4px -20px 0;
+  padding: 14px 20px;
+  border-top: 1px solid #ebebeb;
+  border-radius: 0;
+}
+.ui-form-modal.office-event-modal > .office-event-form :is(input, select) {
+  height: 40px;
+  border-radius: 10px;
+}
+.ui-form-modal.office-event-modal > .office-event-form textarea {
+  min-height: 84px;
+  border-radius: 10px;
+}
+.ui-form-modal.office-event-modal > .office-event-form > footer :is(button, .button-primary) {
+  height: 38px;
+  border-radius: 10px;
+}
+html[data-theme='dark'] .ui-form-modal.office-event-modal > .office-event-form > footer {
+  border-top-color: #2a2a2a;
+}

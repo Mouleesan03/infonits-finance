@@ -46,6 +46,8 @@ import {
   Sun,
   MessagesSquare,
   Pencil,
+  Repeat,
+  Building2,
   PieChart,
   Plus,
   ReceiptText,
@@ -3838,7 +3840,6 @@ function ProjectTable({
         <span>Project</span>
         <span>Value</span>
         <span>Received</span>
-        <span>Work cost</span>
         <span>To collect</span>
         <span>Status</span>
         <span>Actions</span>
@@ -3846,9 +3847,7 @@ function ProjectTable({
       <div className="local-project-records">
         {pageRows.map((row, index) => {
           const value = localValue(row.value, row.exchangeRate);
-          const workCost = row.workDue + row.workPaid;
           const received = row.receivedLkr ?? localValue(row.advance, row.exchangeRate);
-          const workCostLkr = localValue(workCost, row.exchangeRate);
           const toCollect = projectToCollect(row);
           const netValueLkr = localValue(projectValueAfterDiscount(row), row.exchangeRate);
           const progress =
@@ -3877,9 +3876,20 @@ function ProjectTable({
                   {row.project}
                   {row.phase && <span className="project-phase-tag">{row.phase}</span>}
                 </strong>
-                <small>
-                  {clientName || 'No client'} · {shortDate(row.createdAt)}
-                  {row.recurring ? ' · Monthly recurring' : ''}
+                <small className="local-project-meta">
+                  <span title="Client">
+                    <Building2 size={13} aria-hidden="true" />
+                    {clientName || 'No client'}
+                  </span>
+                  <span title="Started">
+                    <CalendarDays size={13} aria-hidden="true" />
+                    {shortDate(row.createdAt)}
+                  </span>
+                  {row.recurring && (
+                    <span className="is-recurring" title="Monthly recurring">
+                      <Repeat size={13} aria-label="Monthly recurring" />
+                    </span>
+                  )}
                 </small>
                 <div
                   className="local-project-progress"
@@ -3899,10 +3909,6 @@ function ProjectTable({
                 <div className="local-project-value income">
                   <strong>{projectMoney(received / (row.exchangeRate || 1), row.currency)}</strong>
                   {row.currency !== 'LKR' && <small>{projectMoney(received)}</small>}
-                </div>
-                <div className="local-project-value outcome">
-                  <strong>{projectMoney(workCost, row.currency)}</strong>
-                  {row.currency !== 'LKR' && <small>{projectMoney(workCostLkr)}</small>}
                 </div>
                 <div className={`local-project-value ${toCollect.lkr > 0 ? 'due' : 'profit'}`}>
                   <strong>
@@ -4006,10 +4012,6 @@ function ProjectTable({
         <div className="positive">
           <span>Received</span>
           <strong>{projectMoney(totals.received)}</strong>
-        </div>
-        <div className="negative">
-          <span>Work cost</span>
-          <strong>{projectMoney(totals.work)}</strong>
         </div>
         <div>
           <span>To collect</span>
