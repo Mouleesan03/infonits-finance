@@ -410,29 +410,26 @@ export function FinanceBoard({
             <strong title={formatMoney(current.net)}>{formatCompactMoney(current.net)}</strong>
           </div>
           <footer className="fin-flow">
+            <div className="fin-flow-head">
+              <small>{periodLabels[period]} · paid money only</small>
+              <span className="fin-flow-legend">
+                <span className="is-in">In {formatCompactMoney(current.moneyIn)}</span>
+                <span className="is-out">Out {formatCompactMoney(current.moneyOut)}</span>
+                {current.moneyIn > 0 && (
+                  <b>{Math.round((current.moneyOut / current.moneyIn) * 100)}% of income spent</b>
+                )}
+              </span>
+            </div>
             <div
               className="fin-flow-bar"
               role="img"
               aria-label={`Money in ${formatCompactMoney(current.moneyIn)}, money out ${formatCompactMoney(current.moneyOut)}`}
             >
-              <b
-                className="is-in"
-                style={{
-                  flexGrow: current.moneyIn,
-                }}
-              />
-              <b
-                className="is-out"
-                style={{
-                  flexGrow: current.moneyOut,
-                }}
-              />
+              {current.moneyIn > 0 && <b className="is-in" style={{ flexGrow: current.moneyIn }} />}
+              {current.moneyOut > 0 && (
+                <b className="is-out" style={{ flexGrow: current.moneyOut }} />
+              )}
             </div>
-            <small>
-              {periodLabels[period]} · paid money only
-              {current.moneyIn > 0 &&
-                ` · ${Math.round((current.moneyOut / Math.max(1, current.moneyIn)) * 100)}% of income spent`}
-            </small>
           </footer>
         </article>
       </section>
