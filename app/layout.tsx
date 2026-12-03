@@ -1,16 +1,17 @@
 import type { Metadata, Viewport } from 'next';
-import { Poppins } from 'next/font/google';
+import { Inter } from 'next/font/google';
 import './globals.css';
 import './finance-workspace.css';
 import './glass-ui.css';
 import './status-pills.css';
+import './typography.css';
 import { DeploymentRefresh } from '@/components/deployment-refresh';
 
-const poppins = Poppins({
+// One app-wide typeface: Inter reads clearly at small sizes and its figures line up in tables.
+const inter = Inter({
   subsets: ['latin'],
-  weight: ['400', '500', '600', '700'],
   display: 'swap',
-  variable: '--font-poppins',
+  variable: '--font-inter',
 });
 
 export const metadata: Metadata = {
@@ -27,7 +28,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   const deploymentVersion =
     process.env.VERCEL_GIT_COMMIT_SHA ?? process.env.VERCEL_DEPLOYMENT_ID ?? 'local';
   return (
-    <html lang="en" className={poppins.variable}>
+    <html lang="en" className={inter.variable}>
       <body>
         <DeploymentRefresh version={deploymentVersion} />
         {children}

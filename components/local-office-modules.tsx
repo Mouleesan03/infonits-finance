@@ -16,7 +16,6 @@ import {
   ChartNoAxesColumnIncreasing,
   Check,
   CheckCircle2,
-  ChevronRight,
   CircleDollarSign,
   Clock3,
   Copy,
@@ -37,7 +36,6 @@ import {
   PlugZap,
   Plus,
   Printer,
-  ReceiptText,
   RefreshCw,
   Repeat2,
   RotateCcw,
@@ -1720,34 +1718,14 @@ function SalesDocuments({
       {kind === 'Invoice' && (
         <>
           <section className="invoice-kpis" aria-label="Invoice totals">
-            <article className="blue">
-              <span className="invoice-kpi-icon">
-                <ReceiptText size={20} />
-              </span>
-              <div className="invoice-kpi-copy">
-                <span>Total invoices</span>
-                <strong>{normalizedItems.length}</strong>
-                <small>{projects.length} projects</small>
-              </div>
-              <ChevronRight className="invoice-kpi-chevron" size={18} />
-              <button
-                className="invoice-kpi-hit"
-                aria-label="Show all invoices"
-                onClick={() => setStatusFilter('All')}
-              />
-            </article>
             <article className="amber">
-              <span className="invoice-kpi-icon">
-                <CircleDollarSign size={20} />
-              </span>
               <div className="invoice-kpi-copy">
                 <span>Total billed</span>
                 <strong title={money(invoiceSummary.billed)}>
                   {compactMoney(invoiceSummary.billed)}
                 </strong>
-                <small>All recorded invoices</small>
+                <small>{invoiceCountLabel(normalizedItems.length)}</small>
               </div>
-              <ChevronRight className="invoice-kpi-chevron" size={18} />
               <button
                 className="invoice-kpi-hit"
                 aria-label="Show all billed invoices"
@@ -1755,9 +1733,6 @@ function SalesDocuments({
               />
             </article>
             <article className="green">
-              <span className="invoice-kpi-icon">
-                <CheckCircle2 size={20} />
-              </span>
               <div className="invoice-kpi-copy">
                 <span>Paid</span>
                 <strong title={money(invoiceSummary.paid)}>
@@ -1765,7 +1740,6 @@ function SalesDocuments({
                 </strong>
                 <small>{invoiceCountLabel(statusCounts.Paid ?? 0)}</small>
               </div>
-              <ChevronRight className="invoice-kpi-chevron" size={18} />
               <button
                 className="invoice-kpi-hit"
                 aria-label="Show paid invoices"
@@ -1773,9 +1747,6 @@ function SalesDocuments({
               />
             </article>
             <article className="red">
-              <span className="invoice-kpi-icon">
-                <Clock3 size={20} />
-              </span>
               <div className="invoice-kpi-copy">
                 <span>Pending</span>
                 <strong title={money(invoiceSummary.pending)}>
@@ -1785,7 +1756,6 @@ function SalesDocuments({
                   {invoiceCountLabel((statusCounts.Pending ?? 0) + (statusCounts.Sent ?? 0))}
                 </small>
               </div>
-              <ChevronRight className="invoice-kpi-chevron" size={18} />
               <button
                 className="invoice-kpi-hit"
                 aria-label="Show pending invoices"
@@ -1793,9 +1763,6 @@ function SalesDocuments({
               />
             </article>
             <article className="purple">
-              <span className="invoice-kpi-icon">
-                <AlertTriangle size={20} />
-              </span>
               <div className="invoice-kpi-copy">
                 <span>Overdue</span>
                 <strong title={money(invoiceSummary.overdue)}>
@@ -1803,7 +1770,6 @@ function SalesDocuments({
                 </strong>
                 <small>{invoiceCountLabel(statusCounts.Overdue ?? 0)}</small>
               </div>
-              <ChevronRight className="invoice-kpi-chevron" size={18} />
               <button
                 className="invoice-kpi-hit"
                 aria-label="Show overdue invoices"
