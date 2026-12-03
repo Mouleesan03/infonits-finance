@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowUpCircle,
@@ -907,6 +907,22 @@ function SiteDrawer({
   const [pairing, setPairing] = useState<{ setupCode: string; pluginUrl: string } | null>(null);
   const [pairError, setPairError] = useState('');
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const tabsRef = useRef<HTMLDivElement>(null);
+  // Keep the chosen tab in view when the tab strip scrolls sideways (phones).
+  useEffect(() => {
+    // The dialog mounts its content a frame later, so measure on the next frame.
+    const frame = requestAnimationFrame(() => {
+      const strip = tabsRef.current;
+      const active = strip?.querySelector<HTMLElement>('[aria-selected="true"]');
+      if (!strip || !active) return;
+      const box = strip.getBoundingClientRect();
+      const item = active.getBoundingClientRect();
+      if (item.left < box.left || item.right > box.right) {
+        strip.scrollLeft += item.left - box.left - 16;
+      }
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [tab]);
   const plugins = (site.agentPlugins ?? []).toSorted(
     (a, b) =>
       Number(Boolean(b.newVersion)) - Number(Boolean(a.newVersion)) || a.name.localeCompare(b.name),
@@ -983,12 +999,13 @@ function SiteDrawer({
             className="button button-outline"
             onClick={onCheck}
             disabled={checking}
+            aria-label="Check now"
           >
-            {checking ? <Loader2 size={14} className="care-spin" /> : <RefreshCw size={14} />} Check
-            now
+            {checking ? <Loader2 size={14} className="care-spin" /> : <RefreshCw size={14} />}
+            <span className="care-btn-label">Check now</span>
           </button>
         </div>
-        <div className="care-tabs" role="tablist">
+        <div className="care-tabs" role="tablist" ref={tabsRef}>
           {tabs.map((item) => (
             <button
               key={item.key}
@@ -1367,7 +1384,7 @@ function SiteDrawer({
                     href="/downloads/infonits-site-agent.zip"
                     download
                   >
-                    <Download size={14} /> Infonits Site Agent 2.0
+                    <Download size={14} /> Infonits Site Agent 2.1
                   </a>
                 </li>
                 <li>
@@ -1681,7 +1698,7 @@ function StorePane({ shop }: { shop: CareShop }) {
         <HealthItem
           label="Revenue · 30 days"
           value={money(stats.revenue, shop.currency)}
-          note="After refunds"
+          note="Paid orders, less refunds"
         />
         <HealthItem
           label="Waiting to ship"

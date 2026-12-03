@@ -3,7 +3,7 @@ Contributors: infonits
 Tags: monitoring, health, maintenance
 Requires at least: 6.0
 Requires PHP: 7.4
-Stable tag: 2.1.0
+Stable tag: 2.1.1
 License: GPLv2 or later
 
 Health reports for Infonits Website Care, plus plugin and theme updates you approve from Website Care.
@@ -16,6 +16,12 @@ Health reports for Infonits Website Care, plus plugin and theme updates you appr
 4. Paste it and click Connect & send test.
 
 == Changelog ==
+
+= 2.1.1 =
+* Lighter on the website: the change log is written once per request, nothing is recorded while disconnected, and failed-login counting stops writing during an attack.
+* Store totals use one WooCommerce Analytics query when available and are recounted every 30 minutes at most; the fallback reads orders in small pages.
+* Errors while building a report or reading the store can no longer break the scheduled run.
+* Deleting the plugin removes all of its settings and data. Deactivating it ends the update lock.
 
 = 2.1.0 =
 * Update lock: stops automatic updates and blocks updating, installing and deleting plugins and themes in wp-admin. Turned on and off from Website Care.

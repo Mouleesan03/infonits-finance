@@ -696,9 +696,17 @@
   align-items: center;
 }
 .care-tabs {
+  position: sticky;
+  top: -16px;
+  z-index: 2;
   display: flex;
   overflow-x: auto;
   flex-wrap: nowrap;
+  scrollbar-width: none;
+  box-shadow: 0 6px 14px -12px var(--c-shadow);
+}
+.care-tabs::-webkit-scrollbar {
+  display: none;
 }
 .care-pane {
   display: grid;
@@ -1540,8 +1548,12 @@
 .care-chart-title {
   display: flex;
   flex-wrap: wrap;
-  gap: 10px;
+  gap: 4px 10px;
   align-items: center;
+}
+.care-block > header:has(.care-chart-title) {
+  flex-wrap: nowrap;
+  align-items: flex-start;
 }
 .care-chart-title > span {
   display: inline-flex;
@@ -1609,4 +1621,107 @@
     gap: 2px;
     height: 120px;
   }
+}
+
+/* Phone drawer: one-line status row, sticky tabs, denser cards. */
+@media (max-width: 760px) {
+  .care-drawer-body {
+    gap: 12px;
+    padding: 12px 14px 20px;
+  }
+  .care-tabs {
+    top: -12px;
+  }
+  .care-drawer-top {
+    flex-wrap: nowrap;
+    gap: 8px;
+  }
+  .care-drawer-top small {
+    overflow: hidden;
+    min-width: 0;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .care-drawer-top .button {
+    flex: none;
+    width: 36px;
+    height: 36px;
+    padding: 0;
+    justify-content: center;
+  }
+  .care-btn-label {
+    display: none;
+  }
+  .care-tabs button {
+    padding: 7px 11px;
+  }
+  .care-health {
+    gap: 6px;
+  }
+  .care-health-item {
+    gap: 2px;
+    padding: 10px 11px;
+    border-radius: 12px;
+  }
+  .care-health-item small {
+    font-size: 10px;
+  }
+  .care-health-item b {
+    font-size: 14px;
+  }
+  .care-block {
+    gap: 8px;
+    padding: 12px;
+    border-radius: 14px;
+  }
+  .care-chart-title {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .care-chart-title > span {
+    font-size: 11px;
+  }
+  .care-chart-bars {
+    height: 110px;
+  }
+  .care-lock-card {
+    gap: 10px;
+    padding: 12px;
+  }
+  .care-plugins li {
+    padding: 10px 12px;
+  }
+  .care-errors li {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .care-errors .care-level {
+    grid-column: 1 / -1;
+    justify-self: start;
+  }
+}
+.care-board .care-filters-small,
+.care-drawer .care-filters-small {
+  flex: none;
+  overflow: visible;
+}
+@media (max-width: 760px) {
+  .care-block > header:has(.care-filters-small) .care-filters-small {
+    max-width: 100%;
+    overflow-x: auto;
+  }
+}
+.care-drawer-body,
+.care-pane,
+.care-block {
+  grid-template-columns: minmax(0, 1fr);
+}
+.care-pane > *,
+.care-block > * {
+  min-width: 0;
+}
+.care-filters {
+  scrollbar-width: none;
+}
+.care-filters::-webkit-scrollbar {
+  display: none;
 }
