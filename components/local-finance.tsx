@@ -1,7 +1,15 @@
 'use client';
 
-import dynamic from 'next/dynamic';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  lazy,
+  startTransition,
+  Suspense,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
   ArrowDownRight,
   ArrowUpRight,
@@ -10,6 +18,8 @@ import {
   Archive,
   BriefcaseBusiness,
   CalendarDays,
+  ChevronLeft,
+  ChevronRight,
   Check,
   CircleDollarSign,
   Clock3,
@@ -37,12 +47,10 @@ import {
   Settings2,
   ShieldCheck,
   Trash2,
-  TrendingUp,
   UserPlus,
   UserCircle2,
   Users,
   UsersRound,
-  WalletCards,
   X,
 } from 'lucide-react';
 import type { OfficeSection } from './local-office-modules';
@@ -50,7 +58,7 @@ import { lastCloudSyncKey, LocalCloudSync } from './local-cloud-sync';
 import { browserClient } from '@/lib/supabase/browser';
 import { buildMobilePreviewData, mobilePreviewSeedVersion } from '@/lib/mobile-preview-data';
 import {
-  projectBalance,
+  projectToCollect,
   projectCompletionMonth,
   projectValueAfterDiscount,
   resolveProjectPaymentStatus,
@@ -59,17 +67,25 @@ import {
 } from '@/lib/local-project-finance';
 import { StatusSelect } from './ui/status-select';
 import {
-  automaticInvoiceStatus,
   invoicePaymentsById,
-  invoiceStatuses,
   invoiceStatusOverride,
   invoiceTotal,
   resolveInvoiceStatus,
 } from '@/lib/local-invoice-status';
 import { PageTitle } from './ui/typography';
+import { ConfirmDialog } from './ui/confirm-dialog';
 import { FormModal } from './ui/form-modal';
 import { DescriptionAssistant } from './ui/description-assistant';
 import { formatWorkspaceMonth, workspaceToday as today } from '@/lib/workspace-date';
+import {
+  formatCompactMoney,
+  formatCompactNumber,
+  formatDate,
+  formatDateTime,
+  formatMoney,
+  formatNumber,
+  formatShortDate,
+} from '@/lib/format';
 
 function WorkspaceModuleLoading() {
   return (
@@ -79,13 +95,14 @@ function WorkspaceModuleLoading() {
   );
 }
 
-const LocalOfficeModule = dynamic(
-  () => import('./local-office-modules').then((module) => module.LocalOfficeModule),
-  { loading: WorkspaceModuleLoading },
+// The office pages and agent leads are large, so they load on demand. Page switches
+// run in a transition, so React keeps the current page on screen while one loads.
+const loadOfficeModules = () => import('./local-office-modules');
+const loadAgentLeads = () => import('./agent-leads');
+const LocalOfficeModule = lazy(() =>
+  loadOfficeModules().then((module) => ({ default: module.LocalOfficeModule })),
 );
-const AgentLeads = dynamic(() => import('./agent-leads').then((module) => module.AgentLeads), {
-  loading: WorkspaceModuleLoading,
-});
+const AgentLeads = lazy(() => loadAgentLeads().then((module) => ({ default: module.AgentLeads })));
 
 type Section =
   | 'dashboard'
@@ -114,6 +131,7 @@ type LocalClient = {
   email: string;
   phone: string;
   country: string;
+  address?: string;
   followUpDate?: string;
   notes?: string;
 };
@@ -296,6 +314,7 @@ const emptyClient = {
   email: '',
   phone: '',
   country: 'Sri Lanka',
+  address: '',
   followUpDate: '',
   notes: '',
 };
@@ -350,32 +369,14 @@ const defaultPreferences: WorkspacePreferences = {
   renewalReminderDays: 30,
   eventReminderDays: 7,
 };
-const money = (value: number) =>
-  new Intl.NumberFormat('en-LK', {
-    style: 'currency',
-    currency: 'LKR',
-    maximumFractionDigits: 2,
-  }).format(value);
-const compactNumber = (value: number) =>
-  new Intl.NumberFormat('en', {
-    notation: 'compact',
-    maximumFractionDigits: 1,
-  }).format(value);
-const compactMoney = (value: number) => `LKR ${compactNumber(value)}`;
-const projectMoneyFormatter = new Intl.NumberFormat('en', { maximumFractionDigits: 2 });
-const projectMoney = (value: number, currency = 'LKR') =>
-  `${currency} ${projectMoneyFormatter.format(value)}`;
-const compactCurrency = (value: number, currency: string) => `${currency} ${compactNumber(value)}`;
-const shortDate = (value: string, includeYear = true) => {
-  if (!value) return '';
-  const date = new Date(`${value}T00:00:00`);
-  if (Number.isNaN(date.getTime())) return value;
-  return new Intl.DateTimeFormat('en-GB', {
-    day: 'numeric',
-    month: 'short',
-    ...(includeYear ? { year: '2-digit' as const } : {}),
-  }).format(date);
-};
+// All money and date text comes from lib/format so every page matches.
+const money = (value: number) => formatMoney(value);
+const compactNumber = formatCompactNumber;
+const compactMoney = (value: number) => formatCompactMoney(value);
+const projectMoney = (value: number, currency = 'LKR') => formatMoney(value, currency);
+const compactCurrency = (value: number, currency: string) => formatCompactMoney(value, currency);
+const shortDate = (value: string, includeYear = true) =>
+  includeYear ? formatDate(value) : formatShortDate(value);
 const localValue = (value: number, rate: number) => value * rate;
 const clientLabel = (client: Pick<LocalClient, 'name' | 'company'>) =>
   client.company.trim() || client.name;
@@ -423,6 +424,8 @@ export function LocalFinance() {
   const [storedMonth, setStoredMonth] = useState(currentMonth);
   const month = viewedMonth || currentMonth;
   const [projectTab, setProjectTab] = useState<'active' | 'completed' | 'started'>('active');
+  const [projectQuery, setProjectQuery] = useState('');
+  const [projectSort, setProjectSort] = useState('recent');
   const [rows, setRows] = useState<LocalRow[]>([]);
   const [clients, setClients] = useState<LocalClient[]>([]);
   const [expenses, setExpenses] = useState<LocalExpense[]>([]);
@@ -450,7 +453,7 @@ export function LocalFinance() {
   const [selectedProjectId, setSelectedProjectId] = useState('');
   const [quickAddOpen, setQuickAddOpen] = useState(false);
   const [globalSearchOpen, setGlobalSearchOpen] = useState(false);
-  const [officeFormSignal, setOfficeFormSignal] = useState(0);
+  const [officeFormRequest, setOfficeFormRequest] = useState<OfficeSection | null>(null);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [notificationTab, setNotificationTab] = useState<'notifications' | 'today'>(
     'notifications',
@@ -459,8 +462,40 @@ export function LocalFinance() {
   const [preferences, setPreferences] = useState<WorkspacePreferences>(defaultPreferences);
   const [profileOpen, setProfileOpen] = useState(false);
   const [loaded, setLoaded] = useState(false);
+  const [deletingProjectId, setDeletingProjectId] = useState('');
   const [mobilePreview, setMobilePreview] = useState(false);
   const incomingFinance = useRef<string | null>(null);
+
+  // Load the large office-module code once the dashboard is idle, so the first
+  // visit to Invoices, Calendar, To-do and the other office pages opens instantly.
+  useEffect(() => {
+    const preload = () => {
+      void loadOfficeModules();
+      void loadAgentLeads();
+    };
+    if (typeof window.requestIdleCallback === 'function') {
+      const id = window.requestIdleCallback(preload, { timeout: 2500 });
+      return () => window.cancelIdleCallback(id);
+    }
+    const timer = window.setTimeout(preload, 1200);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  useEffect(() => {
+    function handleKey(event: KeyboardEvent) {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        setGlobalSearchOpen(true);
+      }
+      if (event.key === 'Escape') {
+        setGlobalSearchOpen(false);
+        setQuickAddOpen(false);
+        setMenuOpen(false);
+      }
+    }
+    window.addEventListener('keydown', handleKey);
+    return () => window.removeEventListener('keydown', handleKey);
+  }, []);
 
   useEffect(() => {
     const refreshMonth = () => setCurrentMonth(today().slice(0, 7));
@@ -474,7 +509,8 @@ export function LocalFinance() {
     };
   }, []);
 
-  useEffect(() => {
+  // Saved data is read before the first paint, so no loading screen is shown.
+  useLayoutEffect(() => {
     let active = true;
     let savedDate = '';
     function loadFinance(fromSync = false) {
@@ -819,15 +855,41 @@ export function LocalFinance() {
     () => monthRows.filter((row) => !row.completedMonth || row.completedMonth > month),
     [monthRows, month],
   );
-  const completedProjects = effectiveRows.filter(
-    (row) => row.completedMonth && row.completedMonth <= month,
+  const completedProjects = useMemo(
+    () => effectiveRows.filter((row) => row.completedMonth && row.completedMonth <= month),
+    [effectiveRows, month],
   );
-  const startedProjects = effectiveRows.filter((row) => row.startMonth === month);
+  const startedProjects = useMemo(
+    () => effectiveRows.filter((row) => row.startMonth === month),
+    [effectiveRows, month],
+  );
   const visibleProjects = {
     active: activeProjects,
     completed: completedProjects,
     started: startedProjects,
   }[projectTab];
+  const projectClientNames = useMemo(
+    () => new Map(clients.map((client) => [client.id, clientLabel(client)])),
+    [clients],
+  );
+  const projectSearch = projectQuery.trim().toLowerCase();
+  const filteredProjects = useMemo(() => {
+    if (section !== 'projects') return [];
+    const matches = projectSearch
+      ? visibleProjects.filter((row) =>
+          [row.project, projectClientNames.get(row.clientId), row.status, row.currency]
+            .filter(Boolean)
+            .join(' ')
+            .toLowerCase()
+            .includes(projectSearch),
+        )
+      : visibleProjects;
+    return matches.toSorted((a, b) => {
+      if (projectSort === 'balance') return projectToCollect(b).lkr - projectToCollect(a).lkr;
+      if (projectSort === 'name') return a.project.localeCompare(b.project);
+      return b.createdAt.localeCompare(a.createdAt);
+    });
+  }, [projectClientNames, projectSearch, projectSort, section, visibleProjects]);
 
   const activeProjectTotals = useMemo(
     () => summarizeProjectAmounts(activeProjects),
@@ -878,7 +940,7 @@ export function LocalFinance() {
         return {
           id: `invoice-${item.id}`,
           title: `${item.number} ${overdue ? 'is overdue' : 'needs payment'}`,
-          detail: `${item.currency} ${compactNumber(item.amount)} · ${shortDate(item.dueDate)}`,
+          detail: `${compactCurrency(item.amount, item.currency)} · ${shortDate(item.dueDate)}`,
           tone: overdue ? 'urgent' : 'info',
           section: 'invoices' as Section,
         };
@@ -983,7 +1045,7 @@ export function LocalFinance() {
         recordId: project.id,
         kind: 'Project',
         title: project.project,
-        subtitle: `${project.currency} ${project.value.toLocaleString()} · ${project.status}`,
+        subtitle: `${formatMoney(project.value, project.currency)} · ${project.status}`,
         section: 'projects' as Section,
       })),
       ...officeOverview.documents.map((document) => ({
@@ -991,7 +1053,7 @@ export function LocalFinance() {
         recordId: document.id,
         kind: document.kind,
         title: document.number,
-        subtitle: `${document.currency} ${document.amount.toLocaleString()} · ${document.status}`,
+        subtitle: `${formatMoney(document.amount, document.currency)} · ${document.status}`,
         section: (document.kind === 'Invoice' ? 'invoices' : 'quotations') as Section,
       })),
       ...officeOverview.renewals.map((website) => ({
@@ -1007,7 +1069,7 @@ export function LocalFinance() {
         recordId: event.id,
         kind: event.type,
         title: event.title,
-        subtitle: `${event.date}${event.completed ? ' · Completed' : ''}`,
+        subtitle: `${formatDate(event.date)}${event.completed ? ' · Completed' : ''}`,
         section: (event.type === 'Task' ? 'todos' : 'calendar') as Section,
       })),
     ],
@@ -1027,8 +1089,13 @@ export function LocalFinance() {
   );
 
   function changeSection(next: Section) {
-    if (next === 'projects') setProjectTab('active');
-    setSection(next);
+    if (next === 'projects' && section !== 'projects') {
+      setProjectTab('active');
+      setProjectQuery('');
+    }
+    // A transition keeps the current page on screen until the next page's code is
+    // ready, instead of flashing the "Opening module…" placeholder.
+    startTransition(() => setSection(next));
     setMenuOpen(false);
     setNotificationsOpen(false);
     setProfileOpen(false);
@@ -1130,8 +1197,7 @@ export function LocalFinance() {
 
   function openProjectForm() {
     setProjectFormOpen(true);
-    setSection('projects');
-    setMenuOpen(false);
+    changeSection('projects');
   }
 
   function quickAdd(type: 'project' | 'client' | 'expense' | 'invoice' | 'task') {
@@ -1151,12 +1217,12 @@ export function LocalFinance() {
       return;
     }
     if (type === 'task') {
-      setSection('todos');
-      setOfficeFormSignal((current) => current + 1);
+      changeSection('todos');
+      setOfficeFormRequest('todos');
       return;
     }
-    setSection('invoices');
-    setOfficeFormSignal((current) => current + 1);
+    changeSection('invoices');
+    setOfficeFormRequest('invoices');
   }
 
   function createInvoice(row: LocalRow) {
@@ -1176,14 +1242,14 @@ export function LocalFinance() {
         bankDetails: preferences.invoiceBankDefault ? preferences.bankDetails : '',
       }),
     );
-    setSection('invoices');
+    startTransition(() => setSection('invoices'));
     setMenuOpen(false);
   }
 
   function openDashboardInvoice(id: string, mode: 'view' | 'edit') {
     localStorage.setItem(`infonits-invoice-${mode}-id`, id);
     setNotificationsOpen(false);
-    setSection('invoices');
+    startTransition(() => setSection('invoices'));
   }
 
   async function logOut() {
@@ -1193,83 +1259,6 @@ export function LocalFinance() {
       return;
     }
     window.location.assign('/login');
-  }
-
-  function deleteDashboardInvoice(id: string) {
-    if (!window.confirm('Move this invoice to Trash? You can restore it for 30 days.')) return;
-    let saved: Record<string, unknown>;
-    try {
-      saved = JSON.parse(localStorage.getItem(officeStorageKey) ?? '{}') as Record<string, unknown>;
-    } catch {
-      saved = {};
-    }
-    const documents = Array.isArray(saved.documents)
-      ? (saved.documents as OfficeOverview['documents'])
-      : [];
-    const deleted = documents.find((document) => document.id === id);
-    if (!deleted) return;
-    const trashedDocuments = Array.isArray(saved.trashedDocuments)
-      ? (saved.trashedDocuments as OfficeOverview['trashedDocuments'])
-      : [];
-    const activityLog = Array.isArray(saved.activityLog)
-      ? (saved.activityLog as OfficeOverview['activityLog'])
-      : [];
-    saved.documents = documents.filter((document) => document.id !== id);
-    saved.trashedDocuments = [
-      { ...deleted, deletedAt: new Date().toISOString() },
-      ...trashedDocuments,
-    ];
-    saved.activityLog = [
-      {
-        id: crypto.randomUUID(),
-        action: 'Deleted',
-        entity: 'Invoice',
-        recordId: deleted.id,
-        label: deleted.number,
-        occurredAt: new Date().toISOString(),
-      },
-      ...activityLog,
-    ].slice(0, 200);
-    localStorage.setItem(officeStorageKey, JSON.stringify(saved));
-    setOfficeOverview(readOfficeOverview());
-    window.dispatchEvent(new Event('infonits:local-change'));
-  }
-
-  function updateDashboardInvoiceStatus(id: string, status: string) {
-    let saved: Record<string, unknown>;
-    try {
-      saved = JSON.parse(localStorage.getItem(officeStorageKey) ?? '{}') as Record<string, unknown>;
-    } catch {
-      saved = {};
-    }
-    const documents = Array.isArray(saved.documents)
-      ? (saved.documents as OfficeOverview['documents'])
-      : [];
-    const changed = documents.find((document) => document.id === id);
-    const activityLog = Array.isArray(saved.activityLog)
-      ? (saved.activityLog as OfficeOverview['activityLog'])
-      : [];
-    saved.documents = documents.map((document) =>
-      document.id === id && document.kind === 'Invoice'
-        ? { ...document, statusOverride: invoiceStatusOverride(status) }
-        : document,
-    );
-    if (changed?.kind === 'Invoice') {
-      saved.activityLog = [
-        {
-          id: crypto.randomUUID(),
-          action: 'Updated',
-          entity: 'Invoice',
-          recordId: changed.id,
-          label: `${changed.number} · ${status === automaticInvoiceStatus ? 'Automatic status' : status}`,
-          occurredAt: new Date().toISOString(),
-        },
-        ...activityLog,
-      ].slice(0, 200);
-    }
-    localStorage.setItem(officeStorageKey, JSON.stringify(saved));
-    setOfficeOverview(readOfficeOverview());
-    window.dispatchEvent(new Event('infonits:local-change'));
   }
 
   function exportCsv() {
@@ -1282,8 +1271,8 @@ export function LocalFinance() {
         'Currency',
         'Rate to LKR',
         'Value LKR',
-        'Advance',
-        'Advance LKR',
+        'Received',
+        'Received LKR',
         'Work due',
         'Work due LKR',
         'Work paid',
@@ -1291,15 +1280,15 @@ export function LocalFinance() {
         'Status',
         'Note',
       ],
-      ...rows.map((row) => [
+      ...filteredProjects.map((row) => [
         row.project,
         clientNames.get(row.clientId) ?? '',
         row.value,
         row.currency,
         row.exchangeRate,
         localValue(row.value, row.exchangeRate),
-        row.advance,
-        localValue(row.advance, row.exchangeRate),
+        (row.receivedLkr ?? localValue(row.advance, row.exchangeRate)) / (row.exchangeRate || 1),
+        row.receivedLkr ?? localValue(row.advance, row.exchangeRate),
         row.workDue,
         localValue(row.workDue, row.exchangeRate),
         row.workPaid,
@@ -1313,32 +1302,16 @@ export function LocalFinance() {
     const url = URL.createObjectURL(new Blob(['\uFEFF', csv], { type: 'text/csv;charset=utf-8' }));
     const anchor = document.createElement('a');
     anchor.href = url;
-    anchor.download = `infonits-finance-${month}.csv`;
+    anchor.download = `infonits-projects-${month}-${projectTab}.csv`;
     anchor.click();
     URL.revokeObjectURL(url);
   }
 
-  if (!loaded)
-    return (
-      <main className="workspace-loader" role="status">
-        <div className="workspace-loader-mark">
-          <img src="/infonits-logo.png" alt="" width={136} height={34} />
-          <span>
-            <i />
-            <i />
-            <i />
-          </span>
-        </div>
-        <strong>Preparing your workspace</strong>
-        <p>Syncing projects, invoices and finance data…</p>
-        <div className="workspace-loader-line">
-          <i />
-        </div>
-      </main>
-    );
+  // Server render and the first client render show only the empty app background.
+  if (!loaded) return <div className="local-app finance-workspace" aria-busy="true" />;
 
   return (
-    <div className="local-app">
+    <div className="local-app finance-workspace">
       {menuOpen && (
         <button
           className="local-overlay"
@@ -1348,7 +1321,7 @@ export function LocalFinance() {
       )}
       <aside className={`local-sidebar ${menuOpen ? 'is-open' : ''}`}>
         <div className="local-brand">
-          <img src="/infonits-white-logo.png" alt="infonits" width={154} height={36} />
+          <img src="/infonits-logo.png" alt="Infonits" width={154} height={36} />
           <span className="local-brand-compact" aria-hidden="true">
             IN
           </span>
@@ -1501,6 +1474,7 @@ export function LocalFinance() {
           <button
             className="local-menu-button"
             aria-label="Open navigation"
+            aria-expanded={menuOpen}
             onClick={() => setMenuOpen(true)}
           >
             <Menu size={21} />
@@ -1511,9 +1485,11 @@ export function LocalFinance() {
               type="button"
               className="local-global-search-button"
               aria-label="Search workspace"
+              aria-keyshortcuts="Control+k Meta+k"
               onClick={() => setGlobalSearchOpen(true)}
             >
-              <Search size={17} /> <span>Search</span>
+              <Search size={17} /> <span>Search workspace</span>
+              <kbd aria-hidden="true">⌘ K</kbd>
             </button>
             <div className="local-notification-wrap">
               <button
@@ -1635,247 +1611,315 @@ export function LocalFinance() {
         </header>
 
         <main className="local-main">
-          {section === 'dashboard' && (
-            <Dashboard
-              totals={totals}
-              activeProjectTotals={activeProjectTotals}
-              rows={monthRows}
-              activeProjects={activeProjects}
-              month={month}
-              onMonthChange={(value) => setViewedMonth(value === currentMonth ? '' : value)}
-              onProjectView={setSelectedProjectId}
-              clients={clients}
-              expenses={expenses}
-              office={officeOverview}
-              onAddProject={openProjectForm}
-              onSection={changeSection}
-              onInvoiceView={(id) => openDashboardInvoice(id, 'view')}
-              onInvoiceEdit={(id) => openDashboardInvoice(id, 'edit')}
-              onInvoiceStatusChange={updateDashboardInvoiceStatus}
-              onInvoiceDelete={deleteDashboardInvoice}
-            />
-          )}
+          <Suspense fallback={<WorkspaceModuleLoading />}>
+            {section === 'dashboard' && (
+              <Dashboard
+                totals={totals}
+                activeProjectTotals={activeProjectTotals}
+                activeProjects={activeProjects}
+                month={month}
+                onMonthChange={(value) => setViewedMonth(value === currentMonth ? '' : value)}
+                onProjectView={setSelectedProjectId}
+                clients={clients}
+                office={officeOverview}
+                onCreate={() => setQuickAddOpen(true)}
+                onSection={changeSection}
+                onInvoiceView={(id) => openDashboardInvoice(id, 'view')}
+              />
+            )}
 
-          {section === 'attention' && (
-            <AttentionCenter
-              office={officeOverview}
-              clients={clients}
-              preferences={preferences}
-              onSection={changeSection}
-            />
-          )}
+            {section === 'attention' && (
+              <AttentionCenter
+                office={officeOverview}
+                clients={clients}
+                preferences={preferences}
+                onSection={changeSection}
+              />
+            )}
 
-          {section === 'settings' && (
-            <WorkspaceSettings
-              preferences={preferences}
-              onChange={setPreferences}
-              clients={clients}
-              projects={rows}
-              expenses={expenses}
-              rates={fxRates}
-              preview={mobilePreview}
-            />
-          )}
+            {section === 'settings' && (
+              <WorkspaceSettings
+                preferences={preferences}
+                onChange={setPreferences}
+                clients={clients}
+                projects={rows}
+                expenses={expenses}
+                rates={fxRates}
+                preview={mobilePreview}
+              />
+            )}
 
-          {section === 'projects' && (
-            <>
-              <PageHeading
-                eyebrow="WORK"
-                title="Projects"
-                subtitle="Track every project in its original currency with the LKR equivalent underneath."
-              >
-                <button onClick={exportCsv} className="button button-outline">
-                  <Download size={16} /> Export
-                </button>
-                <button className="button button-primary" onClick={() => setProjectFormOpen(true)}>
-                  <Plus size={16} /> Add project
-                </button>
-              </PageHeading>
-              {projectFormOpen && (
-                <FormModal
-                  title="Add project"
-                  subtitle="Keep project value, client and currency in one clear record."
-                  icon={<BriefcaseBusiness size={19} />}
-                  className="local-project-modal"
-                  onClose={() => setProjectFormOpen(false)}
+            {section === 'projects' && (
+              <>
+                <PageHeading
+                  eyebrow="WORK"
+                  title="Projects"
+                  subtitle="Track every project in its original currency with the LKR equivalent underneath."
                 >
-                  <ProjectForm
-                    draft={projectDraft}
-                    setDraft={setProjectDraft}
-                    clients={clients}
-                    rates={fxRates}
-                    onSubmit={addProject}
-                    onCancel={() => setProjectFormOpen(false)}
-                  />
-                </FormModal>
-              )}
-              <section className="local-sheet-card">
-                <div className="local-sheet-toolbar">
-                  <FinanceMonthPicker
+                  <MonthStepper
                     month={month}
                     onChange={(value) => setViewedMonth(value === currentMonth ? '' : value)}
                   />
-                </div>
-                <div className="local-invoice-filters" role="group" aria-label="Project sections">
                   <button
-                    aria-pressed={projectTab === 'active'}
-                    className={projectTab === 'active' ? 'active' : ''}
-                    onClick={() => setProjectTab('active')}
+                    onClick={exportCsv}
+                    disabled={!filteredProjects.length}
+                    className="button button-outline"
                   >
-                    Active ({activeProjects.length})
+                    <Download size={16} /> Export
                   </button>
                   <button
-                    aria-pressed={projectTab === 'completed'}
-                    className={projectTab === 'completed' ? 'active' : ''}
-                    onClick={() => setProjectTab('completed')}
+                    className="button button-primary"
+                    onClick={() => setProjectFormOpen(true)}
                   >
-                    Completed ({completedProjects.length})
+                    <Plus size={16} /> Add project
                   </button>
-                  <button
-                    aria-pressed={projectTab === 'started'}
-                    className={projectTab === 'started' ? 'active' : ''}
-                    onClick={() => setProjectTab('started')}
+                </PageHeading>
+                {projectFormOpen && (
+                  <FormModal
+                    title="Add project"
+                    subtitle="Keep project value, client and currency in one clear record."
+                    icon={<BriefcaseBusiness size={19} />}
+                    className="local-project-modal"
+                    onClose={() => setProjectFormOpen(false)}
                   >
-                    Started this month ({startedProjects.length})
-                  </button>
-                </div>
-                <ProjectTable
-                  key={projectTab}
-                  rows={visibleProjects}
-                  totals={
-                    projectTab === 'active'
-                      ? activeProjectTotals
-                      : summarizeProjectAmounts(visibleProjects)
-                  }
-                  emptyLabel={
-                    {
-                      active: 'No active projects',
-                      completed: 'No completed projects',
-                      started: `No projects started in ${formatWorkspaceMonth(month)}`,
-                    }[projectTab]
-                  }
-                  clients={clients}
-                  rates={fxRates}
-                  onUpdate={updateProject}
-                  onView={setSelectedProjectId}
-                  onInvoice={createInvoice}
-                  onDelete={(id) => setRows((current) => current.filter((row) => row.id !== id))}
-                />
-              </section>
-            </>
-          )}
-
-          {section === 'clients' && (
-            <>
-              <PageHeading
-                eyebrow="RELATIONSHIPS"
-                title="Clients"
-                subtitle="Keep client contacts connected to their projects."
-              >
-                <button className="button button-primary" onClick={() => setClientFormOpen(true)}>
-                  <UserPlus size={16} /> Add client
-                </button>
-              </PageHeading>
-              {clientFormOpen && (
-                <FormModal
-                  title="Add client"
-                  subtitle="Create a client profile and connect it to future projects."
-                  icon={<UserPlus size={19} />}
-                  onClose={() => setClientFormOpen(false)}
-                >
-                  <ClientForm draft={clientDraft} setDraft={setClientDraft} onSubmit={addClient} />
-                </FormModal>
-              )}
-              <ClientList
-                clients={clients}
-                rows={effectiveRows}
-                office={officeOverview}
-                onAdd={() => setClientFormOpen(true)}
-                onUpdate={(id, patch) =>
-                  setClients((current) =>
-                    current.map((client) => (client.id === id ? { ...client, ...patch } : client)),
-                  )
-                }
-                onRemove={(id) => {
-                  setClients((current) => current.filter((client) => client.id !== id));
-                  setRows((current) =>
-                    current.map((row) => (row.clientId === id ? { ...row, clientId: '' } : row)),
-                  );
-                }}
-              />
-            </>
-          )}
-
-          {section === 'leads' && <AgentLeads preview={mobilePreview} />}
-
-          {section === 'expenses' && (
-            <>
-              <PageHeading
-                eyebrow="OUTGOING"
-                title="Expenses"
-                subtitle="Track operating costs separately from project work costs."
-              >
-                <button className="button button-primary" onClick={() => setExpenseFormOpen(true)}>
-                  <Plus size={16} /> Add expense
-                </button>
-              </PageHeading>
-              {expenseFormOpen && (
-                <FormModal
-                  title="Add expense"
-                  subtitle="Record an operating cost in its original currency."
-                  icon={<ReceiptText size={19} />}
-                  onClose={() => setExpenseFormOpen(false)}
-                >
-                  <ExpenseForm
-                    draft={expenseDraft}
-                    setDraft={setExpenseDraft}
+                    <ProjectForm
+                      draft={projectDraft}
+                      setDraft={setProjectDraft}
+                      clients={clients}
+                      rates={fxRates}
+                      onSubmit={addProject}
+                      onCancel={() => setProjectFormOpen(false)}
+                    />
+                  </FormModal>
+                )}
+                <section className="local-sheet-card">
+                  <div className="local-invoice-filters" role="group" aria-label="Project sections">
+                    <button
+                      aria-pressed={projectTab === 'active'}
+                      className={projectTab === 'active' ? 'active' : ''}
+                      onClick={() => setProjectTab('active')}
+                    >
+                      Active ({activeProjects.length})
+                    </button>
+                    <button
+                      aria-pressed={projectTab === 'completed'}
+                      className={projectTab === 'completed' ? 'active' : ''}
+                      onClick={() => setProjectTab('completed')}
+                    >
+                      Completed ({completedProjects.length})
+                    </button>
+                    <button
+                      aria-pressed={projectTab === 'started'}
+                      className={projectTab === 'started' ? 'active' : ''}
+                      onClick={() => setProjectTab('started')}
+                    >
+                      Started this month ({startedProjects.length})
+                    </button>
+                  </div>
+                  <div className="finance-project-tools">
+                    <label className="finance-project-search">
+                      <Search size={17} aria-hidden="true" />
+                      <input
+                        type="search"
+                        aria-label="Search projects"
+                        placeholder="Search projects or clients"
+                        value={projectQuery}
+                        onChange={(event) => setProjectQuery(event.target.value)}
+                      />
+                    </label>
+                    <label className="finance-project-sort">
+                      <span>Sort</span>
+                      <select
+                        aria-label="Sort projects"
+                        value={projectSort}
+                        onChange={(event) => setProjectSort(event.target.value)}
+                      >
+                        <option value="recent">Newest first</option>
+                        <option value="balance">Most to collect</option>
+                        <option value="name">Project name</option>
+                      </select>
+                    </label>
+                    <span aria-live="polite">
+                      {filteredProjects.length}{' '}
+                      {filteredProjects.length === 1 ? 'project' : 'projects'}
+                    </span>
+                  </div>
+                  <ProjectTable
+                    key={`${month}-${projectTab}-${projectQuery}-${projectSort}`}
+                    rows={filteredProjects}
+                    totals={
+                      projectTab === 'active' && !projectSearch
+                        ? activeProjectTotals
+                        : summarizeProjectAmounts(filteredProjects)
+                    }
+                    emptyLabel={
+                      projectSearch
+                        ? 'No projects match your search'
+                        : {
+                            active: 'No active projects',
+                            completed: 'No completed projects',
+                            started: `No projects started in ${formatWorkspaceMonth(month)}`,
+                          }[projectTab]
+                    }
+                    clients={clients}
                     rates={fxRates}
-                    onSubmit={addExpense}
+                    onUpdate={updateProject}
+                    onView={setSelectedProjectId}
+                    onInvoice={createInvoice}
+                    onDelete={setDeletingProjectId}
                   />
-                </FormModal>
-              )}
-              <ExpenseList
+                </section>
+                {(() => {
+                  const deleting = rows.find((project) => project.id === deletingProjectId);
+                  if (!deleting) return null;
+                  const linkedInvoices = officeOverview.documents.filter(
+                    (document) => document.projectId === deleting.id && document.kind === 'Invoice',
+                  ).length;
+                  return (
+                    <ConfirmDialog
+                      title={`Delete ${deleting.project}?`}
+                      description={`This removes the project and its amounts from Projects and the dashboard.${
+                        linkedInvoices
+                          ? ` Its ${linkedInvoices} ${linkedInvoices === 1 ? 'invoice stays' : 'invoices stay'} in Invoices.`
+                          : ''
+                      } This can't be undone.`}
+                      confirmLabel="Delete project"
+                      onCancel={() => setDeletingProjectId('')}
+                      onConfirm={() => {
+                        setRows((current) =>
+                          current.filter((project) => project.id !== deleting.id),
+                        );
+                        if (selectedProjectId === deleting.id) setSelectedProjectId('');
+                        setDeletingProjectId('');
+                      }}
+                    />
+                  );
+                })()}
+              </>
+            )}
+
+            {section === 'clients' && (
+              <>
+                <PageHeading
+                  eyebrow="RELATIONSHIPS"
+                  title="Clients"
+                  subtitle="Keep client contacts connected to their projects."
+                >
+                  <button className="button button-primary" onClick={() => setClientFormOpen(true)}>
+                    <UserPlus size={16} /> Add client
+                  </button>
+                </PageHeading>
+                {clientFormOpen && (
+                  <FormModal
+                    title="Add client"
+                    subtitle="Create a client profile and connect it to future projects."
+                    icon={<UserPlus size={19} />}
+                    onClose={() => setClientFormOpen(false)}
+                  >
+                    <ClientForm
+                      draft={clientDraft}
+                      setDraft={setClientDraft}
+                      onSubmit={addClient}
+                    />
+                  </FormModal>
+                )}
+                <ClientList
+                  clients={clients}
+                  rows={effectiveRows}
+                  office={officeOverview}
+                  onAdd={() => setClientFormOpen(true)}
+                  onUpdate={(id, patch) =>
+                    setClients((current) =>
+                      current.map((client) =>
+                        client.id === id ? { ...client, ...patch } : client,
+                      ),
+                    )
+                  }
+                  onRemove={(id) => {
+                    setClients((current) => current.filter((client) => client.id !== id));
+                    setRows((current) =>
+                      current.map((row) => (row.clientId === id ? { ...row, clientId: '' } : row)),
+                    );
+                  }}
+                />
+              </>
+            )}
+
+            {section === 'leads' && <AgentLeads preview={mobilePreview} />}
+
+            {section === 'expenses' && (
+              <>
+                <PageHeading
+                  eyebrow="OUTGOING"
+                  title="Expenses"
+                  subtitle="Track operating costs separately from project work costs."
+                >
+                  <button
+                    className="button button-primary"
+                    onClick={() => setExpenseFormOpen(true)}
+                  >
+                    <Plus size={16} /> Add expense
+                  </button>
+                </PageHeading>
+                {expenseFormOpen && (
+                  <FormModal
+                    title="Add expense"
+                    subtitle="Record an operating cost in its original currency."
+                    icon={<ReceiptText size={19} />}
+                    onClose={() => setExpenseFormOpen(false)}
+                  >
+                    <ExpenseForm
+                      draft={expenseDraft}
+                      setDraft={setExpenseDraft}
+                      rates={fxRates}
+                      onSubmit={addExpense}
+                    />
+                  </FormModal>
+                )}
+                <ExpenseList
+                  expenses={expenses}
+                  rates={fxRates}
+                  onAdd={() => setExpenseFormOpen(true)}
+                  onUpdate={(id, patch) =>
+                    setExpenses((current) =>
+                      current.map((expense) =>
+                        expense.id === id ? { ...expense, ...patch } : expense,
+                      ),
+                    )
+                  }
+                  onDelete={(id) =>
+                    setExpenses((current) => current.filter((expense) => expense.id !== id))
+                  }
+                />
+              </>
+            )}
+
+            {![
+              'dashboard',
+              'attention',
+              'projects',
+              'clients',
+              'leads',
+              'expenses',
+              'settings',
+            ].includes(section) && (
+              <LocalOfficeModule
+                section={section as OfficeSection}
+                clients={clients}
+                projects={effectiveRows}
                 expenses={expenses}
                 rates={fxRates}
-                onAdd={() => setExpenseFormOpen(true)}
-                onUpdate={(id, patch) =>
-                  setExpenses((current) =>
-                    current.map((expense) =>
-                      expense.id === id ? { ...expense, ...patch } : expense,
-                    ),
-                  )
-                }
-                onDelete={(id) =>
-                  setExpenses((current) => current.filter((expense) => expense.id !== id))
-                }
+                openFormRequest={officeFormRequest}
+                onFormRequestHandled={setOfficeFormRequest}
+                invoiceDefaults={{
+                  includeBankDetails: preferences.invoiceBankDefault,
+                  bankDetails: preferences.bankDetails,
+                  notes: preferences.showPaymentTerms ? preferences.paymentTerms : '',
+                }}
+                preview={mobilePreview}
               />
-            </>
-          )}
-
-          {![
-            'dashboard',
-            'attention',
-            'projects',
-            'clients',
-            'leads',
-            'expenses',
-            'settings',
-          ].includes(section) && (
-            <LocalOfficeModule
-              section={section as OfficeSection}
-              clients={clients}
-              projects={effectiveRows}
-              expenses={expenses}
-              rates={fxRates}
-              openFormSignal={officeFormSignal}
-              invoiceDefaults={{
-                includeBankDetails: preferences.invoiceBankDefault,
-                bankDetails: preferences.bankDetails,
-                notes: preferences.showPaymentTerms ? preferences.paymentTerms : '',
-              }}
-              preview={mobilePreview}
-            />
-          )}
+            )}
+          </Suspense>
         </main>
         <nav className="local-mobile-nav" aria-label="Mobile workspace navigation">
           <button
@@ -1896,18 +1940,19 @@ export function LocalFinance() {
             <Plus size={24} />
           </button>
           <button
-            className={section === 'clients' ? 'active' : ''}
-            onClick={() => changeSection('clients')}
+            className={section === 'invoices' ? 'active' : ''}
+            onClick={() => changeSection('invoices')}
           >
-            <Users size={20} />
-            <span>Clients</span>
+            <FileText size={20} />
+            <span>Invoices</span>
           </button>
           <button
-            className={section === 'expenses' ? 'active' : ''}
-            onClick={() => changeSection('expenses')}
+            className={menuOpen ? 'active' : ''}
+            aria-expanded={menuOpen}
+            onClick={() => setMenuOpen((open) => !open)}
           >
-            <ReceiptText size={20} />
-            <span>Expenses</span>
+            <Menu size={20} />
+            <span>More</span>
           </button>
         </nav>
       </div>
@@ -2178,14 +2223,16 @@ function WorkspaceSettings({
             id="settings-access"
             aria-label="Users and roles settings"
           >
-            <LocalOfficeModule
-              section="users"
-              clients={clients}
-              projects={projects}
-              expenses={expenses}
-              rates={rates}
-              preview={preview}
-            />
+            <Suspense fallback={<WorkspaceModuleLoading />}>
+              <LocalOfficeModule
+                section="users"
+                clients={clients}
+                projects={projects}
+                expenses={expenses}
+                rates={rates}
+                preview={preview}
+              />
+            </Suspense>
           </section>
         </div>
       </section>
@@ -2328,6 +2375,9 @@ function GlobalSearch({
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             placeholder="Search anything…"
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' && results[0]) onSelect(results[0]);
+            }}
           />
         </label>
         <div className="global-search-results">
@@ -2374,10 +2424,19 @@ function ProjectDetail({
   onClose: () => void;
   onInvoice: (row: LocalRow) => void;
 }) {
-  const value = localValue(row.value, row.exchangeRate);
+  useEffect(() => {
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', closeOnEscape);
+    return () => window.removeEventListener('keydown', closeOnEscape);
+  }, [onClose]);
   const received = row.receivedLkr ?? localValue(row.advance, row.exchangeRate);
   const work = localValue(row.workDue + row.workPaid, row.exchangeRate);
-  const balance = projectBalance(row);
+  const toCollect = projectToCollect(row);
+  const netValue = localValue(projectValueAfterDiscount(row), row.exchangeRate);
+  const profit = netValue - work;
+  const collectedShare = netValue ? Math.min(100, Math.round((received / netValue) * 100)) : 0;
   const projectRate = row.exchangeRate || rates[row.currency] || 1;
   const receivedOriginal = received / projectRate;
   const workOriginal = work / projectRate;
@@ -2408,7 +2467,7 @@ function ProjectDetail({
       id: `payment-${payment.id}`,
       date: payment.date,
       title: payment.note || payment.receiptNumber || 'Payment recorded',
-      detail: `${payment.currency} ${payment.amount.toLocaleString()} · ${payment.status}`,
+      detail: `${formatMoney(payment.amount, payment.currency)} · ${payment.status}`,
       tone: 'payment',
     })),
     ...tasks.map((task) => ({
@@ -2430,61 +2489,65 @@ function ProjectDetail({
       >
         <header>
           <div>
-            <span className="local-eyebrow">PROJECT DETAILS</span>
             <h2 id="project-detail-title">{row.project}</h2>
-            <p>{client?.name || 'No client assigned'}</p>
+            <p>
+              {[client ? clientLabel(client) : 'No client assigned', shortDate(row.createdAt)].join(
+                ' · ',
+              )}
+            </p>
           </div>
+          <span className={`local-detail-status ${row.status.toLowerCase()}`}>{row.status}</span>
           <button type="button" aria-label="Close project details" onClick={onClose}>
             <X size={20} />
           </button>
         </header>
-        <div className="local-detail-stats">
+        <div className="project-detail-kpis">
           <article>
             <span>Project value</span>
-            <strong>{compactCurrency(row.value, row.currency)}</strong>
-            <small>{compactMoney(value)}</small>
+            <strong title={money(netValue)}>
+              {compactCurrency(projectValueAfterDiscount(row), row.currency)}
+            </strong>
+            <small>
+              {row.currency !== 'LKR' ? compactMoney(netValue) : ''}
+              {row.discount ? ` · ${compactCurrency(row.discount, row.currency)} discount` : ''}
+            </small>
           </article>
-          <article className="income">
+          <article>
             <span>Received</span>
-            <strong>{compactCurrency(receivedOriginal, row.currency)}</strong>
-            <small>{compactMoney(received)}</small>
+            <strong className="is-in" title={money(received)}>
+              {compactCurrency(receivedOriginal, row.currency)}
+            </strong>
+            <span className="project-detail-meter" aria-label={`${collectedShare}% collected`}>
+              <i style={{ width: `${collectedShare}%` }} />
+            </span>
+            <small>{collectedShare}% collected</small>
           </article>
-          <article className="outcome">
-            <span>Work cost</span>
-            <strong>{compactCurrency(workOriginal, row.currency)}</strong>
-            <small>{compactMoney(work)}</small>
+          <article>
+            <span>To collect</span>
+            <strong className={toCollect.lkr ? 'is-due' : 'is-in'} title={money(toCollect.lkr)}>
+              {toCollect.lkr ? compactCurrency(toCollect.original, row.currency) : 'Done'}
+            </strong>
+            <small>
+              {row.currency !== 'LKR' && toCollect.lkr ? compactMoney(toCollect.lkr) : ''}
+            </small>
           </article>
-          <article className="highlight">
-            <span>For me</span>
-            <strong>{compactCurrency(balance.original, row.currency)}</strong>
-            <small>{compactMoney(balance.lkr)}</small>
+          <article>
+            <span>Profit</span>
+            <strong className={profit < 0 ? 'is-out' : 'is-in'} title={money(profit)}>
+              {compactCurrency(profit / projectRate, row.currency)}
+            </strong>
+            <small>Work cost {compactCurrency(workOriginal, row.currency)}</small>
           </article>
         </div>
-        <dl className="local-detail-list">
-          <div>
-            <dt>Status</dt>
-            <dd>
-              <span className={`local-detail-status ${row.status.toLowerCase()}`}>
-                {row.status}
-              </span>
-            </dd>
-          </div>
-          <div>
-            <dt>Original amount</dt>
-            <dd>
-              {row.currency} {row.value.toLocaleString()}
-            </dd>
-          </div>
-          <div>
-            <dt>Exchange rate</dt>
-            <dd>
-              1 {row.currency} = {row.exchangeRate.toLocaleString()} LKR
-            </dd>
-          </div>
-          <div>
-            <dt>Created</dt>
-            <dd>{shortDate(row.createdAt)}</dd>
-          </div>
+        <dl className="project-detail-facts">
+          {row.currency !== 'LKR' ? (
+            <div>
+              <dt>Exchange rate</dt>
+              <dd>
+                1 {row.currency} = {formatNumber(row.exchangeRate)} LKR
+              </dd>
+            </div>
+          ) : null}
           <div>
             <dt>Invoices</dt>
             <dd>{invoices.length}</dd>
@@ -2493,6 +2556,12 @@ function ProjectDetail({
             <dt>Contact</dt>
             <dd>{client?.email || client?.phone || 'Not added'}</dd>
           </div>
+          {row.recurring ? (
+            <div>
+              <dt>Billing</dt>
+              <dd>Monthly recurring</dd>
+            </div>
+          ) : null}
         </dl>
         {row.note ? (
           <div className="local-detail-note">
@@ -2557,9 +2626,7 @@ function ProjectDetail({
                         {shortDate(payment.date)} · {payment.status}
                       </small>
                     </span>
-                    <b>
-                      {payment.currency} {payment.amount.toLocaleString()}
-                    </b>
+                    <b>{formatMoney(payment.amount, payment.currency)}</b>
                   </article>
                 ))}
               </div>
@@ -2649,7 +2716,7 @@ function AttentionCenter({
       .map((payment) => ({
         id: `payment-${payment.id}`,
         title: payment.note || 'Pending finance record',
-        detail: `${payment.category} · ${payment.currency} ${payment.amount.toLocaleString()}`,
+        detail: `${payment.category} · ${formatMoney(payment.amount, payment.currency)}`,
         date: payment.date ? new Date(`${payment.date}T00:00:00`).getTime() : now,
         dateLabel: `Scheduled ${shortDate(payment.date)}`,
         priority: 'Upcoming' as const,
@@ -2667,7 +2734,7 @@ function AttentionCenter({
         return {
           id: `recurring-${schedule.id}`,
           title: schedule.description || 'Recurring invoice ready',
-          detail: `${clientNames.get(schedule.clientId) ?? 'Unknown client'} · ${schedule.currency} ${schedule.amount.toLocaleString()}`,
+          detail: `${clientNames.get(schedule.clientId) ?? 'Unknown client'} · ${formatMoney(schedule.amount, schedule.currency)}`,
           date: due,
           dateLabel: overdue ? 'Generation overdue' : `Runs ${shortDate(schedule.nextRun)}`,
           priority: overdue ? ('Urgent' as const) : ('Upcoming' as const),
@@ -2785,7 +2852,7 @@ function AttentionCenter({
             <strong>{cloudBackupHealthy ? 'Protected' : 'Check backup'}</strong>
             <em>
               {lastCloudSyncTime
-                ? `Last saved ${new Date(lastCloudSyncTime).toLocaleString('en-GB')}`
+                ? `Last saved ${formatDateTime(lastCloudSync)}`
                 : 'Click to sync now'}
             </em>
           </span>
@@ -2885,46 +2952,55 @@ function AttentionCenter({
   );
 }
 
-function FinanceMonthPicker({
-  month,
-  onChange,
-}: {
-  month: string;
-  onChange: (month: string) => void;
-}) {
+function MonthStepper({ month, onChange }: { month: string; onChange: (month: string) => void }) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const shift = (delta: number) => {
+    const [year, monthNumber] = month.split('-').map(Number);
+    const next = new Date(Date.UTC(year, monthNumber - 1 + delta, 1));
+    onChange(`${next.getUTCFullYear()}-${String(next.getUTCMonth() + 1).padStart(2, '0')}`);
+  };
   return (
-    <>
-      <div>
-        <strong>{formatWorkspaceMonth(month)}</strong>
-        <small>Finance month</small>
-      </div>
+    <div className="dash-month-stepper" role="group" aria-label="Month">
+      <button type="button" aria-label="Previous month" onClick={() => shift(-1)}>
+        <ChevronLeft size={16} />
+      </button>
+      <button
+        type="button"
+        className="dash-month-label"
+        aria-label={`Change month, ${formatWorkspaceMonth(month)}`}
+        onClick={() => inputRef.current?.showPicker?.()}
+      >
+        <CalendarDays size={15} aria-hidden="true" />
+        {formatWorkspaceMonth(month)}
+      </button>
       <input
+        ref={inputRef}
+        className="dash-month-input"
         aria-label="Finance month"
+        tabIndex={-1}
         type="month"
         value={month}
-        onInput={(event) => onChange(event.currentTarget.value)}
+        onChange={(event) => event.currentTarget.value && onChange(event.currentTarget.value)}
       />
-    </>
+      <button type="button" aria-label="Next month" onClick={() => shift(1)}>
+        <ChevronRight size={16} />
+      </button>
+    </div>
   );
 }
 
 function Dashboard({
   totals,
   activeProjectTotals,
-  rows,
   activeProjects,
   month,
   onMonthChange,
   onProjectView,
   clients,
-  expenses,
   office,
-  onAddProject,
+  onCreate,
   onSection,
   onInvoiceView,
-  onInvoiceEdit,
-  onInvoiceStatusChange,
-  onInvoiceDelete,
 }: {
   totals: {
     otherIncome: number;
@@ -2933,24 +3009,16 @@ function Dashboard({
     net: number;
   };
   activeProjectTotals: ReturnType<typeof summarizeProjectAmounts>;
-  rows: LocalRow[];
   activeProjects: LocalRow[];
   month: string;
   onMonthChange: (month: string) => void;
   onProjectView: (id: string) => void;
   clients: LocalClient[];
-  expenses: LocalExpense[];
   office: OfficeOverview;
-  onAddProject: () => void;
+  onCreate: () => void;
   onSection: (section: Section) => void;
   onInvoiceView: (id: string) => void;
-  onInvoiceEdit: (id: string) => void;
-  onInvoiceStatusChange: (id: string, status: string) => void;
-  onInvoiceDelete: (id: string) => void;
 }) {
-  const [invoiceFilter, setInvoiceFilter] = useState('All');
-  const [invoicePage, setInvoicePage] = useState(0);
-  const [activityPage, setActivityPage] = useState(0);
   const now = new Date(`${today()}T00:00:00`).getTime();
   const day = 86_400_000;
   const totalOutcome = totals.work + totals.expenses;
@@ -2960,56 +3028,6 @@ function Dashboard({
         Math.round((activeProjectTotals.received / activeProjectTotals.valueAfterDiscount) * 100),
       )
     : 0;
-  const actions = [
-    ...office.documents
-      .filter((item) => item.kind === 'Invoice' && item.status !== 'Paid')
-      .map((item) => {
-        const due = item.dueDate ? new Date(`${item.dueDate}T00:00:00`).getTime() : now;
-        const overdue = item.status === 'Overdue' || due < now;
-        return {
-          id: `invoice-${item.id}`,
-          title: `${item.number} ${overdue ? 'is overdue' : 'needs payment'}`,
-          meta: `${item.currency} ${compactNumber(item.amount)} · ${item.dueDate ? shortDate(item.dueDate) : 'No due date'}`,
-          tone: overdue ? 'urgent' : 'waiting',
-          date: due,
-          section: 'invoices' as Section,
-        };
-      }),
-    ...office.payments
-      .filter((item) => item.status === 'Pending')
-      .map((item) => ({
-        id: `payment-${item.id}`,
-        title: item.note || item.category || 'Pending payment',
-        meta: `${item.currency} ${compactNumber(item.amount)} · ${item.date}`,
-        tone: 'waiting',
-        date: item.date ? new Date(`${item.date}T00:00:00`).getTime() : now,
-        section: 'payments' as Section,
-      })),
-    ...office.renewals.flatMap((item) =>
-      [
-        { type: 'Domain', date: item.domainDue },
-        { type: 'Hosting', date: item.hostingDue },
-      ]
-        .filter(({ date }) => {
-          if (!date) return false;
-          const due = new Date(`${date}T00:00:00`).getTime();
-          return due - now <= 30 * day;
-        })
-        .map(({ type, date }) => {
-          const due = new Date(`${date}T00:00:00`).getTime();
-          return {
-            id: `renewal-${item.id}-${type}`,
-            title: `${item.website} ${type.toLowerCase()} renewal`,
-            meta: due < now ? `Overdue · ${date}` : `Due ${date}`,
-            tone: due < now ? 'urgent' : 'renewal',
-            date: due,
-            section: 'renewals' as Section,
-          };
-        }),
-    ),
-  ]
-    .toSorted((left, right) => left.date - right.date)
-    .slice(0, 5);
   const outstandingInvoices = office.documents.filter(
     (item) => item.kind === 'Invoice' && item.status !== 'Paid',
   );
@@ -3030,381 +3048,352 @@ function Dashboard({
     outstandingInvoices.map((item) => item.clientId).filter(Boolean),
   ).size;
   const clientNames = new Map(clients.map((client) => [client.id, clientLabel(client)]));
-  const invoiceDocuments = office.documents.filter((item) => item.kind === 'Invoice');
-  const openInvoices = outstandingInvoices;
-  const filteredInvoices = invoiceDocuments.filter(
-    (item) => invoiceFilter === 'All' || item.status === invoiceFilter,
+
+  // "Today at a glance": the few things worth checking first, each one click away.
+  const todayKey = today();
+  const dateKeyAfter = (days: number) => {
+    const date = new Date(`${todayKey}T00:00:00`);
+    date.setDate(date.getDate() + days);
+    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+  };
+  const weekEndKey = dateKeyAfter(7);
+  const renewalEndKey = dateKeyAfter(30);
+  const invoiceBalance = (item: (typeof outstandingInvoices)[number]) =>
+    Math.max(0, localValue(invoiceTotal(item), item.exchangeRate) - invoiceReceived(item.id));
+  const overdueInvoices = outstandingInvoices.filter(
+    (item) => item.status === 'Overdue' || (item.dueDate && item.dueDate < todayKey),
   );
-  const invoicePageCount = Math.max(1, Math.ceil(filteredInvoices.length / 3));
-  const safeInvoicePage = Math.min(invoicePage, invoicePageCount - 1);
-  const recentInvoices = filteredInvoices.slice(safeInvoicePage * 3, safeInvoicePage * 3 + 3);
-  const activity = [
-    ...rows.map((row) => ({
-      id: `project-${row.id}`,
-      title: row.project,
-      meta: `${row.currency} ${compactNumber(row.value)}`,
-      value: localValue(row.value, row.exchangeRate),
-      date: row.createdAt,
-      kind: 'income' as const,
-      section: 'projects' as Section,
-    })),
-    ...expenses.map((expense) => ({
-      id: `expense-${expense.id}`,
-      title: expense.description,
-      meta: expense.category,
-      value: localValue(expense.amount, expense.exchangeRate),
-      date: expense.date,
-      kind: 'outcome' as const,
-      section: 'expenses' as Section,
-    })),
-  ].toSorted((left, right) => right.date.localeCompare(left.date));
-  const activityPageCount = Math.max(1, Math.ceil(activity.length / 4));
-  const safeActivityPage = Math.min(activityPage, activityPageCount - 1);
-  const visibleActivity = activity.slice(safeActivityPage * 4, safeActivityPage * 4 + 4);
+  const dueSoonInvoices = outstandingInvoices.filter(
+    (item) =>
+      !overdueInvoices.includes(item) &&
+      item.dueDate &&
+      item.dueDate >= todayKey &&
+      item.dueDate <= weekEndKey,
+  );
+  const openTasks = office.events.filter(
+    (event) => event.type === 'Task' && !event.completed && event.date && event.date <= todayKey,
+  );
+  const lateTasks = openTasks.filter((event) => event.date < todayKey).length;
+  const upcomingRenewals = office.renewals.flatMap((item) =>
+    [item.domainDue, item.hostingDue].filter((date) => date && date <= renewalEndKey),
+  );
+  const lateRenewals = upcomingRenewals.filter((date) => date < todayKey).length;
+  const glance = [
+    {
+      id: 'overdue',
+      label: 'Overdue invoices',
+      count: overdueInvoices.length,
+      detail: overdueInvoices.length
+        ? `${compactMoney(overdueInvoices.reduce((sum, item) => sum + invoiceBalance(item), 0))} to collect`
+        : 'Nothing overdue',
+      tone: overdueInvoices.length ? 'urgent' : 'clear',
+      section: 'invoices' as Section,
+    },
+    {
+      id: 'due-soon',
+      label: 'Due this week',
+      count: dueSoonInvoices.length,
+      detail: dueSoonInvoices.length
+        ? `${compactMoney(dueSoonInvoices.reduce((sum, item) => sum + invoiceBalance(item), 0))} expected`
+        : 'No invoices due',
+      tone: dueSoonInvoices.length ? 'waiting' : 'clear',
+      section: 'invoices' as Section,
+    },
+    {
+      id: 'tasks',
+      label: 'Tasks today',
+      count: openTasks.length,
+      detail: openTasks.length
+        ? lateTasks
+          ? `${lateTasks} carried over from earlier`
+          : 'All due today'
+        : 'Nothing due today',
+      tone: lateTasks ? 'urgent' : openTasks.length ? 'waiting' : 'clear',
+      section: 'todos' as Section,
+    },
+    {
+      id: 'renewals',
+      label: 'Renewals · 30 days',
+      count: upcomingRenewals.length,
+      detail: upcomingRenewals.length
+        ? lateRenewals
+          ? `${lateRenewals} already past due`
+          : 'Domains and hosting'
+        : 'No renewals coming up',
+      tone: lateRenewals ? 'urgent' : upcomingRenewals.length ? 'waiting' : 'clear',
+      section: 'renewals' as Section,
+    },
+  ];
+
+  const dueLabel = (dueDate: string, overdue: boolean) => {
+    if (!dueDate) return overdue ? 'Overdue' : 'No due date';
+    const days = Math.round((new Date(`${dueDate}T00:00:00`).getTime() - now) / day);
+    if (days < 0 || overdue) {
+      const late = Math.max(0, -days);
+      return late ? `Overdue by ${late} ${late === 1 ? 'day' : 'days'}` : 'Overdue';
+    }
+    if (days === 0) return 'Due today';
+    return `Due in ${days} ${days === 1 ? 'day' : 'days'}`;
+  };
+  const overdueTotal = overdueInvoices.reduce((sum, item) => sum + invoiceBalance(item), 0);
+  const upcomingTotal = Math.max(0, outstandingTotal - overdueTotal);
+  const overdueShare = outstandingTotal ? Math.round((overdueTotal / outstandingTotal) * 100) : 0;
+  const collectList = outstandingInvoices
+    .map((item) => ({
+      item,
+      balance: invoiceBalance(item),
+      overdue: overdueInvoices.includes(item),
+    }))
+    .filter(({ balance }) => balance > 0)
+    .toSorted((left, right) =>
+      (left.item.dueDate || '9999').localeCompare(right.item.dueDate || '9999'),
+    );
+
+  const attentionCount = glance.reduce(
+    (sum, item) => sum + (item.tone === 'clear' ? 0 : item.count),
+    0,
+  );
 
   return (
     <div className="local-dashboard-page">
-      <PageHeading
-        eyebrow="OVERVIEW"
-        title="Finance dashboard"
-        subtitle="Projects, cash received and profitability at a glance."
-      >
-        <button className="button button-outline" onClick={() => onSection('projects')}>
-          <BriefcaseBusiness size={16} /> View projects
-        </button>
-        <button className="button button-primary" onClick={onAddProject}>
-          <Plus size={16} /> Add project
-        </button>
-      </PageHeading>
-      <div className="local-sheet-toolbar">
-        <FinanceMonthPicker month={month} onChange={onMonthChange} />
-      </div>
-      <section className="local-summary" aria-label="Finance totals">
-        <article>
-          <span>Active project value</span>
-          <strong title={projectMoney(activeProjectTotals.value)}>
-            {compactMoney(activeProjectTotals.value)}
-          </strong>
-          <small>
-            {activeProjects.length} active {activeProjects.length === 1 ? 'project' : 'projects'} ·
-            before discounts
-          </small>
-          <WalletCards size={18} />
-        </article>
-        <article className="income">
-          <span>Active project receipts</span>
-          <strong title={projectMoney(activeProjectTotals.received)}>
-            {compactMoney(activeProjectTotals.received)}
-          </strong>
-          <small>{collectionRate}% collected after discounts</small>
-          {totals.otherIncome !== 0 && (
-            <small title={projectMoney(totals.otherIncome)}>
-              Other income this month · {compactMoney(totals.otherIncome)}
-            </small>
-          )}
-          <ArrowUpRight size={18} />
-        </article>
-        <article className="outcome">
-          <span>Monthly costs</span>
-          <strong title={money(totalOutcome)}>{compactMoney(totalOutcome)}</strong>
-          <small>
-            {compactMoney(totals.work)} work · {compactMoney(totals.expenses)} expenses
-          </small>
-          <ArrowDownRight size={18} />
-        </article>
-        <article className="highlight">
-          <span>Estimated monthly profit</span>
-          <strong title={money(totals.net)}>{compactMoney(totals.net)}</strong>
-          <small>After all recorded costs</small>
-          <TrendingUp size={18} />
-        </article>
+      <header className="finance-overview">
+        <PageTitle>Dashboard</PageTitle>
+        <div className="finance-overview-controls">
+          <MonthStepper month={month} onChange={onMonthChange} />
+          <button className="button button-primary" onClick={onCreate}>
+            <Plus size={16} /> Create
+          </button>
+        </div>
+      </header>
+      <section className="dash-attention" aria-labelledby="dash-attention-title">
+        <header>
+          <h2 id="dash-attention-title">Needs attention</h2>
+          <span className={attentionCount ? 'is-busy' : 'is-clear'}>
+            {attentionCount ? `${attentionCount} to check` : 'All clear'}
+          </span>
+        </header>
+        <div className="dash-attention-list">
+          {glance.map(({ id, label, count, detail, tone, section }) => (
+            <button
+              key={id}
+              type="button"
+              className={`dash-attention-item ${tone}`}
+              onClick={() => onSection(section)}
+              aria-label={`${label}: ${count}. ${detail}. Open`}
+            >
+              <span className="dash-attention-count" aria-hidden="true">
+                {tone === 'clear' ? <Check size={15} strokeWidth={2.6} /> : count}
+              </span>
+              <span className="dash-attention-text">
+                <strong>{label}</strong>
+                <small>{detail}</small>
+              </span>
+              <ChevronRight className="dash-attention-arrow" size={16} aria-hidden="true" />
+            </button>
+          ))}
+        </div>
       </section>
-      <section className="local-dashboard-middle">
-        <article className="local-outstanding-card">
-          <div className="local-card-heading">
-            <div>
-              <Clock3 size={18} />
-              <div>
-                <strong>Outstanding client payments</strong>
-                <small>Invoices and payments that need attention</small>
-              </div>
-            </div>
-            <b>{actions.length}</b>
+      <section className="dash-month" aria-labelledby="dash-month-title">
+        <header>
+          <h2 id="dash-month-title">This month&apos;s money</h2>
+          <small>Active projects · {formatWorkspaceMonth(month)}</small>
+        </header>
+        <div className="dash-month-grid">
+          <div className="dash-kpi">
+            <span>Project value</span>
+            <strong title={projectMoney(activeProjectTotals.value)}>
+              {compactMoney(activeProjectTotals.value)}
+            </strong>
+            <small>
+              {activeProjects.length} active {activeProjects.length === 1 ? 'project' : 'projects'}
+            </small>
           </div>
-          <div className="local-outstanding-total">
+          <div className="dash-kpi">
+            <span>Received</span>
+            <strong title={projectMoney(activeProjectTotals.received)}>
+              {compactMoney(activeProjectTotals.received)}
+            </strong>
+            <div
+              className="dash-meter"
+              role="meter"
+              aria-label="Collected"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={collectionRate}
+            >
+              <i style={{ width: `${collectionRate}%` }} />
+            </div>
+            <small>
+              {collectionRate}% collected
+              {totals.otherIncome !== 0 && (
+                <span title={projectMoney(totals.otherIncome)}>
+                  {' '}
+                  · +{compactMoney(totals.otherIncome)} other
+                </span>
+              )}
+            </small>
+          </div>
+          <div className="dash-kpi">
+            <span>Costs</span>
+            <strong title={money(totalOutcome)}>{compactMoney(totalOutcome)}</strong>
+            <small>
+              Work {compactNumber(totals.work)} · Expenses {compactNumber(totals.expenses)}
+            </small>
+          </div>
+          <div className={`dash-kpi dash-kpi-result ${totals.net < 0 ? 'is-loss' : 'is-gain'}`}>
+            <span>{totals.net < 0 ? 'Estimated loss' : 'Estimated profit'}</span>
+            <strong title={money(totals.net)}>
+              {totals.net < 0 ? <ArrowDownRight size={20} /> : <ArrowUpRight size={20} />}
+              {compactMoney(totals.net)}
+            </strong>
+            <small>Value after discounts − costs</small>
+          </div>
+        </div>
+      </section>
+      <section className="dash-row dash-row-main">
+        <article className="dash-panel dash-collect">
+          <header className="dash-panel-head">
+            <div>
+              <h2>Money to collect</h2>
+              <p>Unpaid invoice balances</p>
+            </div>
+            <button className="dash-link" onClick={() => onSection('invoices')}>
+              Invoices <ArrowUpRight size={14} />
+            </button>
+          </header>
+          <div className="dash-collect-total">
             <strong title={money(outstandingTotal)}>{compactMoney(outstandingTotal)}</strong>
             <span>
-              {outstandingInvoices.length} invoice{outstandingInvoices.length === 1 ? '' : 's'}
-              {outstandingClientCount ? ` from ${outstandingClientCount} clients` : ''}
+              {collectList.length} unpaid {collectList.length === 1 ? 'invoice' : 'invoices'}
+              {outstandingClientCount
+                ? ` · ${outstandingClientCount} ${outstandingClientCount === 1 ? 'client' : 'clients'}`
+                : ''}
             </span>
-            <button
-              className="button button-outline local-attention-open"
-              aria-label="Open attention center"
-              title="Open attention center"
-              onClick={() => onSection('attention')}
-            >
-              View <ArrowUpRight size={15} />
-            </button>
           </div>
-          {actions.length ? (
-            <div className="local-attention-preview">
-              {actions.slice(0, 2).map((item) => (
-                <button key={item.id} onClick={() => onSection(item.section)}>
-                  <i className={item.tone} />
-                  <span>
-                    <strong>{item.title}</strong>
-                    <small>{item.meta}</small>
-                  </span>
-                </button>
-              ))}
-            </div>
-          ) : (
-            <div className="local-action-empty">
-              <ShieldCheck size={19} /> Everything is up to date.
-            </div>
-          )}
-        </article>
-        <article className="local-recent-invoices-card">
-          <div className="local-card-heading">
-            <div>
-              <FileText size={18} />
-              <div>
-                <strong>Recent invoices</strong>
-                <small>Latest billing activity and payment status</small>
+          {outstandingTotal > 0 && (
+            <>
+              <div className="dash-split-bar" aria-hidden="true">
+                <i className="overdue" style={{ width: `${overdueShare}%` }} />
+                <i className="upcoming" style={{ width: `${100 - overdueShare}%` }} />
               </div>
-            </div>
-            <button className="local-card-link" onClick={() => onSection('invoices')}>
-              View all <ArrowUpRight size={14} />
-            </button>
-          </div>
-          <div className="local-invoice-filters">
-            {['All', 'Paid', 'Partial', 'Sent', 'Pending', 'Overdue'].map((status) => (
-              <button
-                key={status}
-                className={invoiceFilter === status ? 'active' : ''}
-                aria-pressed={invoiceFilter === status}
-                onClick={() => {
-                  setInvoiceFilter(status);
-                  setInvoicePage(0);
-                }}
-              >
-                {status}
-              </button>
-            ))}
-          </div>
-          <div className="local-invoice-preview-list">
-            {recentInvoices.length ? (
-              recentInvoices.map((invoice) => (
-                <div className="local-invoice-preview-row" key={invoice.id}>
-                  <button
-                    className="local-invoice-preview-main"
-                    onClick={() => onInvoiceView(invoice.id)}
-                  >
+              <dl className="dash-split-legend">
+                <div>
+                  <dt>
+                    <i className="overdue" /> Overdue
+                  </dt>
+                  <dd title={money(overdueTotal)}>{compactMoney(overdueTotal)}</dd>
+                </div>
+                <div>
+                  <dt>
+                    <i className="upcoming" /> Not yet due
+                  </dt>
+                  <dd title={money(upcomingTotal)}>{compactMoney(upcomingTotal)}</dd>
+                </div>
+              </dl>
+            </>
+          )}
+          {collectList.length ? (
+            <ul className="dash-collect-list">
+              {collectList.slice(0, 3).map(({ item, balance, overdue }) => (
+                <li key={item.id}>
+                  <button onClick={() => onInvoiceView(item.id)}>
                     <span>
-                      <strong>{invoice.number}</strong>
+                      <strong>{item.number}</strong>
                       <small>
-                        {(invoice.clientId && clientNames.get(invoice.clientId)) ??
-                          'Unknown client'}{' '}
-                        · {shortDate(invoice.dueDate)}
+                        {(item.clientId && clientNames.get(item.clientId)) || 'Unknown client'}
+                      </small>
+                    </span>
+                    <span className="dash-collect-amount">
+                      <b title={money(balance)}>{compactMoney(balance)}</b>
+                      <small className={overdue ? 'is-overdue' : 'is-upcoming'}>
+                        {dueLabel(item.dueDate, overdue)}
                       </small>
                     </span>
                   </button>
-                  <StatusSelect
-                    className={`office-status local-invoice-status ${invoice.status.toLowerCase()}`}
-                    aria-label={`Status for ${invoice.number}`}
-                    value={invoice.statusOverride ?? automaticInvoiceStatus}
-                    displayLabel={invoice.status}
-                    onChange={(event) => onInvoiceStatusChange(invoice.id, event.target.value)}
-                  >
-                    <option value={automaticInvoiceStatus}>
-                      {invoice.statusOverride ? 'Auto' : `Auto · ${invoice.status}`}
-                    </option>
-                    {invoiceStatuses.map((status) => (
-                      <option key={status}>{status}</option>
-                    ))}
-                  </StatusSelect>
-                  <b>
-                    {invoice.currency} {compactNumber(invoiceTotal(invoice))}
-                  </b>
-                  <span className="local-invoice-preview-actions">
-                    <button
-                      title="View invoice"
-                      aria-label={`View ${invoice.number}`}
-                      onClick={() => onInvoiceView(invoice.id)}
-                    >
-                      <Eye size={14} />
-                    </button>
-                    <button
-                      title="Edit invoice"
-                      aria-label={`Edit ${invoice.number}`}
-                      onClick={() => onInvoiceEdit(invoice.id)}
-                    >
-                      <Pencil size={14} />
-                    </button>
-                    <button
-                      className="delete"
-                      title="Delete invoice"
-                      aria-label={`Delete ${invoice.number}`}
-                      onClick={() => onInvoiceDelete(invoice.id)}
-                    >
-                      <Trash2 size={14} />
-                    </button>
-                  </span>
-                </div>
-              ))
-            ) : (
-              <p className="local-invoice-empty">No {invoiceFilter.toLowerCase()} invoices.</p>
-            )}
-          </div>
-          {invoicePageCount > 1 && (
-            <div className="local-invoice-pagination">
-              <button
-                disabled={safeInvoicePage === 0}
-                onClick={() => setInvoicePage((page) => Math.max(0, page - 1))}
-              >
-                Previous
-              </button>
-              <span>
-                {safeInvoicePage + 1} / {invoicePageCount}
-              </span>
-              <button
-                disabled={safeInvoicePage + 1 >= invoicePageCount}
-                onClick={() => setInvoicePage((page) => Math.min(invoicePageCount - 1, page + 1))}
-              >
-                Next
-              </button>
-            </div>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="dash-empty">
+              <ShieldCheck size={18} /> Every invoice is paid.
+            </p>
           )}
-          <div className="local-invoice-summary">
-            <span>
-              <small>Total invoices</small>
-              <strong>{invoiceDocuments.length}</strong>
-            </span>
-            <span>
-              <small>Open</small>
-              <strong>{openInvoices.length}</strong>
-            </span>
-            <span>
-              <small>Outstanding</small>
-              <strong>{compactMoney(outstandingTotal)}</strong>
-            </span>
-          </div>
         </article>
-      </section>
-      <section className="local-dashboard-lower">
-        <article className="local-project-finance-card">
-          <div className="local-card-heading">
+        <article className="dash-panel dash-projects">
+          <header className="dash-panel-head">
             <div>
-              <BriefcaseBusiness size={18} />
-              <div>
-                <strong>Active projects</strong>
-                <small>Project balances for {formatWorkspaceMonth(month)}</small>
-              </div>
+              <h2>Active projects</h2>
+              <p>How much of each project is collected · {formatWorkspaceMonth(month)}</p>
             </div>
-            <button className="local-card-link" onClick={() => onSection('projects')}>
+            <button className="dash-link" onClick={() => onSection('projects')}>
               View all <ArrowUpRight size={14} />
             </button>
-          </div>
-          <div className="local-project-preview-head" aria-hidden="true">
-            <span>#</span>
-            <span>Project</span>
-            <span>Value</span>
-            <span>Received</span>
-            <span>Balance</span>
-            <span>Status</span>
-          </div>
-          <div className="local-project-preview-list">
-            {activeProjects.slice(0, 4).map((row, index) => {
-              const value = localValue(row.value, row.exchangeRate);
-              const received = row.receivedLkr ?? localValue(row.advance, row.exchangeRate);
-              const balance = projectBalance(row);
-              const projectRate = row.exchangeRate || 1;
-              return (
-                <button key={row.id} onClick={() => onProjectView(row.id)}>
-                  <span>{String(index + 1).padStart(2, '0')}</span>
-                  <span>
-                    <strong>{row.project}</strong>
-                    <small>{clientNames.get(row.clientId) ?? 'No client'}</small>
-                  </span>
-                  <b title={money(value)}>
-                    <span>{projectMoney(row.value, row.currency)}</span>
-                    {row.currency !== 'LKR' && <small>{projectMoney(value)}</small>}
-                  </b>
-                  <b className="positive" title={money(received)}>
-                    <span>{projectMoney(received / projectRate, row.currency)}</span>
-                    {row.currency !== 'LKR' && <small>{projectMoney(received)}</small>}
-                  </b>
-                  <b
-                    className={balance.lkr < 0 ? 'negative' : 'positive'}
-                    title={money(balance.lkr)}
+          </header>
+          {activeProjects.length ? (
+            <div className="dash-project-table" role="table" aria-label="Active projects">
+              <div className="dash-project-head" role="row">
+                <span role="columnheader">Project</span>
+                <span role="columnheader">Value</span>
+                <span role="columnheader">Collected</span>
+                <span role="columnheader">To collect</span>
+                <span role="columnheader">Status</span>
+              </div>
+              {activeProjects.slice(0, 5).map((row) => {
+                const rate = row.exchangeRate || 1;
+                const valueLkr = projectValueAfterDiscount(row) * rate;
+                const receivedLkr = row.receivedLkr ?? localValue(row.advance, rate);
+                const toCollectLkr = Math.max(0, valueLkr - receivedLkr);
+                const share = valueLkr
+                  ? Math.min(100, Math.round((receivedLkr / valueLkr) * 100))
+                  : 0;
+                return (
+                  <button
+                    key={row.id}
+                    className="dash-project-row"
+                    role="row"
+                    onClick={() => onProjectView(row.id)}
                   >
-                    <span>{projectMoney(balance.original, row.currency)}</span>
-                    {row.currency !== 'LKR' && <small>{projectMoney(balance.lkr)}</small>}
-                  </b>
-                  <em className={row.status.toLowerCase()}>{row.status}</em>
-                </button>
-              );
-            })}
-            {!activeProjects.length && (
-              <div className="local-empty-activity">No active projects for this month.</div>
-            )}
-          </div>
-        </article>
-        <article className="local-activity-card">
-          <div className="local-card-heading">
-            <div>
-              <RefreshCw size={18} />
-              <div>
-                <strong>Recent activity</strong>
-                <small>Latest projects and expenses</small>
-              </div>
+                    <span role="cell" className="dash-project-name">
+                      <strong>{row.project}</strong>
+                      <small>{clientNames.get(row.clientId) ?? 'No client'}</small>
+                    </span>
+                    <span role="cell" className="dash-money">
+                      <b title={money(valueLkr)}>
+                        {compactCurrency(valueLkr / rate, row.currency)}
+                      </b>
+                      {row.currency !== 'LKR' && <small>{compactMoney(valueLkr)}</small>}
+                    </span>
+                    <span role="cell" className="dash-progress-cell">
+                      <span className="dash-progress-text">
+                        <b title={money(receivedLkr)}>
+                          {compactCurrency(receivedLkr / rate, row.currency)}
+                        </b>
+                        <small>{share}%</small>
+                      </span>
+                      <span className="dash-progress" aria-hidden="true">
+                        <i style={{ width: `${share}%` }} />
+                      </span>
+                    </span>
+                    <span role="cell" className="dash-money">
+                      <b
+                        className={toCollectLkr ? 'is-due' : 'is-done'}
+                        title={money(toCollectLkr)}
+                      >
+                        {toCollectLkr ? compactCurrency(toCollectLkr / rate, row.currency) : 'Done'}
+                      </b>
+                      {row.currency !== 'LKR' && toCollectLkr > 0 && (
+                        <small>{compactMoney(toCollectLkr)}</small>
+                      )}
+                    </span>
+                    <span role="cell">
+                      <em className={`dash-status ${row.status.toLowerCase()}`}>{row.status}</em>
+                    </span>
+                  </button>
+                );
+              })}
             </div>
-          </div>
-          <div className="local-activity-list">
-            {visibleActivity.map((item) => (
-              <button key={item.id} onClick={() => onSection(item.section)}>
-                <span className={item.kind}>
-                  {item.kind === 'income' ? (
-                    <BriefcaseBusiness size={15} />
-                  ) : (
-                    <ReceiptText size={15} />
-                  )}
-                </span>
-                <div>
-                  <strong>{item.title}</strong>
-                  <small>{item.meta}</small>
-                </div>
-                <b className={item.kind === 'outcome' ? 'negative' : ''} title={money(item.value)}>
-                  {item.kind === 'outcome' ? '−' : ''}
-                  {compactMoney(item.value)}
-                </b>
-              </button>
-            ))}
-            {!rows.length && !expenses.length && (
-              <div className="local-empty-activity">
-                <BriefcaseBusiness size={24} />
-                <p>Add a project or expense to see activity here.</p>
-              </div>
-            )}
-          </div>
-          {activityPageCount > 1 && (
-            <div className="local-invoice-pagination">
-              <button
-                disabled={safeActivityPage === 0}
-                onClick={() => setActivityPage((page) => Math.max(0, page - 1))}
-              >
-                Previous
-              </button>
-              <span>
-                {safeActivityPage + 1} / {activityPageCount}
-              </span>
-              <button
-                disabled={safeActivityPage + 1 >= activityPageCount}
-                onClick={() => setActivityPage((page) => Math.min(activityPageCount - 1, page + 1))}
-              >
-                Next
-              </button>
-            </div>
+          ) : (
+            <p className="dash-empty">No active projects for this month.</p>
           )}
         </article>
       </section>
@@ -3630,7 +3619,7 @@ function ProjectTable({
         <span>Value</span>
         <span>Received</span>
         <span>Work cost</span>
-        <span>Balance</span>
+        <span>To collect</span>
         <span>Status</span>
         <span>Actions</span>
       </div>
@@ -3640,7 +3629,7 @@ function ProjectTable({
           const workCost = row.workDue + row.workPaid;
           const received = row.receivedLkr ?? localValue(row.advance, row.exchangeRate);
           const workCostLkr = localValue(workCost, row.exchangeRate);
-          const balance = projectBalance(row);
+          const toCollect = projectToCollect(row);
           const netValueLkr = localValue(projectValueAfterDiscount(row), row.exchangeRate);
           const progress =
             row.status === 'Paid'
@@ -3685,9 +3674,13 @@ function ProjectTable({
                   <strong>{projectMoney(workCost, row.currency)}</strong>
                   {row.currency !== 'LKR' && <small>{projectMoney(workCostLkr)}</small>}
                 </div>
-                <div className={`local-project-value ${balance.lkr < 0 ? 'negative' : 'profit'}`}>
-                  <strong>{projectMoney(balance.original, row.currency)}</strong>
-                  {row.currency !== 'LKR' && <small>{projectMoney(balance.lkr)}</small>}
+                <div className={`local-project-value ${toCollect.lkr > 0 ? 'due' : 'profit'}`}>
+                  <strong>
+                    {toCollect.lkr > 0 ? projectMoney(toCollect.original, row.currency) : 'Done'}
+                  </strong>
+                  {row.currency !== 'LKR' && toCollect.lkr > 0 && (
+                    <small>{projectMoney(toCollect.lkr)}</small>
+                  )}
                 </div>
               </div>
               <div className="local-project-status">
@@ -3918,10 +3911,10 @@ function ProjectTable({
                           </label>
                         </div>
                       </fieldset>
-                      <div className="local-project-edit-summary" aria-label="Project balance">
-                        <span>Current balance</span>
-                        <strong>{compactCurrency(balance.original, row.currency)}</strong>
-                        <small>{money(balance.lkr)}</small>
+                      <div className="local-project-edit-summary" aria-label="Amount to collect">
+                        <span>To collect</span>
+                        <strong>{compactCurrency(toCollect.original, row.currency)}</strong>
+                        <small>{money(toCollect.lkr)}</small>
                       </div>
                       <div className="local-modal-actions">
                         <button
@@ -3977,8 +3970,8 @@ function ProjectTable({
           <strong>{projectMoney(totals.work)}</strong>
         </div>
         <div>
-          <span>Balance</span>
-          <strong>{projectMoney(totals.balance)}</strong>
+          <span>To collect</span>
+          <strong>{projectMoney(totals.toCollect)}</strong>
         </div>
       </footer>
     </section>
@@ -3995,81 +3988,128 @@ function ClientForm({
   onSubmit: (event: React.FormEvent) => void;
 }) {
   return (
-    <form className="local-client-form" onSubmit={onSubmit}>
-      <fieldset className="form-section client-details-section">
-        <legend>
-          <span>1</span> Client details
-        </legend>
-        <div className="form-section-grid">
-          {(['name', 'company', 'email', 'phone'] as const).map((field) => (
-            <label key={field}>
-              <span>
-                {field === 'name' ? 'Client name *' : field[0].toUpperCase() + field.slice(1)}
-              </span>
-              <input
-                autoFocus={field === 'name'}
-                required={field === 'name'}
-                type={field === 'email' ? 'email' : field === 'phone' ? 'tel' : 'text'}
-                autoComplete={
-                  field === 'name'
-                    ? 'name'
-                    : field === 'company'
-                      ? 'organization'
-                      : field === 'email'
-                        ? 'email'
-                        : 'tel'
-                }
-                inputMode={field === 'email' ? 'email' : field === 'phone' ? 'tel' : undefined}
-                value={draft[field]}
-                onChange={(event) => setDraft({ ...draft, [field]: event.target.value })}
-                placeholder={
-                  field === 'name'
-                    ? 'Full name'
-                    : field === 'company'
-                      ? 'Company name'
-                      : field === 'email'
-                        ? 'client@example.com'
-                        : 'Phone number'
-                }
-              />
-            </label>
-          ))}
-          <label className="wide">
-            <span>Country</span>
-            <select
-              autoComplete="country-name"
-              value={draft.country}
-              onChange={(event) => setDraft({ ...draft, country: event.target.value })}
-            >
-              {countries.map((country) => (
-                <option key={country} value={country}>
-                  {countryFlags[country]} {country}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            <span>Next follow-up</span>
-            <input
-              type="date"
-              value={draft.followUpDate}
-              onChange={(event) => setDraft({ ...draft, followUpDate: event.target.value })}
-            />
-          </label>
-          <label>
-            <span>Client note</span>
-            <input
-              value={draft.notes}
-              onChange={(event) => setDraft({ ...draft, notes: event.target.value })}
-              placeholder="Next step or useful context"
-            />
-          </label>
-        </div>
-      </fieldset>
-      <button className="button button-primary" type="submit">
-        <Plus size={16} /> Save client
-      </button>
+    <form className="client-sheet" onSubmit={onSubmit}>
+      <ClientFields
+        values={draft}
+        onChange={(field, value) => setDraft({ ...draft, [field]: value })}
+        autoFocus
+      />
+      <footer className="client-sheet-actions">
+        <button className="button button-primary" type="submit" disabled={!draft.name.trim()}>
+          <Plus size={16} /> Add client
+        </button>
+      </footer>
     </form>
+  );
+}
+
+type ClientFieldValues = Pick<
+  LocalClient,
+  'name' | 'company' | 'email' | 'phone' | 'country' | 'address' | 'followUpDate' | 'notes'
+>;
+
+/** The client fields, shared by the add form and the edit sheet so both stay identical. */
+function ClientFields({
+  values,
+  onChange,
+  autoFocus = false,
+}: {
+  values: ClientFieldValues;
+  onChange: (field: keyof ClientFieldValues, value: string) => void;
+  autoFocus?: boolean;
+}) {
+  return (
+    <div className="client-sheet-fields">
+      <div className="client-sheet-group">
+        <label>
+          <span>Company / business</span>
+          <input
+            autoFocus={autoFocus}
+            autoComplete="organization"
+            value={values.company}
+            onChange={(event) => onChange('company', event.target.value)}
+            placeholder="Company name"
+          />
+        </label>
+        <label>
+          <span>Contact name *</span>
+          <input
+            required
+            autoComplete="name"
+            value={values.name}
+            onChange={(event) => onChange('name', event.target.value)}
+            placeholder="Full name"
+          />
+        </label>
+      </div>
+      <div className="client-sheet-group">
+        <label>
+          <span>Email</span>
+          <input
+            type="email"
+            inputMode="email"
+            autoComplete="email"
+            value={values.email}
+            onChange={(event) => onChange('email', event.target.value)}
+            placeholder="client@example.com"
+          />
+        </label>
+        <label>
+          <span>Phone</span>
+          <input
+            type="tel"
+            inputMode="tel"
+            autoComplete="tel"
+            value={values.phone}
+            onChange={(event) => onChange('phone', event.target.value)}
+            placeholder="+94 77 000 0000"
+          />
+        </label>
+      </div>
+      <div className="client-sheet-group">
+        <label>
+          <span>Country</span>
+          <select
+            autoComplete="country-name"
+            value={values.country}
+            onChange={(event) => onChange('country', event.target.value)}
+          >
+            {countries.map((country) => (
+              <option key={country} value={country}>
+                {countryFlags[country]} {country}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          <span>Next follow-up</span>
+          <input
+            type="date"
+            value={values.followUpDate ?? ''}
+            onChange={(event) => onChange('followUpDate', event.target.value)}
+          />
+        </label>
+      </div>
+      <label className="client-sheet-wide">
+        <span>Billing address</span>
+        <textarea
+          rows={2}
+          autoComplete="street-address"
+          value={values.address ?? ''}
+          onChange={(event) => onChange('address', event.target.value)}
+          placeholder="Street, city — shown on invoices"
+        />
+      </label>
+      <label className="client-sheet-wide">
+        <span>Note</span>
+        <textarea
+          rows={2}
+          value={values.notes ?? ''}
+          onChange={(event) => onChange('notes', event.target.value)}
+          placeholder="Next step or useful context"
+        />
+      </label>
+    </div>
   );
 }
 
@@ -4091,11 +4131,56 @@ function ClientList({
   const [editingId, setEditingId] = useState('');
   const [selectedId, setSelectedId] = useState('');
   const [page, setPage] = useState(0);
-  const pageCount = Math.max(1, Math.ceil(clients.length / 10));
+  const [clientQuery, setClientQuery] = useState('');
+  const [removingId, setRemovingId] = useState('');
+  const todayKey = today();
+  const clientStats = new Map(
+    clients.map((client) => {
+      const clientRows = rows.filter((row) => row.clientId === client.id);
+      return [
+        client.id,
+        {
+          projects: clientRows.length,
+          value: clientRows.reduce(
+            (sum, row) => sum + localValue(projectValueAfterDiscount(row), row.exchangeRate),
+            0,
+          ),
+          toCollect: clientRows.reduce((sum, row) => sum + projectToCollect(row).lkr, 0),
+        },
+      ];
+    }),
+  );
+  const normalizedQuery = clientQuery.trim().toLowerCase();
+  const visibleClients = clients
+    .filter(
+      (client) =>
+        !normalizedQuery ||
+        [client.company, client.name, client.email, client.phone, client.country]
+          .join(' ')
+          .toLowerCase()
+          .includes(normalizedQuery),
+    )
+    .toSorted((left, right) =>
+      (left.company.trim() || left.name).localeCompare(right.company.trim() || right.name),
+    );
+  const pageCount = Math.max(1, Math.ceil(visibleClients.length / 10));
   const safePage = Math.min(page, pageCount - 1);
-  const pageClients = clients.slice(safePage * 10, safePage * 10 + 10);
+  const pageClients = visibleClients.slice(safePage * 10, safePage * 10 + 10);
+  const totalValue = [...clientStats.values()].reduce((sum, item) => sum + item.value, 0);
+  const totalToCollect = [...clientStats.values()].reduce((sum, item) => sum + item.toCollect, 0);
+  const followUpsDue = clients.filter(
+    (client) => client.followUpDate && client.followUpDate <= todayKey,
+  ).length;
   const [workspaceTab, setWorkspaceTab] = useState<'overview' | 'billing' | 'activity'>('overview');
   const selected = clients.find((client) => client.id === selectedId);
+  useEffect(() => {
+    if (!selectedId) return;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setSelectedId('');
+    };
+    window.addEventListener('keydown', closeOnEscape);
+    return () => window.removeEventListener('keydown', closeOnEscape);
+  }, [selectedId]);
   const selectedRows = rows.filter((row) => row.clientId === selectedId);
   const selectedDocuments = office.documents.filter((item) => item.clientId === selectedId);
   const selectedInvoiceIds = new Set(selectedDocuments.map((item) => item.id));
@@ -4132,79 +4217,163 @@ function ClientList({
     );
   return (
     <>
-      <section className="local-client-grid">
-        {pageClients.map((client) => {
-          const clientRows = rows.filter((row) => row.clientId === client.id);
-          const value = clientRows.reduce(
-            (sum, row) => sum + localValue(row.value, row.exchangeRate),
-            0,
-          );
-          return (
-            <article className="local-client-card" key={client.id}>
-              <div className="local-client-avatar">
-                {(client.company.trim() || client.name).slice(0, 2).toUpperCase()}
-              </div>
-              <div className="local-client-details">
-                <h2>{client.company.trim() || client.name}</h2>
-                <div className="local-client-meta">
-                  <span className="local-client-country-display">
-                    {countryFlags[client.country] ?? '🌐'} {client.country || 'Country not set'}
-                  </span>
-                  {client.followUpDate ? (
-                    <span
-                      className={`local-client-follow-up ${client.followUpDate <= today() ? 'due' : ''}`}
-                    >
-                      <Clock3 size={12} /> {client.followUpDate <= today() ? 'Follow up' : 'Next'}{' '}
-                      {shortDate(client.followUpDate, false)}
-                    </span>
-                  ) : null}
-                </div>
-              </div>
-              <div className="local-client-stats">
-                <span>
-                  <small>Projects</small>
-                  <strong>{clientRows.length}</strong>
-                </span>
-                <span>
-                  <small>Total value</small>
-                  <strong title={money(value)}>{compactMoney(value)}</strong>
-                </span>
-              </div>
-              <div className="local-client-actions">
-                <button
-                  className="local-row-action neutral"
-                  aria-label={`View ${client.name}`}
-                  onClick={() => {
-                    setSelectedId(client.id);
-                    setEditingId('');
-                    setWorkspaceTab('overview');
-                  }}
-                >
-                  <Eye size={16} />
-                </button>
-                <button
-                  className="local-row-action neutral"
-                  aria-label={`Edit ${client.name}`}
-                  onClick={() => {
-                    setSelectedId(client.id);
-                    setEditingId(client.id);
-                    setWorkspaceTab('overview');
-                  }}
-                >
-                  <Pencil size={16} />
-                </button>
-                <button
-                  className="local-delete"
-                  aria-label={`Remove ${client.name}`}
-                  onClick={() => onRemove(client.id)}
-                >
-                  <Trash2 size={16} />
-                </button>
-              </div>
-            </article>
-          );
-        })}
+      <section className="office-metrics client-metrics" aria-label="Client totals">
+        <article className="office-metric">
+          <span>Clients</span>
+          <strong>{clients.length}</strong>
+        </article>
+        <article className="office-metric">
+          <span>Project value</span>
+          <strong title={money(totalValue)}>{compactMoney(totalValue)}</strong>
+        </article>
+        <article className="office-metric amber">
+          <span>To collect</span>
+          <strong className="client-due" title={money(totalToCollect)}>
+            {compactMoney(totalToCollect)}
+          </strong>
+        </article>
+        <article className="office-metric">
+          <span>Follow-ups due</span>
+          <strong className={followUpsDue ? 'client-due' : ''}>{followUpsDue}</strong>
+        </article>
       </section>
+      <section className="client-directory" aria-label="Client list">
+        <div className="client-directory-toolbar">
+          <label className="client-directory-search">
+            <Search size={16} aria-hidden="true" />
+            <input
+              type="search"
+              value={clientQuery}
+              onChange={(event) => {
+                setClientQuery(event.target.value);
+                setPage(0);
+              }}
+              placeholder="Search name, email, phone or country"
+              aria-label="Search clients"
+            />
+          </label>
+          <span>
+            {visibleClients.length} {visibleClients.length === 1 ? 'client' : 'clients'}
+          </span>
+        </div>
+        <div className="client-directory-head" aria-hidden="true">
+          <span>Client</span>
+          <span>Contact</span>
+          <span>Projects</span>
+          <span>Project value</span>
+          <span>To collect</span>
+          <span>Follow-up</span>
+          <span />
+        </div>
+        {pageClients.length ? (
+          pageClients.map((client) => {
+            const stats = clientStats.get(client.id) ?? { projects: 0, value: 0, toCollect: 0 };
+            const title = client.company.trim() || client.name;
+            const followUpDue = !!client.followUpDate && client.followUpDate <= todayKey;
+            const openClient = () => {
+              setSelectedId(client.id);
+              setEditingId('');
+              setWorkspaceTab('overview');
+            };
+            return (
+              <article className="client-directory-row" key={client.id}>
+                <button className="client-directory-main" onClick={openClient}>
+                  <span className="client-directory-avatar" aria-hidden="true">
+                    {title.slice(0, 2).toUpperCase()}
+                  </span>
+                  <span className="client-directory-name">
+                    <strong>{title}</strong>
+                    <small>
+                      {countryFlags[client.country] ?? '🌐'} {client.country || 'Country not set'}
+                    </small>
+                  </span>
+                </button>
+                <span className="client-directory-contact" data-label="Contact">
+                  <b>{client.company.trim() ? client.name : client.email || '—'}</b>
+                  <small>
+                    {(client.company.trim() ? client.email : '') || client.phone || 'No email'}
+                  </small>
+                </span>
+                <span className="client-directory-num" data-label="Projects">
+                  {stats.projects}
+                </span>
+                <span className="client-directory-num" data-label="Project value">
+                  <b title={money(stats.value)}>{compactMoney(stats.value)}</b>
+                </span>
+                <span className="client-directory-num" data-label="To collect">
+                  <b
+                    className={stats.toCollect ? 'client-due' : 'client-clear'}
+                    title={money(stats.toCollect)}
+                  >
+                    {stats.toCollect
+                      ? compactMoney(stats.toCollect)
+                      : stats.projects
+                        ? 'Paid'
+                        : '—'}
+                  </b>
+                </span>
+                <span className="client-directory-follow" data-label="Follow-up">
+                  {client.followUpDate ? (
+                    <em className={followUpDue ? 'due' : ''}>
+                      <Clock3 size={12} /> {shortDate(client.followUpDate, false)}
+                    </em>
+                  ) : (
+                    <small>—</small>
+                  )}
+                </span>
+                <span className="client-directory-actions">
+                  <button aria-label={`View ${client.name}`} title="View" onClick={openClient}>
+                    <Eye size={16} />
+                  </button>
+                  <button
+                    aria-label={`Edit ${client.name}`}
+                    title="Edit"
+                    onClick={() => {
+                      setSelectedId(client.id);
+                      setEditingId(client.id);
+                      setWorkspaceTab('overview');
+                    }}
+                  >
+                    <Pencil size={16} />
+                  </button>
+                  <button
+                    className="danger"
+                    aria-label={`Remove ${client.name}`}
+                    title="Remove"
+                    onClick={() => setRemovingId(client.id)}
+                  >
+                    <Trash2 size={16} />
+                  </button>
+                </span>
+              </article>
+            );
+          })
+        ) : (
+          <p className="client-directory-empty">No clients match “{clientQuery}”.</p>
+        )}
+      </section>
+      {(() => {
+        const removing = clients.find((client) => client.id === removingId);
+        if (!removing) return null;
+        const linked = clientStats.get(removing.id)?.projects ?? 0;
+        return (
+          <ConfirmDialog
+            title={`Delete ${removing.company.trim() || removing.name}?`}
+            description={
+              linked
+                ? `This removes the client. Their ${linked} ${linked === 1 ? 'project stays' : 'projects stay'} in Projects but will show “No client”. This can't be undone.`
+                : "This removes the client and their contact details. This can't be undone."
+            }
+            confirmLabel="Delete client"
+            onCancel={() => setRemovingId('')}
+            onConfirm={() => {
+              onRemove(removing.id);
+              setRemovingId('');
+              if (selectedId === removing.id) setSelectedId('');
+            }}
+          />
+        );
+      })()}
       {pageCount > 1 ? (
         <div className="local-invoice-pagination standalone">
           <button disabled={safePage === 0} onClick={() => setPage((value) => value - 1)}>
@@ -4249,75 +4418,22 @@ function ClientList({
               </button>
             </header>
             {editingId === selected.id ? (
-              <div className="local-client-editor modal-editor">
-                <label>
-                  <span>Name</span>
-                  <input
-                    value={selected.name}
-                    onChange={(event) => onUpdate(selected.id, { name: event.target.value })}
-                  />
-                </label>
-                <label>
-                  <span>Company / business</span>
-                  <input
-                    value={selected.company}
-                    onChange={(event) => onUpdate(selected.id, { company: event.target.value })}
-                  />
-                </label>
-                <label>
-                  <span>Email</span>
-                  <input
-                    type="email"
-                    value={selected.email}
-                    onChange={(event) => onUpdate(selected.id, { email: event.target.value })}
-                  />
-                </label>
-                <label>
-                  <span>Phone</span>
-                  <input
-                    value={selected.phone}
-                    onChange={(event) => onUpdate(selected.id, { phone: event.target.value })}
-                  />
-                </label>
-                <label>
-                  <span>Country</span>
-                  <select
-                    value={selected.country}
-                    onChange={(event) => onUpdate(selected.id, { country: event.target.value })}
+              <div className="client-sheet">
+                <ClientFields
+                  values={selected}
+                  onChange={(field, value) => onUpdate(selected.id, { [field]: value })}
+                />
+                <footer className="client-sheet-actions">
+                  <small>Changes save as you type.</small>
+                  <button
+                    className="button button-primary"
+                    type="button"
+                    disabled={!selected.name.trim()}
+                    onClick={() => setEditingId('')}
                   >
-                    {countries.map((country) => (
-                      <option key={country} value={country}>
-                        {countryFlags[country]} {country}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label>
-                  <span>Next follow-up</span>
-                  <input
-                    type="date"
-                    value={selected.followUpDate ?? ''}
-                    onChange={(event) =>
-                      onUpdate(selected.id, { followUpDate: event.target.value })
-                    }
-                  />
-                </label>
-                <label className="wide">
-                  <span>Client note</span>
-                  <textarea
-                    rows={3}
-                    value={selected.notes ?? ''}
-                    onChange={(event) => onUpdate(selected.id, { notes: event.target.value })}
-                    placeholder="Next step or useful context"
-                  />
-                </label>
-                <button
-                  className="button button-primary"
-                  type="button"
-                  onClick={() => setEditingId('')}
-                >
-                  <Check size={16} /> Save changes
-                </button>
+                    <Check size={16} /> Done
+                  </button>
+                </footer>
               </div>
             ) : (
               <div className="local-client-profile">
@@ -4374,6 +4490,10 @@ function ClientList({
                       <span>
                         <small>Phone</small>
                         <strong>{selected.phone || 'Not added'}</strong>
+                      </span>
+                      <span>
+                        <small>Billing address</small>
+                        <strong>{selected.address || 'Not added'}</strong>
                       </span>
                       <span>
                         <small>Next follow-up</small>
@@ -4433,12 +4553,10 @@ function ClientList({
                               </small>
                             </div>
                             <span>
-                              <b>
-                                {document.currency} {document.amount.toLocaleString()}
-                              </b>
+                              <b>{formatMoney(document.amount, document.currency)}</b>
                               <small>
                                 {received > 0
-                                  ? `${document.currency} ${received.toLocaleString()} received`
+                                  ? `${formatMoney(received, document.currency)} received`
                                   : document.status}
                               </small>
                             </span>
@@ -4457,7 +4575,7 @@ function ClientList({
                         id: payment.id,
                         date: payment.date,
                         title: payment.receiptNumber || 'Payment received',
-                        detail: `${payment.currency} ${payment.amount.toLocaleString()}`,
+                        detail: `${formatMoney(payment.amount, payment.currency)}`,
                       })),
                       ...selectedDocuments.map((document) => ({
                         id: document.id,
@@ -4638,7 +4756,7 @@ function ExpenseList({
     <section className="local-expense-list">
       <div className="local-expense-total">
         <span>Total operating expenses</span>
-        <strong title={money(total)}>−{compactMoney(total)}</strong>
+        <strong title={money(-total)}>{compactMoney(-total)}</strong>
       </div>
       {pageExpenses.map((expense) => (
         <article className={editingId === expense.id ? 'is-editing' : ''} key={expense.id}>
@@ -4652,11 +4770,9 @@ function ExpenseList({
             </small>
           </div>
           <div className="local-expense-amount">
-            <span>
-              {expense.currency} {expense.amount.toLocaleString()}
-            </span>
+            <span>{formatMoney(expense.amount, expense.currency)}</span>
             <strong title={money(localValue(expense.amount, expense.exchangeRate))}>
-              −{compactMoney(localValue(expense.amount, expense.exchangeRate))}
+              {compactMoney(-localValue(expense.amount, expense.exchangeRate))}
             </strong>
           </div>
           <button

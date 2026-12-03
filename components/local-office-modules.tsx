@@ -1,6 +1,13 @@
 'use client';
 
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  formatCompactMoney,
+  formatDate,
+  formatDateTime,
+  formatMoney,
+  formatNumber,
+} from '@/lib/format';
 import {
   AlertTriangle,
   Archive,
@@ -83,6 +90,8 @@ type ClientRef = {
   company: string;
   email?: string;
   phone?: string;
+  country?: string;
+  address?: string;
 };
 type ProjectRef = {
   id: string;
@@ -310,14 +319,9 @@ const advanceRecurringDate = (date: string, frequency: RecurringInvoice['frequen
   return value.toISOString().slice(0, 10);
 };
 
-const money = (value: number) =>
-  new Intl.NumberFormat('en-LK', {
-    style: 'currency',
-    currency: 'LKR',
-    maximumFractionDigits: 0,
-  }).format(value);
-const compactMoney = (value: number) =>
-  `LKR ${new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 }).format(value)}`;
+// All money and date text comes from lib/format so every page matches.
+const money = (value: number) => formatMoney(value);
+const compactMoney = (value: number) => formatCompactMoney(value);
 const lkr = (amount: number, rate: number) => amount * rate;
 const clientLabel = (client: ClientRef) => client.company.trim() || client.name;
 const clientColors = [
@@ -406,7 +410,8 @@ export function LocalOfficeModule({
   expenses,
   rates,
   invoiceDefaults,
-  openFormSignal = 0,
+  openFormRequest = null,
+  onFormRequestHandled,
   preview = false,
 }: {
   section: OfficeSection;
@@ -415,7 +420,8 @@ export function LocalOfficeModule({
   expenses: OperatingExpense[];
   rates: Record<string, number>;
   invoiceDefaults?: { includeBankDetails: boolean; bankDetails: string; notes: string };
-  openFormSignal?: number;
+  openFormRequest?: OfficeSection | null;
+  onFormRequestHandled?: (request: null) => void;
   preview?: boolean;
 }) {
   const [store, setStore] = useState<Store>(emptyStore);
@@ -424,7 +430,9 @@ export function LocalOfficeModule({
   const [search, setSearch] = useState('');
   const cloudHydrating = useRef(false);
 
-  useEffect(() => {
+  // Read saved data before the first paint so the "Opening module…" placeholder
+  // never flashes when switching pages.
+  useLayoutEffect(() => {
     try {
       setStore(readStoredOffice());
     } catch {
@@ -533,8 +541,11 @@ export function LocalOfficeModule({
   }, [section]);
 
   useEffect(() => {
-    if (openFormSignal > 0) setFormOpen(true);
-  }, [openFormSignal]);
+    if (loaded && openFormRequest === section) {
+      setFormOpen(true);
+      onFormRequestHandled?.(null);
+    }
+  }, [loaded, onFormRequestHandled, openFormRequest, section]);
 
   function update<K extends keyof Store>(key: K, value: Store[K]) {
     setStore((current) => ({ ...current, [key]: value }));
@@ -1029,7 +1040,7 @@ function CalendarEventModal({
         {dateEvents.length > 0 && (
           <section className="office-event-day-list" aria-label={`Events on ${draft.date}`}>
             <div>
-              <strong>Events on {draft.date}</strong>
+              <strong>Events on {formatDate(draft.date)}</strong>
               <small>{dateEvents.length} scheduled</small>
             </div>
             <div>
@@ -1227,6 +1238,7 @@ function SalesDocuments({
     localStorage.removeItem('infonits-invoice-view-id');
   }, [items, setFormOpen]);
   const paidByInvoice = invoicePaymentsById(payments);
+  const documentSearch = search.trim().toLowerCase();
   const invoiceDate = today();
   const normalizedItems = items.map((item) =>
     item.kind === 'Invoice'
@@ -1239,9 +1251,9 @@ function SalesDocuments({
   const visible = normalizedItems.filter(
     (item) =>
       (statusFilter === 'All' || item.status === statusFilter) &&
-      `${item.number} ${names.get(item.clientId) ?? ''}`
+      `${item.number} ${names.get(item.clientId) ?? ''} ${projectNames.get(item.projectId) ?? ''}`
         .toLowerCase()
-        .includes(search.toLowerCase()),
+        .includes(documentSearch),
   );
   const pageCount = Math.max(1, Math.ceil(visible.length / 10));
   const safePage = Math.min(page, pageCount - 1);
@@ -1250,7 +1262,7 @@ function SalesDocuments({
     (summary, item) => {
       const total = documentTotal(item);
       const value = lkr(total, item.exchangeRate);
-      const received = lkr(Math.min(total, paidForInvoice(item.id, payments)), item.exchangeRate);
+      const received = lkr(Math.min(total, paidByInvoice.get(item.id) ?? 0), item.exchangeRate);
       return {
         billed: summary.billed + value,
         paid: summary.paid + (received || (item.status === 'Paid' ? value : 0)),
@@ -1268,11 +1280,7 @@ function SalesDocuments({
     (counts, item) => ({ ...counts, [item.status]: (counts[item.status] ?? 0) + 1 }),
     {} as Record<string, number>,
   );
-  const invoiceCount = Math.max(normalizedItems.length, 1);
-  const paidPercent = ((statusCounts.Paid ?? 0) / invoiceCount) * 100;
-  const sentPercent = ((statusCounts.Sent ?? 0) / invoiceCount) * 100;
-  const pendingPercent = ((statusCounts.Pending ?? 0) / invoiceCount) * 100;
-  const overduePercent = ((statusCounts.Overdue ?? 0) / invoiceCount) * 100;
+  const invoiceCountLabel = (count: number) => `${count} ${count === 1 ? 'invoice' : 'invoices'}`;
   function resetDocumentForm(open: boolean) {
     setDraft(newDocumentDraft());
     setEditingId('');
@@ -1454,7 +1462,7 @@ function SalesDocuments({
   function paymentReminder(item: SalesDocument) {
     const client = clientDetails.get(item.clientId);
     const balance = Math.max(0, documentTotal(item) - paidForInvoice(item.id, payments));
-    return `Hello ${client?.name || client?.company || 'there'}, this is a friendly reminder that invoice ${item.number} has a balance of ${item.currency} ${balance.toLocaleString()} due on ${item.dueDate}. Please let us know once payment has been arranged. Thank you, Infonits.`;
+    return `Hello ${client?.name || client?.company || 'there'}, this is a friendly reminder that invoice ${item.number} has a balance of ${item.currency} ${formatNumber(balance)} due on ${formatDate(item.dueDate)}. Please let us know once payment has been arranged. Thank you, Infonits.`;
   }
 
   async function copyReminder(item: SalesDocument) {
@@ -1676,12 +1684,10 @@ function SalesDocuments({
                       {schedule.description ||
                         projectNames.get(schedule.projectId) ||
                         'Recurring invoice'}{' '}
-                      · {schedule.frequency} · next {schedule.nextRun}
+                      · {schedule.frequency} · next {formatDate(schedule.nextRun)}
                     </small>
                   </div>
-                  <b>
-                    {schedule.currency} {schedule.amount.toLocaleString()}
-                  </b>
+                  <b>{formatMoney(schedule.amount, schedule.currency)}</b>
                   <button
                     type="button"
                     className="button button-outline"
@@ -1736,7 +1742,9 @@ function SalesDocuments({
               </span>
               <div className="invoice-kpi-copy">
                 <span>Total billed</span>
-                <strong>{money(invoiceSummary.billed)}</strong>
+                <strong title={money(invoiceSummary.billed)}>
+                  {compactMoney(invoiceSummary.billed)}
+                </strong>
                 <small>All recorded invoices</small>
               </div>
               <ChevronRight className="invoice-kpi-chevron" size={18} />
@@ -1752,8 +1760,10 @@ function SalesDocuments({
               </span>
               <div className="invoice-kpi-copy">
                 <span>Paid</span>
-                <strong>{money(invoiceSummary.paid)}</strong>
-                <small>{statusCounts.Paid ?? 0} invoices</small>
+                <strong title={money(invoiceSummary.paid)}>
+                  {compactMoney(invoiceSummary.paid)}
+                </strong>
+                <small>{invoiceCountLabel(statusCounts.Paid ?? 0)}</small>
               </div>
               <ChevronRight className="invoice-kpi-chevron" size={18} />
               <button
@@ -1768,8 +1778,12 @@ function SalesDocuments({
               </span>
               <div className="invoice-kpi-copy">
                 <span>Pending</span>
-                <strong>{money(invoiceSummary.pending)}</strong>
-                <small>{(statusCounts.Pending ?? 0) + (statusCounts.Sent ?? 0)} invoices</small>
+                <strong title={money(invoiceSummary.pending)}>
+                  {compactMoney(invoiceSummary.pending)}
+                </strong>
+                <small>
+                  {invoiceCountLabel((statusCounts.Pending ?? 0) + (statusCounts.Sent ?? 0))}
+                </small>
               </div>
               <ChevronRight className="invoice-kpi-chevron" size={18} />
               <button
@@ -1784,8 +1798,10 @@ function SalesDocuments({
               </span>
               <div className="invoice-kpi-copy">
                 <span>Overdue</span>
-                <strong>{money(invoiceSummary.overdue)}</strong>
-                <small>{statusCounts.Overdue ?? 0} invoices</small>
+                <strong title={money(invoiceSummary.overdue)}>
+                  {compactMoney(invoiceSummary.overdue)}
+                </strong>
+                <small>{invoiceCountLabel(statusCounts.Overdue ?? 0)}</small>
               </div>
               <ChevronRight className="invoice-kpi-chevron" size={18} />
               <button
@@ -1794,30 +1810,6 @@ function SalesDocuments({
                 onClick={() => setStatusFilter('Overdue')}
               />
             </article>
-          </section>
-          <section className="invoice-status-card">
-            <div>
-              <span>Invoice status</span>
-              <strong>{normalizedItems.length}</strong>
-              <small>
-                Auto follows payments and due dates. You can also set a status manually.
-              </small>
-            </div>
-            <div className="invoice-status-bars">
-              {[
-                ['Paid', paidPercent],
-                ['Sent', sentPercent],
-                ['Pending', pendingPercent],
-                ['Overdue', overduePercent],
-              ].map(([label, percent]) => (
-                <button key={label} onClick={() => setStatusFilter(String(label))}>
-                  <span className={String(label).toLowerCase()} />
-                  <b>{label}</b>
-                  <i style={{ width: `${Number(percent)}%` }} />
-                  <strong>{statusCounts[String(label)] ?? 0}</strong>
-                </button>
-              ))}
-            </div>
           </section>
         </>
       )}
@@ -2032,8 +2024,11 @@ function SalesDocuments({
         <div className="office-toolbar">
           <SearchBox
             value={search}
-            onChange={setSearch}
-            placeholder={`Search ${kind.toLowerCase()}s`}
+            onChange={(value) => {
+              setSearch(value);
+              setPage(0);
+            }}
+            placeholder="Search number, client or project"
           />
           <button
             className="invoice-filter-button"
@@ -2068,11 +2063,35 @@ function SalesDocuments({
           </span>
         </div>
         {!visible.length ? (
-          <Empty
-            icon={<FileText size={25} />}
-            title={`No ${kind.toLowerCase()}s yet`}
-            text={`Create the first ${kind.toLowerCase()} from the button above.`}
-          />
+          <>
+            <Empty
+              icon={<FileText size={25} />}
+              title={
+                items.length
+                  ? `No matching ${kind.toLowerCase()}s`
+                  : `No ${kind.toLowerCase()}s yet`
+              }
+              text={
+                items.length
+                  ? 'Try another search or clear the filters.'
+                  : `Create your first ${kind.toLowerCase()} to get started.`
+              }
+            />
+            {items.length > 0 && (
+              <div className="finance-empty-actions">
+                <button
+                  className="button button-outline"
+                  onClick={() => {
+                    setSearch('');
+                    setStatusFilter('All');
+                    setPage(0);
+                  }}
+                >
+                  Clear filters
+                </button>
+              </div>
+            )}
+          </>
         ) : (
           <div className="office-table-wrap">
             <table className="office-table">
@@ -2096,7 +2115,7 @@ function SalesDocuments({
                       </span>
                       <span className="office-document-number-copy">
                         <strong>{item.number}</strong>
-                        <small>{names.get(item.clientId) ?? 'Unknown client'}</small>
+                        <small>{projectNames.get(item.projectId) ?? item.kind}</small>
                       </span>
                       <MoreVertical className="office-document-more" size={18} />
                     </td>
@@ -2104,8 +2123,7 @@ function SalesDocuments({
                     <td data-label="Date">
                       <CalendarDays className="office-document-date-icon" size={15} />
                       <span>
-                        {item.issueDate}
-                        <small>Issue date</small>
+                        {formatDate(item.issueDate)}
                         {item.serviceMonth && (
                           <small>Service period · {formatWorkspaceMonth(item.serviceMonth)}</small>
                         )}
@@ -2114,8 +2132,12 @@ function SalesDocuments({
                     <td data-label="Due">
                       <CalendarDays className="office-document-date-icon" size={15} />
                       <span>
-                        {item.dueDate}
-                        <small>Due date</small>
+                        {formatDate(item.dueDate)}
+                        {kind === 'Invoice' && item.status !== 'Paid' && item.dueDate ? (
+                          <small className={item.dueDate < today() ? 'is-late' : ''}>
+                            {dueInLabel(item.dueDate)}
+                          </small>
+                        ) : null}
                       </span>
                     </td>
                     <td data-label="Status">
@@ -2162,10 +2184,10 @@ function SalesDocuments({
                       </StatusSelect>
                     </td>
                     <td data-label="Total">
-                      <strong>
-                        {item.currency} {documentTotal(item).toLocaleString()}
-                      </strong>
-                      <small>{money(lkr(documentTotal(item), item.exchangeRate))}</small>
+                      <strong>{formatMoney(documentTotal(item), item.currency)}</strong>
+                      {item.currency !== 'LKR' && (
+                        <small>{money(lkr(documentTotal(item), item.exchangeRate))}</small>
+                      )}
                     </td>
                     <td className="office-row-actions" data-label="Actions">
                       <button
@@ -2315,12 +2337,10 @@ function SalesDocuments({
                       <strong>{item.number}</strong>
                       <small>
                         {names.get(item.clientId) ?? 'Unknown client'} · deleted{' '}
-                        {new Date(item.deletedAt).toLocaleDateString('en-GB')}
+                        {formatDate(item.deletedAt)}
                       </small>
                     </span>
-                    <b>
-                      {item.currency} {documentTotal(item).toLocaleString()}
-                    </b>
+                    <b>{formatMoney(documentTotal(item), item.currency)}</b>
                     <button
                       type="button"
                       className="button button-outline"
@@ -2382,11 +2402,13 @@ function SalesDocuments({
               <div className="invoice-payment-balance">
                 <span>Remaining balance</span>
                 <strong>
-                  {paymentTarget.currency}{' '}
-                  {Math.max(
-                    0,
-                    documentTotal(paymentTarget) - paidForInvoice(paymentTarget.id, payments),
-                  ).toLocaleString()}
+                  {formatMoney(
+                    Math.max(
+                      0,
+                      documentTotal(paymentTarget) - paidForInvoice(paymentTarget.id, payments),
+                    ),
+                    paymentTarget.currency,
+                  )}
                 </strong>
               </div>
               <label>
@@ -2554,12 +2576,22 @@ async function imageDataUrl(path: string) {
   });
 }
 
+/** "Due today", "Due in 4 days" or "8 days late", counted in whole calendar days. */
+function dueInLabel(dueDate: string) {
+  const days = Math.round(
+    (Date.parse(`${dueDate}T00:00:00Z`) - Date.parse(`${today()}T00:00:00Z`)) / 86_400_000,
+  );
+  if (days === 0) return 'Due today';
+  if (days > 0) return `Due in ${days} ${days === 1 ? 'day' : 'days'}`;
+  return `${-days} ${days === -1 ? 'day' : 'days'} late`;
+}
+
 function invoiceClientName(client: ClientRef | undefined) {
   return client?.name?.trim() || 'Client';
 }
 
 function invoiceCurrency(item: SalesDocument, value: number) {
-  return `${item.currency} ${value.toLocaleString('en-US', { maximumFractionDigits: 2 })}`;
+  return formatMoney(value, item.currency);
 }
 
 function invoiceAmountLabel(item: SalesDocument) {
@@ -2641,14 +2673,29 @@ export async function createInvoicePdf(
   pdf.text('BILL TO', 78, 58);
   font(10.5, ink, true);
   pdf.text('Infonits (Pvt) Ltd', left, 65);
-  const recipient: string[] = pdf.splitTextToSize(invoiceClientName(client), 46);
+  const recipient: string[] = pdf.splitTextToSize(
+    client?.company?.trim() || invoiceClientName(client),
+    46,
+  );
   pdf.text(recipient, 78, 65, { lineHeightFactor: 1.2 });
   font(8, muted);
   pdf.text(['Jaffna, Sri Lanka', 'hello@infonits.io'], left, 71, { lineHeightFactor: 1.35 });
+  const recipientDetails: string[] = [
+    client?.company?.trim() ? client.name : '',
+    client?.address ?? '',
+    client?.country ?? '',
+    client?.email ?? '',
+  ]
+    .filter(Boolean)
+    .flatMap((line) => pdf.splitTextToSize(line, 46) as string[]);
+  const recipientTop = 65 + recipient.length * 4.5 + 1;
+  if (recipientDetails.length) {
+    pdf.text(recipientDetails, 78, recipientTop, { lineHeightFactor: 1.35 });
+  }
 
   const metadata = [
-    ['Issue date', item.issueDate],
-    ['Due date', item.dueDate],
+    ['Issue date', formatDate(item.issueDate)],
+    ['Due date', formatDate(item.dueDate)],
   ];
   if (item.serviceMonth) metadata.push(['Service period', formatWorkspaceMonth(item.serviceMonth)]);
   metadata.forEach(([label, value], index) => {
@@ -2659,7 +2706,7 @@ export async function createInvoicePdf(
     pdf.text(value, right, y, { align: 'right' });
   });
 
-  let y = Math.max(91, 75 + recipient.length * 4.5);
+  let y = Math.max(91, recipientTop + recipientDetails.length * 3.8 + 8);
   const pageBottom = 266;
 
   function nextPage() {
@@ -2850,13 +2897,36 @@ function InvoicePreview({
             </div>
             <div>
               <span>Bill to</span>
-              <strong>{invoiceClientName(client)}</strong>
+              <strong>{client?.company?.trim() || invoiceClientName(client)}</strong>
+              {client ? (
+                <p>
+                  {client.company?.trim() && client.name ? (
+                    <>
+                      {client.name}
+                      <br />
+                    </>
+                  ) : null}
+                  {client.address ? (
+                    <>
+                      {client.address}
+                      <br />
+                    </>
+                  ) : null}
+                  {client.country ? (
+                    <>
+                      {client.country}
+                      <br />
+                    </>
+                  ) : null}
+                  {client.email}
+                </p>
+              ) : null}
             </div>
             <dl>
               <dt>Issue date</dt>
-              <dd>{item.issueDate}</dd>
+              <dd>{formatDate(item.issueDate)}</dd>
               <dt>Due date</dt>
-              <dd>{item.dueDate}</dd>
+              <dd>{formatDate(item.dueDate)}</dd>
               {item.serviceMonth && (
                 <>
                   <dt>Service period</dt>
@@ -3004,9 +3074,10 @@ function PaymentsModule({
           type: 'Expense' as const,
           category: 'Project work',
           note: project.project,
+          // Work cost is stored in the project's own currency.
           amount: project.workDue + project.workPaid,
-          currency: 'LKR',
-          exchangeRate: 1,
+          currency: project.currency,
+          exchangeRate: project.exchangeRate || 1,
           date: today(),
           status: 'Paid' as const,
         })),
@@ -3251,7 +3322,7 @@ function PaymentsModule({
               <tbody>
                 {pageRows.map((item) => (
                   <tr className="finance-ledger-row" key={item.id}>
-                    <td data-label="Date">{item.date}</td>
+                    <td data-label="Date">{formatDate(item.date)}</td>
                     <td data-label="Type">
                       <span className={`office-pill ${item.type.toLowerCase()}`}>{item.type}</span>
                     </td>
@@ -3287,12 +3358,11 @@ function PaymentsModule({
                       className={item.type === 'Income' ? 'office-positive' : 'office-negative'}
                     >
                       <strong>
-                        {item.type === 'Income' ? '+' : '−'}
-                        {money(lkr(item.amount, item.exchangeRate))}
+                        {item.type === 'Income'
+                          ? `+${money(lkr(item.amount, item.exchangeRate))}`
+                          : money(-lkr(item.amount, item.exchangeRate))}
                       </strong>
-                      <small>
-                        {item.currency} {item.amount.toLocaleString()}
-                      </small>
+                      <small>{formatMoney(item.amount, item.currency)}</small>
                     </td>
                     <td data-label="Actions" className="office-row-actions">
                       {item.manual && (
@@ -4115,7 +4185,7 @@ function PostsModule({
                 pagePostEvents.map((event, index) => (
                   <tr key={event.id}>
                     <td>{String(safeRecordPage * 10 + index + 1).padStart(2, '0')}</td>
-                    <td>{event.date}</td>
+                    <td>{formatDate(event.date)}</td>
                     <td>
                       <strong>{names.get(event.clientId || '') || '—'}</strong>
                     </td>
@@ -4391,13 +4461,7 @@ function RenewalsModule({
     await navigator.clipboard.writeText(value);
     setMonitorMessage('Copied to clipboard.');
   }
-  const readableTime = (value?: string) =>
-    value
-      ? new Date(value).toLocaleString([], {
-          dateStyle: 'medium',
-          timeStyle: 'short',
-        })
-      : 'Not checked yet';
+  const readableTime = (value?: string) => (value ? formatDateTime(value) : 'Not checked yet');
   return (
     <>
       <ModuleHeader
@@ -4748,11 +4812,11 @@ function RenewalsModule({
                       )}
                     </td>
                     <td data-label="Domain expiry">
-                      <strong>{item.domainDue || '—'}</strong>
+                      <strong>{formatDate(item.domainDue) || '—'}</strong>
                       <small>{item.domainProvider || 'Provider not set'}</small>
                     </td>
                     <td data-label="Hosting expiry">
-                      <strong>{item.hostingDue || '—'}</strong>
+                      <strong>{formatDate(item.hostingDue) || '—'}</strong>
                       <small>{item.hostingProvider || 'Provider not set'}</small>
                     </td>
                     <td className="office-row-actions" data-label="Actions">
@@ -5018,7 +5082,7 @@ function LettersModule({
               <tbody>
                 {pageItems.map((item) => (
                   <tr key={item.id}>
-                    <td data-label="Date">{item.date}</td>
+                    <td data-label="Date">{formatDate(item.date)}</td>
                     <td data-label="Client">{item.client}</td>
                     <td data-label="Subject">
                       <strong>{item.subject}</strong>
@@ -5082,7 +5146,7 @@ function LettersModule({
                 <div>
                   <h2 id="letter-preview-title">{preview.subject}</h2>
                   <p>
-                    {preview.client} · {preview.date}
+                    {preview.client} · {formatDate(preview.date)}
                   </p>
                 </div>
               </div>
@@ -5095,7 +5159,7 @@ function LettersModule({
                 <span className="letter-preview-logo" aria-label="Infonits" />
                 <div>
                   <strong>SERVICE LETTER</strong>
-                  <small>{preview.date}</small>
+                  <small>{formatDate(preview.date)}</small>
                 </div>
               </header>
               <section className="letter-preview-recipient">
@@ -5644,7 +5708,9 @@ function TodoModule({
                 >
                   {task.priority ?? 'Medium'}
                 </span>
-                <time dateTime={task.date}>{task.date === today() ? 'Today' : task.date}</time>
+                <time dateTime={task.date}>
+                  {task.date === today() ? 'Today' : formatDate(task.date)}
+                </time>
                 <button
                   type="button"
                   className="local-row-action"
@@ -5895,12 +5961,7 @@ function CalendarModule({
       <section className="office-main-calendar">
         <header>
           <div>
-            <h2>
-              {new Date(`${month}-01T00:00:00`).toLocaleDateString('en', {
-                month: 'long',
-                year: 'numeric',
-              })}
-            </h2>
+            <h2>{formatWorkspaceMonth(month)}</h2>
             <p>Click any date to add an event.</p>
           </div>
           <div className="office-calendar-legend" aria-label="Calendar event types">
@@ -6208,14 +6269,17 @@ function ReportsModule({
         <ReportCard
           title="Sales summary"
           lines={[
-            [`${documents.filter((x) => x.kind === 'Invoice').length} invoices`, paidInvoices],
+            [
+              `Paid · ${documents.filter((x) => x.kind === 'Invoice').length} invoices`,
+              paidInvoices,
+            ],
             [
               `${documents.filter((x) => x.kind === 'Quotation').length} quotations`,
               documents
                 .filter((x) => x.kind === 'Quotation')
                 .reduce((s, x) => s + lkr(x.amount, x.exchangeRate), 0),
             ],
-            [`${clients.length} clients`, projectValue],
+            [`Project value · ${clients.length} clients`, projectValue],
           ]}
         />
         <ReportCard
@@ -6229,9 +6293,9 @@ function ReportsModule({
         <ReportCard
           title="Post tracker"
           lines={[
-            [`${posts.length} client plans`, required],
-            ['Posted', posted],
-            ['Remaining', Math.max(0, required - posted)],
+            [`${posts.length} client plans`, required, 'count'],
+            ['Posted', posted, 'count'],
+            ['Remaining', Math.max(0, required - posted), 'count'],
           ]}
         />
         <article className="office-report-card report-forecast-card">
@@ -6241,12 +6305,7 @@ function ReportsModule({
           </p>
           {forecast.map((item) => (
             <div key={item.month}>
-              <span>
-                {new Date(`${item.month}-02`).toLocaleDateString('en', {
-                  month: 'long',
-                  year: 'numeric',
-                })}
-              </span>
+              <span>{formatWorkspaceMonth(item.month)}</span>
               <strong>{money(item.income)}</strong>
             </div>
           ))}
@@ -6280,7 +6339,7 @@ function ReportsModule({
                   <b>
                     {item.action} · {item.entity}
                   </b>
-                  <small>{new Date(item.occurredAt).toLocaleString('en-GB')}</small>
+                  <small>{formatDateTime(item.occurredAt)}</small>
                 </span>
                 <strong>{item.label}</strong>
               </div>
@@ -6308,22 +6367,26 @@ function Metric({
   return (
     <article className={`office-metric ${tone}`}>
       <span>{label}</span>
-      <strong title={raw ? value.toLocaleString() : money(value)}>
-        {raw ? value.toLocaleString() : compactMoney(value)}
+      <strong title={raw ? formatNumber(value) : money(value)}>
+        {raw ? formatNumber(value) : compactMoney(value)}
       </strong>
     </article>
   );
 }
-function ReportCard({ title, lines }: { title: string; lines: Array<[string, number]> }) {
+function ReportCard({
+  title,
+  lines,
+}: {
+  title: string;
+  lines: Array<[label: string, value: number, kind?: 'money' | 'count']>;
+}) {
   return (
     <article className="office-report-card">
       <h2>{title}</h2>
-      {lines.map(([label, value]) => (
+      {lines.map(([label, value, kind = 'money']) => (
         <div key={label}>
           <span>{label}</span>
-          <strong>
-            {Number.isInteger(value) && value < 1000 ? value.toLocaleString() : money(value)}
-          </strong>
+          <strong>{kind === 'count' ? formatNumber(value) : money(value)}</strong>
         </div>
       ))}
     </article>
