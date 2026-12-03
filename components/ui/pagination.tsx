@@ -23,13 +23,42 @@ export function Pagination({
   pageCount,
   onPageChange,
   label = 'Pagination',
+  compact = false,
 }: {
   page: number;
   pageCount: number;
   onPageChange: (page: number) => void;
   label?: string;
+  /** Small arrows with "1 of 3", for panels on the dashboard. */
+  compact?: boolean;
 }) {
   if (pageCount <= 1) return null;
+  if (compact)
+    return (
+      <nav className="ui-pagination is-compact" aria-label={label}>
+        <span>
+          {page + 1} of {pageCount}
+        </span>
+        <button
+          type="button"
+          className="ui-pagination-step"
+          aria-label="Previous page"
+          disabled={page === 0}
+          onClick={() => onPageChange(Math.max(0, page - 1))}
+        >
+          <ArrowLeft size={14} aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          className="ui-pagination-step"
+          aria-label="Next page"
+          disabled={page >= pageCount - 1}
+          onClick={() => onPageChange(Math.min(pageCount - 1, page + 1))}
+        >
+          <ArrowRight size={14} aria-hidden="true" />
+        </button>
+      </nav>
+    );
   return (
     <nav className="ui-pagination" aria-label={label}>
       <button

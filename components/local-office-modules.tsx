@@ -3053,9 +3053,13 @@ function invoiceLines(item: SalesDocument, project: string) {
 
 function invoiceStatusColors(status: string) {
   const key = status.toLowerCase();
-  if (key === 'paid') return { bg: '#e8f6ef', ink: '#126245' };
-  if (key === 'overdue') return { bg: '#fdecec', ink: '#b4231f' };
-  if (key === 'partial') return { bg: '#f2f6fa', ink: '#082d53' };
+  if (key === 'paid' || key === 'accepted' || key === 'approved')
+    return { bg: '#e8f6ef', ink: '#126245' };
+  if (key === 'overdue' || key === 'rejected' || key === 'declined')
+    return { bg: '#fdecec', ink: '#b4231f' };
+  if (key === 'partial' || key === 'sent') return { bg: '#eaf1fb', ink: '#1d4ed8' };
+  if (key === 'draft' || key === 'expired' || key === 'cancelled')
+    return { bg: '#f1f3f6', ink: '#55657a' };
   return { bg: '#fff4e2', ink: '#8a5300' };
 }
 
@@ -3203,16 +3207,19 @@ export async function createInvoicePdf(
   label(words.partyLabel, columns[1], y);
   label(words.projectLabel(lines.length), columns[2], y);
   const fromLines = ['Jaffna, Sri Lanka', 'hello@infonits.io'];
+  // Wrap each block in the font it prints in, or long names run past the margin.
+  font(10.5, ink, true);
   const toName: string[] = pdf.splitTextToSize(
     client?.company?.trim() || invoiceClientName(client),
     56,
   );
+  const projectName: string[] = pdf.splitTextToSize(words.projectValue(lines.length, project), 50);
+  font(8.5, muted);
   const toLines = invoiceRecipientLines(client).flatMap(
     (text) => pdf.splitTextToSize(text, 56) as string[],
   );
-  const projectName: string[] = pdf.splitTextToSize(words.projectValue(lines.length, project), 52);
   const projectLines = item.serviceMonth
-    ? [`Service period: ${formatWorkspaceMonth(item.serviceMonth)}`]
+    ? (pdf.splitTextToSize(`Service period: ${formatWorkspaceMonth(item.serviceMonth)}`, 50) as string[])
     : [];
   font(10.5, ink, true);
   pdf.text('Infonits (Pvt) Ltd', columns[0], y + 6.5);
@@ -3223,9 +3230,15 @@ export async function createInvoicePdf(
   const toTop = y + 6.5 + toName.length * 4.6 + 1;
   if (toLines.length) pdf.text(toLines, columns[1], toTop, { lineHeightFactor: 1.45 });
   const projectTop = y + 6.5 + projectName.length * 4.6 + 1;
-  if (projectLines.length) pdf.text(projectLines, columns[2], projectTop);
-  y = Math.max(y + 22, toTop + toLines.length * 4.4 + 4, projectTop + 8);
+  if (projectLines.length)
+    pdf.text(projectLines, columns[2], projectTop, { lineHeightFactor: 1.45 });
+  y = Math.max(
+    y + 22,
+    toTop + toLines.length * 4.4 + 4,
+    projectTop + projectLines.length * 4.4 + 4,
+  );
   if (item.kind === 'Quotation' && item.summary?.trim()) {
+    font(9, ink);
     const scopeLines: string[] = pdf.splitTextToSize(item.summary.trim(), width - 12);
     const boxHeight = scopeLines.length * 4.5 + 13;
     pdf.setFillColor('#f7f9fc');
@@ -3255,7 +3268,9 @@ export async function createInvoicePdf(
   rule(y + 3, ink);
   y += 9;
   lines.forEach((line, index) => {
+    font(10, ink, true);
     const titleLines: string[] = pdf.splitTextToSize(line.title, 112);
+    font(8.5, muted);
     const descriptionLines: string[] = line.description
       ? pdf.splitTextToSize(line.description, 112)
       : [];
@@ -3300,13 +3315,13 @@ export async function createInvoicePdf(
   });
   const totalTop = blockTop + summary.length * 7 - 3;
   pdf.setFillColor(accent);
-  pdf.roundedRect(totalsLeft - 4, totalTop, right - totalsLeft + 6, 13, 2.5, 2.5, 'F');
+  pdf.roundedRect(totalsLeft - 4, totalTop, right - totalsLeft + 4, 13, 2.5, 2.5, 'F');
   pdf.setFillColor(orange);
   pdf.roundedRect(totalsLeft - 4, totalTop + 3.5, 1.4, 6, 0.7, 0.7, 'F');
   mono(7, '#c9d6e5', true);
   spaced(invoiceAmountLabel(item).toUpperCase(), totalsLeft, totalTop + 7.9, 0.4, 'left');
   mono(12.5, '#ffffff', true);
-  pdf.text(invoiceCurrency(item, total), right - 2, totalTop + 8.6, { align: 'right' });
+  pdf.text(invoiceCurrency(item, total), right - 4, totalTop + 8.6, { align: 'right' });
   if (item.currency !== 'LKR') {
     mono(7.5, muted);
     pdf.text(`≈ ${money(lkr(total, item.exchangeRate))}`, right, totalTop + 18, {
@@ -3329,6 +3344,7 @@ export async function createInvoicePdf(
   pdf.text(item.number, left, y);
   y = Math.max(y + 8, totalTop + 20);
   if (item.includeBankDetails && item.bankDetails) {
+    mono(8, ink);
     const bankLines: string[] = pdf.splitTextToSize(item.bankDetails, width - 12);
     const boxHeight = bankLines.length * 4.4 + 14;
     if (y + boxHeight > pageBottom) nextPage();
@@ -3360,7 +3376,17 @@ async function downloadInvoicePdf(
   project: string,
 ) {
   const pdf = await createInvoicePdf(item, client, project);
-  pdf.save(`${item.number}.pdf`);
+  pdf.save(invoiceFileName(item, client));
+}
+
+/** "Harbour Health - INV-2026-003.pdf": client first, then the document number. */
+export function invoiceFileName(item: Pick<SalesDocument, 'number'>, client?: ClientRef) {
+  const name = (client?.company?.trim() || client?.name?.trim() || '')
+    .replace(/[\\/:*?"<>|]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 80);
+  return name ? `${name} - ${item.number}.pdf` : `${item.number}.pdf`;
 }
 
 function InvoicePreview({
