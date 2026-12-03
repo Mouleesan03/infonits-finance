@@ -14,8 +14,12 @@ import {
   Lock,
   LogOut,
   Mail,
+  Moon,
+  Palette,
   ShieldCheck,
+  Sun,
   UsersRound,
+  X,
 } from 'lucide-react';
 import { isSixDigitPin, pinCredential } from '@/lib/auth';
 import { maximumSessionAgeMs, sessionExpiresAt } from '@/lib/session-security';
@@ -35,10 +39,11 @@ export type SettingsPreferences = {
   idleLockMinutes: number;
 };
 
-type TabId = 'general' | 'invoices' | 'reminders' | 'team' | 'security';
+type TabId = 'general' | 'appearance' | 'invoices' | 'reminders' | 'team' | 'security';
 
 const tabs: Array<{ id: TabId; label: string; hint: string; icon: typeof Building2 }> = [
   { id: 'general', label: 'General', hint: 'Business profile', icon: Building2 },
+  { id: 'appearance', label: 'Appearance', hint: 'Light or dark', icon: Palette },
   { id: 'invoices', label: 'Invoices', hint: 'Document defaults', icon: FileText },
   { id: 'reminders', label: 'Reminders', hint: 'Bell and attention', icon: Bell },
   { id: 'team', label: 'Team & access', hint: 'Users and roles', icon: UsersRound },
@@ -64,12 +69,19 @@ export function WorkspaceSettingsPage({
   counts,
   preview,
   teamPanel,
+  theme,
+  onThemeChange,
+  onClose,
 }: {
   preferences: SettingsPreferences;
   onChange: (update: (current: SettingsPreferences) => SettingsPreferences) => void;
   counts: { clients: number; projects: number; expenses: number };
   preview: boolean;
   teamPanel: React.ReactNode;
+  theme?: 'light' | 'dark';
+  onThemeChange?: (theme: 'light' | 'dark') => void;
+  /** Set when the settings open as a popup. */
+  onClose?: () => void;
 }) {
   const [tab, setTab] = useState<TabId>('general');
   const update = <K extends keyof SettingsPreferences>(key: K, value: SettingsPreferences[K]) =>
@@ -107,8 +119,9 @@ export function WorkspaceSettingsPage({
   }
 
   return (
-    <div className="set-layout">
+    <div className={onClose ? 'set-layout is-popup' : 'set-layout'}>
       <nav className="set-nav" aria-label="Settings sections">
+        {onClose && <p className="set-nav-title">Settings</p>}
         <div role="tablist" aria-orientation="vertical" className="set-tabs">
           {tabs.map((item, index) => {
             const Icon = item.icon;
@@ -148,6 +161,48 @@ export function WorkspaceSettingsPage({
         id={`settings-panel-${tab}`}
         aria-labelledby={`settings-tab-${tab}`}
       >
+        {onClose && (
+          <header className="set-popup-head">
+            <h2>{tabs.find((item) => item.id === tab)?.label}</h2>
+            <button type="button" aria-label="Close settings" onClick={onClose}>
+              <X size={18} />
+            </button>
+          </header>
+        )}
+        {tab === 'appearance' && (
+          <SettingsCard
+            title="Theme"
+            description="Choose how the workspace looks on this device."
+          >
+            <div className="set-theme-options" role="radiogroup" aria-label="Theme">
+              {(
+                [
+                  { id: 'light', label: 'Light', Icon: Sun },
+                  { id: 'dark', label: 'Dark', Icon: Moon },
+                ] as const
+              ).map(({ id, label, Icon }) => (
+                <button
+                  key={id}
+                  type="button"
+                  role="radio"
+                  aria-checked={theme === id}
+                  className={`set-theme-option is-${id}${theme === id ? ' is-active' : ''}`}
+                  onClick={() => onThemeChange?.(id)}
+                >
+                  <span className="set-theme-preview" aria-hidden="true">
+                    <i />
+                    <i />
+                    <i />
+                  </span>
+                  <span className="set-theme-label">
+                    <Icon size={15} /> {label}
+                    {theme === id && <Check size={15} className="set-theme-check" />}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </SettingsCard>
+        )}
         {tab === 'general' && (
           <>
             <SettingsCard

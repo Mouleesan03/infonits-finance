@@ -7,17 +7,20 @@ import {
   CalendarClock,
   Check,
   CircleCheck,
+  IdCard,
   ListTodo,
   Mail,
   MessageCircle,
   Pencil,
   Phone,
+  Power,
   Search,
   Trash2,
   UserRound,
   UsersRound,
 } from 'lucide-react';
 import { FormModal } from './ui/form-modal';
+import { TeamDigitalCard } from './team-digital-card';
 
 export type TeamBoardMember = {
   id: string;
@@ -81,6 +84,7 @@ export function TeamBoard({
   formOpen,
   setFormOpen,
   onChange,
+  preview = false,
 }: {
   items: TeamBoardMember[];
   tasks: TeamBoardTask[];
@@ -90,7 +94,9 @@ export function TeamBoard({
   formOpen: boolean;
   setFormOpen: (value: boolean) => void;
   onChange: (items: TeamBoardMember[]) => void;
+  preview?: boolean;
 }) {
+  const [cardMember, setCardMember] = useState<TeamBoardMember | null>(null);
   const [filter, setFilter] = useState<'All' | 'Active' | 'Inactive'>('Active');
   const [editing, setEditing] = useState<Draft | null>(null);
 
@@ -317,7 +323,13 @@ export function TeamBoard({
                   <div className="team-actions">
                     <button
                       type="button"
-                      className="team-toggle"
+                      className={`team-toggle ${member.status === 'Active' ? 'is-on' : ''}`}
+                      aria-label={
+                        member.status === 'Active'
+                          ? `Set ${member.name} inactive`
+                          : `Set ${member.name} active`
+                      }
+                      title={member.status === 'Active' ? 'Set inactive' : 'Set active'}
                       onClick={() =>
                         onChange(
                           items.map((item) =>
@@ -331,7 +343,15 @@ export function TeamBoard({
                         )
                       }
                     >
-                      {member.status === 'Active' ? 'Set inactive' : 'Set active'}
+                      <Power size={14} />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Digital ID card for ${member.name}`}
+                      title="Digital ID card"
+                      onClick={() => setCardMember(member)}
+                    >
+                      <IdCard size={14} />
                     </button>
                     <button
                       type="button"
@@ -365,6 +385,14 @@ export function TeamBoard({
             </button>
           )}
         </div>
+      )}
+
+      {cardMember && (
+        <TeamDigitalCard
+          member={cardMember}
+          preview={preview}
+          onClose={() => setCardMember(null)}
+        />
       )}
 
       {draft && (

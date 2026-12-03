@@ -42,6 +42,7 @@ import {
 } from '@/lib/expenses';
 import { formatCompactMoney, formatDate, formatMoney, formatShortDate } from '@/lib/format';
 import { formatWorkspaceMonth } from '@/lib/workspace-date';
+import { PAGE_SIZE, Pagination } from './ui/pagination';
 
 export const expenseCategories = [
   'Rent',
@@ -229,7 +230,7 @@ export function ExpenseBoard({
   }
 
   const monthLabel = formatWorkspaceMonth(month);
-  const pageSize = 12;
+  const pageSize = PAGE_SIZE;
   const oncePages = Math.max(1, Math.ceil(onceRecords.length / pageSize));
   const safeOncePage = Math.min(oncePage, oncePages - 1);
 
@@ -517,27 +518,12 @@ export function ExpenseBoard({
                 </article>
               );
             })}
-          {oncePages > 1 && (
-            <div className="exp-pager">
-              <button
-                type="button"
-                disabled={safeOncePage === 0}
-                onClick={() => setOncePage(safeOncePage - 1)}
-              >
-                Previous
-              </button>
-              <span>
-                {safeOncePage + 1} / {oncePages}
-              </span>
-              <button
-                type="button"
-                disabled={safeOncePage + 1 >= oncePages}
-                onClick={() => setOncePage(safeOncePage + 1)}
-              >
-                Next
-              </button>
-            </div>
-          )}
+          <Pagination
+            page={safeOncePage}
+            pageCount={oncePages}
+            onPageChange={setOncePage}
+            label="Expense pages"
+          />
         </ExpenseGroup>
       )}
 

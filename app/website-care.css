@@ -656,9 +656,12 @@
 }
 
 /* Drawer */
-.local-modal.care-drawer {
-  width: min(860px, calc(100vw - 32px));
-  max-width: none;
+/* Wider dialog on desktop only; phones keep the app's full-width bottom sheet. */
+@media (min-width: 721px) {
+  .local-modal.care-drawer {
+    width: min(860px, calc(100vw - 32px));
+    max-width: none;
+  }
 }
 .care-drawer-body {
   display: grid;
@@ -1221,9 +1224,11 @@
   gap: 6px;
   align-items: center;
 }
-.local-modal.care-form-modal {
-  width: min(640px, calc(100vw - 32px));
-  max-width: none;
+@media (min-width: 721px) {
+  .local-modal.care-form-modal {
+    width: min(640px, calc(100vw - 32px));
+    max-width: none;
+  }
 }
 .care-danger {
   display: flex;
@@ -1724,4 +1729,51 @@
 }
 .care-filters::-webkit-scrollbar {
   display: none;
+}
+
+/* Store chart trend line */
+.care-trend {
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+  margin: -2px 0 0;
+  font-size: 12px;
+  font-weight: 600;
+}
+.care-trend.is-up {
+  color: var(--care-green);
+}
+.care-trend.is-down {
+  color: var(--care-red);
+}
+.care-tab-short {
+  display: none;
+}
+
+/* Phones: tabs wrap onto two rows so the chosen one is always on screen. */
+@media (max-width: 760px) {
+  .care-tabs {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    overflow: visible;
+  }
+  .care-tabs button {
+    justify-content: center;
+    gap: 4px;
+    padding: 7px 2px;
+    font-size: 12.5px;
+  }
+  .care-tab-long {
+    display: none;
+  }
+  .care-tab-short {
+    display: inline;
+  }
+  .care-chart-block > header {
+    flex-wrap: nowrap;
+    align-items: center;
+  }
+  .care-chart-max {
+    margin-bottom: -2px;
+  }
 }

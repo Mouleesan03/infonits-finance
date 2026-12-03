@@ -37,11 +37,11 @@ html[data-theme='dark'] .finance-workspace .local-main .local-titlebar {
 /* Invoice paper keeps print colours even when generic table rules go dark. */
 html[data-theme='dark'] .inv-sheet,
 html[data-theme='dark'] .inv-sheet :is(td, th, tr, strong, b, p, dd, dt, h1, h2, h3) {
-  border-color: var(--inv-line, #e3e8ef);
-  color: var(--inv-ink, #0d2237);
+  border-color: var(--inv-line, #e9e9e9);
+  color: var(--inv-ink, #1b1b1b);
 }
 html[data-theme='dark'] .inv-sheet :is(small, .inv-index, th) {
-  color: var(--inv-muted, #5d6a82);
+  color: var(--inv-muted, #707070);
 }
 html[data-theme='dark'] .inv-sheet .inv-items td {
   background: transparent;
@@ -50,7 +50,7 @@ html[data-theme='dark'] .invoice-preview-modal .inv-items tbody tr:nth-child(eve
   background: #f7f9fc;
 }
 html[data-theme='dark'] .invoice-preview-modal .inv-totals > .inv-total dt {
-  color: #c9d6e5;
+  color: #d7d7d7;
 }
 html[data-theme='dark'] .invoice-preview-modal .inv-totals > .inv-total dd {
   color: #fff;

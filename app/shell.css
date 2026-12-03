@@ -140,14 +140,14 @@
   color: #d97706;
 }
 .local-theme-toggle.is-dark .local-theme-track {
-  background: #1e2b45;
+  background: #282828;
 }
 .local-theme-toggle.is-dark .local-theme-track > i {
   transform: translateX(24px);
-  background: #e6ecf5;
+  background: #eeeeee;
 }
 .local-theme-toggle.is-dark .local-theme-track > svg:last-of-type {
-  color: #0b1220;
+  color: #111111;
 }
 
 /* ---------- Daily briefing ---------- */

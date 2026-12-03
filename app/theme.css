@@ -23,16 +23,16 @@
 
 html[data-theme='dark'] {
   color-scheme: dark;
-  --c-bg: #0b1220;
-  --c-surface: #111a2b;
-  --c-surface-2: #172236;
-  --c-surface-weekend: #0f1828;
-  --c-hover: #1b2840;
-  --c-selected: #1a2a46;
-  --c-line: #23314a;
-  --c-line-strong: #33445f;
-  --c-ink: #e6ecf5;
-  --c-muted: #93a1b8;
+  --c-bg: #111111;
+  --c-surface: #181818;
+  --c-surface-2: #1f1f1f;
+  --c-surface-weekend: #161616;
+  --c-hover: #242424;
+  --c-selected: #262626;
+  --c-line: #272727;
+  --c-line-strong: #353535;
+  --c-ink: #eeeeee;
+  --c-muted: #a5a5a5;
   --c-accent: #6aa3e8;
   --c-good: #4ade80;
   --c-warn: #fbbf24;

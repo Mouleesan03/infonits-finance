@@ -25,12 +25,7 @@ import {
 } from './finance-board';
 import { quotationFromDraft, type QuotationDraft } from '@/lib/quotation-draft';
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import {
-  formatCompactMoney,
-  formatDate,
-  formatMoney,
-  formatNumber,
-} from '@/lib/format';
+import { formatCompactMoney, formatDate, formatMoney, formatNumber } from '@/lib/format';
 import {
   Archive,
   CalendarDays,
@@ -48,7 +43,6 @@ import {
   Music2,
   Pencil,
   Plus,
-  Printer,
   RefreshCw,
   Repeat2,
   RotateCcw,
@@ -93,6 +87,7 @@ import {
   recurringFrequencies,
   type RecurringFrequency,
 } from '@/lib/recurring';
+import { PAGE_SIZE, Pagination } from './ui/pagination';
 
 export type OfficeSection =
   | 'calendar'
@@ -103,7 +98,6 @@ export type OfficeSection =
   | 'team'
   | 'posts'
   | 'renewals'
-  | 'documents'
   | 'reports'
   | 'users';
 
@@ -400,18 +394,6 @@ const nextNumber = (kind: DocumentKind, documents: SalesDocument[]) => {
     sequence + 1,
   ).padStart(3, '0')}`;
 };
-const escapeHtml = (value: string) =>
-  value.replace(/[&<>'"]/g, (character) => {
-    const entities: Record<string, string> = {
-      '&': '&amp;',
-      '<': '&lt;',
-      '>': '&gt;',
-      "'": '&#39;',
-      '"': '&quot;',
-    };
-    return entities[character];
-  });
-
 export function LocalOfficeModule({
   section,
   clients,
@@ -423,6 +405,7 @@ export function LocalOfficeModule({
   invoiceDefaults,
   openFormRequest = null,
   onFormRequestHandled,
+  preview = false,
 }: {
   section: OfficeSection;
   clients: ClientRef[];
@@ -628,6 +611,7 @@ export function LocalOfficeModule({
         formOpen={formOpen}
         setFormOpen={setFormOpen}
         onChange={(items) => update('team', items)}
+        preview={preview}
       />
     );
   if (section === 'posts')
@@ -647,15 +631,6 @@ export function LocalOfficeModule({
         formOpen={formOpen}
         setFormOpen={setFormOpen}
         onChange={(items) => update('renewals', items)}
-      />
-    );
-  if (section === 'documents')
-    return (
-      <LettersModule
-        items={store.letters}
-        formOpen={formOpen}
-        setFormOpen={setFormOpen}
-        onChange={(items) => update('letters', items)}
       />
     );
   if (section === 'users')
@@ -772,37 +747,12 @@ function Empty({ icon, title, text }: { icon: React.ReactNode; title: string; te
   );
 }
 
-function PaginationControls({
-  page,
-  pageCount,
-  onPageChange,
-}: {
+function PaginationControls(props: {
   page: number;
   pageCount: number;
   onPageChange: (page: number) => void;
 }) {
-  if (pageCount <= 1) return null;
-  return (
-    <nav className="local-invoice-pagination standalone" aria-label="List pagination">
-      <button
-        type="button"
-        disabled={page === 0}
-        onClick={() => onPageChange(Math.max(0, page - 1))}
-      >
-        Previous
-      </button>
-      <span>
-        Page {page + 1} of {pageCount}
-      </span>
-      <button
-        type="button"
-        disabled={page >= pageCount - 1}
-        onClick={() => onPageChange(Math.min(pageCount - 1, page + 1))}
-      >
-        Next
-      </button>
-    </nav>
-  );
+  return <Pagination {...props} label="List pages" />;
 }
 
 function MonthCalendar({
@@ -1328,9 +1278,9 @@ function SalesDocuments({
         .toLowerCase()
         .includes(documentSearch),
   );
-  const pageCount = Math.max(1, Math.ceil(visible.length / 10));
+  const pageCount = Math.max(1, Math.ceil(visible.length / PAGE_SIZE));
   const safePage = Math.min(page, pageCount - 1);
-  const pageItems = visible.slice(safePage * 10, safePage * 10 + 10);
+  const pageItems = visible.slice(safePage * PAGE_SIZE, safePage * PAGE_SIZE + PAGE_SIZE);
   const invoiceSummary = normalizedItems.reduce(
     (summary, item) => {
       const total = documentTotal(item);
@@ -2719,22 +2669,12 @@ function SalesDocuments({
             </table>
           </div>
         )}
-        {pageCount > 1 ? (
-          <div className="local-invoice-pagination">
-            <button disabled={safePage === 0} onClick={() => setPage((value) => value - 1)}>
-              Previous
-            </button>
-            <span>
-              {safePage + 1} / {pageCount}
-            </span>
-            <button
-              disabled={safePage + 1 >= pageCount}
-              onClick={() => setPage((value) => value + 1)}
-            >
-              Next
-            </button>
-          </div>
-        ) : null}
+        <Pagination
+          page={safePage}
+          pageCount={pageCount}
+          onPageChange={setPage}
+          label="Document pages"
+        />
       </section>
       {trashOpen && (
         <div
@@ -3931,6 +3871,7 @@ function TeamModule({
   formOpen,
   setFormOpen,
   onChange,
+  preview,
 }: {
   items: TeamMember[];
   tasks: CalendarEvent[];
@@ -3939,6 +3880,7 @@ function TeamModule({
   formOpen: boolean;
   setFormOpen: (v: boolean) => void;
   onChange: (v: TeamMember[]) => void;
+  preview?: boolean;
 }) {
   return (
     <>
@@ -3958,6 +3900,7 @@ function TeamModule({
         formOpen={formOpen}
         setFormOpen={setFormOpen}
         onChange={onChange}
+        preview={preview}
       />
     </>
   );
@@ -4027,340 +3970,6 @@ function RenewalsModule({
   );
 }
 
-function LettersModule({
-  items,
-  formOpen,
-  setFormOpen,
-  onChange,
-}: {
-  items: ServiceLetter[];
-  formOpen: boolean;
-  setFormOpen: (v: boolean) => void;
-  onChange: (v: ServiceLetter[]) => void;
-}) {
-  const [page, setPage] = useState(0);
-  const [editingId, setEditingId] = useState('');
-  const [preview, setPreview] = useState<ServiceLetter | null>(null);
-  const [draft, setDraft] = useState({
-    date: today(),
-    client: '',
-    subject: '',
-    preparedBy: '',
-    body: '',
-  });
-  const pageCount = Math.max(1, Math.ceil(items.length / 10));
-  const safePage = Math.min(page, pageCount - 1);
-  const pageItems = items.slice(safePage * 10, safePage * 10 + 10);
-  function submit(e: React.FormEvent) {
-    e.preventDefault();
-    if (!draft.client.trim() || !draft.subject.trim()) return;
-    onChange(
-      editingId
-        ? items.map((item) => (item.id === editingId ? { id: item.id, ...draft } : item))
-        : [{ id: crypto.randomUUID(), ...draft }, ...items],
-    );
-    setEditingId('');
-    setDraft({ date: today(), client: '', subject: '', preparedBy: '', body: '' });
-    setFormOpen(false);
-  }
-  function editLetter(item: ServiceLetter) {
-    setEditingId(item.id);
-    setDraft({
-      date: item.date,
-      client: item.client,
-      subject: item.subject,
-      preparedBy: item.preparedBy,
-      body: item.body,
-    });
-    setFormOpen(true);
-  }
-  async function downloadLetter(item: ServiceLetter) {
-    const { jsPDF } = await import('jspdf');
-    const pdf = new jsPDF({ unit: 'mm', format: 'a4' });
-    pdf.setFillColor(15, 37, 68);
-    pdf.rect(0, 0, 210, 43, 'F');
-    pdf.setFillColor(38, 126, 230);
-    pdf.rect(0, 0, 210, 4, 'F');
-    try {
-      const logo = await imageDataUrl('/infonits-white-logo.png');
-      pdf.addImage(logo, 'PNG', 16, 13, 58, 11.6);
-    } catch {
-      pdf.setTextColor(255, 255, 255);
-      pdf.setFont('helvetica', 'bold');
-      pdf.setFontSize(24);
-      pdf.text('infonits', 16, 24);
-    }
-    pdf.setTextColor(255, 255, 255);
-    pdf.setFont('helvetica', 'bold');
-    pdf.setFontSize(17);
-    pdf.text('SERVICE LETTER', 194, 22, { align: 'right' });
-    pdf.setFont('helvetica', 'normal');
-    pdf.setFontSize(8);
-    pdf.setTextColor(177, 201, 228);
-    pdf.text(item.date, 194, 30, { align: 'right' });
-
-    pdf.setTextColor(87, 106, 129);
-    pdf.setFontSize(8);
-    pdf.text('PREPARED FOR', 16, 58);
-    pdf.setTextColor(21, 42, 68);
-    pdf.setFont('helvetica', 'bold');
-    pdf.setFontSize(13);
-    pdf.text(item.client, 16, 67, { maxWidth: 178 });
-    pdf.setFillColor(241, 246, 252);
-    pdf.roundedRect(16, 79, 178, 26, 3, 3, 'F');
-    pdf.setTextColor(78, 98, 122);
-    pdf.setFontSize(7);
-    pdf.text('SUBJECT', 22, 89);
-    pdf.setTextColor(21, 42, 68);
-    pdf.setFontSize(12);
-    pdf.text(item.subject, 22, 98, { maxWidth: 166 });
-
-    pdf.setFont('helvetica', 'normal');
-    pdf.setFontSize(10);
-    pdf.setTextColor(48, 65, 87);
-    const body = pdf.splitTextToSize(item.body || 'No additional details provided.', 174);
-    pdf.text(body, 18, 123, { lineHeightFactor: 1.6 });
-
-    pdf.setDrawColor(219, 228, 238);
-    pdf.line(16, 251, 88, 251);
-    pdf.setTextColor(91, 108, 130);
-    pdf.setFontSize(7);
-    pdf.text('PREPARED BY', 16, 259);
-    pdf.setTextColor(21, 42, 68);
-    pdf.setFont('helvetica', 'bold');
-    pdf.setFontSize(10);
-    pdf.text(item.preparedBy || 'Infonits (Pvt) Ltd', 16, 267);
-    pdf.setDrawColor(222, 229, 238);
-    pdf.line(16, 278, 194, 278);
-    pdf.setTextColor(97, 112, 132);
-    pdf.setFont('helvetica', 'normal');
-    pdf.setFontSize(7);
-    pdf.text('INFONITS (PVT) LTD', 16, 286);
-    pdf.text('hello@infonits.io  |  www.infonits.io', 194, 286, { align: 'right' });
-    const filename = `${item.subject.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '') || 'service-letter'}.pdf`;
-    pdf.save(filename);
-  }
-  function printLetter(item: ServiceLetter) {
-    const popup = window.open('', '_blank', 'width=800,height=900');
-    if (!popup) return;
-    popup.document.write(
-      `<html><head><title>${escapeHtml(item.subject)}</title><style>@page{size:A4;margin:0}*{box-sizing:border-box}body{margin:0;font-family:Arial,sans-serif;line-height:1.7;color:#30445e}.brand{height:150px;display:flex;align-items:center;justify-content:space-between;padding:36px 54px;border-top:8px solid #267ee6;background:linear-gradient(120deg,#0f2544,#144d84);color:#fff}.brand img{width:190px}.brand div{text-align:right}.brand strong,.brand small{display:block}.brand strong{font-size:18px;letter-spacing:.08em}.brand small{margin-top:5px;color:#b9d3ed}.content{padding:48px 54px}.label{margin:0;color:#71849b;font-size:10px;font-weight:700;letter-spacing:.08em;text-transform:uppercase}.client{margin:2px 0 24px;color:#152f4d;font-size:20px}.subject{padding:17px 20px;border-radius:10px;background:#eff5fb}.subject h2{margin:2px 0 0;color:#183656;font-size:18px}.body{min-height:420px;padding:30px 2px}.footer{display:flex;justify-content:space-between;align-items:end;padding-top:18px;border-top:1px solid #dfe7ef}.footer strong{display:block;color:#223b57}.footer small{color:#7a8ba0}</style></head><body><header class="brand"><img src="/infonits-white-logo.png" alt="Infonits"><div><strong>SERVICE LETTER</strong><small>${escapeHtml(item.date)}</small></div></header><main class="content"><p class="label">Prepared for</p><h1 class="client">${escapeHtml(item.client)}</h1><section class="subject"><p class="label">Subject</p><h2>${escapeHtml(item.subject)}</h2></section><div class="body">${escapeHtml(item.body).replaceAll('\n', '<br>')}</div><footer class="footer"><div><p class="label">Prepared by</p><strong>${escapeHtml(item.preparedBy || 'Infonits (Pvt) Ltd')}</strong></div><small>hello@infonits.io · www.infonits.io</small></footer></main></body></html>`,
-    );
-    popup.document.close();
-    popup.print();
-  }
-  return (
-    <>
-      <ModuleHeader
-        eyebrow="ADMIN"
-        title="Documents"
-        subtitle="Create and print simple service letters from one place."
-        action="New service letter"
-        onAction={() => {
-          setEditingId('');
-          setDraft({ date: today(), client: '', subject: '', preparedBy: '', body: '' });
-          setFormOpen(!formOpen);
-        }}
-      />
-      {formOpen && (
-        <FormModal
-          title={editingId ? 'Edit service letter' : 'New service letter'}
-          subtitle="Prepare a client-ready document."
-          icon={<FileText size={19} />}
-          onClose={() => setFormOpen(false)}
-        >
-          <form className="office-form letter-form" onSubmit={submit}>
-            <label>
-              <span>Date</span>
-              <input
-                type="date"
-                value={draft.date}
-                onChange={(e) => setDraft({ ...draft, date: e.target.value })}
-              />
-            </label>
-            <label>
-              <span>Client *</span>
-              <input
-                required
-                value={draft.client}
-                onChange={(e) => setDraft({ ...draft, client: e.target.value })}
-              />
-            </label>
-            <label className="wide">
-              <span>Subject *</span>
-              <input
-                required
-                value={draft.subject}
-                onChange={(e) => setDraft({ ...draft, subject: e.target.value })}
-              />
-            </label>
-            <label className="wide">
-              <span>Letter</span>
-              <textarea
-                rows={5}
-                value={draft.body}
-                onChange={(e) => setDraft({ ...draft, body: e.target.value })}
-              />
-              <DescriptionAssistant
-                value={draft.body}
-                context="professional service letter body"
-                targetWords={80}
-                onChange={(body) => setDraft({ ...draft, body })}
-              />
-            </label>
-            <label>
-              <span>Prepared by</span>
-              <input
-                value={draft.preparedBy}
-                onChange={(e) => setDraft({ ...draft, preparedBy: e.target.value })}
-              />
-            </label>
-            <button className="button button-primary" type="submit">
-              <Check size={16} />
-              {editingId ? 'Update letter' : 'Save letter'}
-            </button>
-          </form>
-        </FormModal>
-      )}
-      <section className="office-panel office-letter-panel">
-        {!items.length ? (
-          <Empty
-            icon={<FileText size={25} />}
-            title="No documents"
-            text="Create your first service letter."
-          />
-        ) : (
-          <div className="office-table-wrap">
-            <table className="office-table">
-              <thead>
-                <tr>
-                  <th>Date</th>
-                  <th>Client</th>
-                  <th>Subject</th>
-                  <th>Prepared by</th>
-                  <th />
-                </tr>
-              </thead>
-              <tbody>
-                {pageItems.map((item) => (
-                  <tr key={item.id}>
-                    <td data-label="Date">{formatDate(item.date)}</td>
-                    <td data-label="Client">{item.client}</td>
-                    <td data-label="Subject">
-                      <strong>{item.subject}</strong>
-                    </td>
-                    <td data-label="Prepared by">{item.preparedBy || '—'}</td>
-                    <td className="office-row-actions" data-label="Actions">
-                      <button
-                        aria-label="View letter"
-                        title="View"
-                        onClick={() => setPreview(item)}
-                      >
-                        <Eye size={16} />
-                      </button>
-                      <button
-                        aria-label="Edit letter"
-                        title="Edit"
-                        onClick={() => editLetter(item)}
-                      >
-                        <Pencil size={16} />
-                      </button>
-                      <button
-                        aria-label="Download letter PDF"
-                        title="Download A4 PDF"
-                        onClick={() => void downloadLetter(item)}
-                      >
-                        <FileDown size={16} />
-                      </button>
-                      <button aria-label="Print letter" onClick={() => printLetter(item)}>
-                        <Printer size={16} />
-                      </button>
-                      <button
-                        className="local-delete"
-                        aria-label="Delete letter"
-                        onClick={() => onChange(items.filter((x) => x.id !== item.id))}
-                      >
-                        <Trash2 size={15} />
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            <PaginationControls page={safePage} pageCount={pageCount} onPageChange={setPage} />
-          </div>
-        )}
-      </section>
-      {preview && (
-        <div className="local-modal-layer" role="presentation" onMouseDown={() => setPreview(null)}>
-          <section
-            className="local-modal letter-preview-modal"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="letter-preview-title"
-            onMouseDown={(event) => event.stopPropagation()}
-          >
-            <header>
-              <div>
-                <span className="local-modal-icon">
-                  <FileText size={19} />
-                </span>
-                <div>
-                  <h2 id="letter-preview-title">{preview.subject}</h2>
-                  <p>
-                    {preview.client} · {formatDate(preview.date)}
-                  </p>
-                </div>
-              </div>
-              <button aria-label="Close letter preview" onClick={() => setPreview(null)}>
-                <X size={19} />
-              </button>
-            </header>
-            <article className="letter-preview-paper">
-              <header className="letter-preview-brand">
-                <span className="letter-preview-logo" aria-label="Infonits" />
-                <div>
-                  <strong>SERVICE LETTER</strong>
-                  <small>{formatDate(preview.date)}</small>
-                </div>
-              </header>
-              <section className="letter-preview-recipient">
-                <p>Prepared for</p>
-                <h3>{preview.client}</h3>
-              </section>
-              <section className="letter-preview-subject">
-                <span>Subject</span>
-                <h4>{preview.subject}</h4>
-              </section>
-              <div className="letter-preview-body">
-                {preview.body || 'No letter content provided.'}
-              </div>
-              <footer>
-                <div>
-                  <span>Prepared by</span>
-                  <strong>{preview.preparedBy || 'Infonits (Pvt) Ltd'}</strong>
-                </div>
-                <small>hello@infonits.io · www.infonits.io</small>
-              </footer>
-            </article>
-            <footer className="letter-preview-actions">
-              <button className="button button-outline" onClick={() => printLetter(preview)}>
-                <Printer size={16} /> Print
-              </button>
-              <button
-                className="button button-primary"
-                onClick={() => void downloadLetter(preview)}
-              >
-                <FileDown size={16} /> Download PDF
-              </button>
-            </footer>
-          </section>
-        </div>
-      )}
-    </>
-  );
-}
-
 function UsersModule({
   items,
   formOpen,
@@ -4380,9 +3989,9 @@ function UsersModule({
     role: 'Project manager',
     access: 'Projects, clients and sales',
   });
-  const pageCount = Math.max(1, Math.ceil(items.length / 10));
+  const pageCount = Math.max(1, Math.ceil(items.length / PAGE_SIZE));
   const safePage = Math.min(page, pageCount - 1);
-  const pageItems = items.slice(safePage * 10, safePage * 10 + 10);
+  const pageItems = items.slice(safePage * PAGE_SIZE, safePage * PAGE_SIZE + PAGE_SIZE);
 
   function submit(e: React.FormEvent) {
     e.preventDefault();

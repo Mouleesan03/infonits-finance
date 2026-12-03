@@ -940,9 +940,14 @@ function SiteDrawer({
   const pluginUpdates = plugins.filter((plugin) => plugin.newVersion).length;
   const lockPending = waiting(undefined, 'lock_updates') ?? waiting(undefined, 'unlock_updates');
   const canLock = canControl && agentAtLeast(site, '2.1.0');
-  const tabs: { key: Tab; label: string; badge?: number }[] = [
+  const tabs: { key: Tab; label: string; short?: string; badge?: number }[] = [
     { key: 'overview', label: 'Overview' },
-    { key: 'plugins', label: 'Plugins & themes', badge: updatesOf(site) || undefined },
+    {
+      key: 'plugins',
+      label: 'Plugins & themes',
+      short: 'Plugins',
+      badge: updatesOf(site) || undefined,
+    },
     { key: 'activity', label: 'Activity', badge: site.agentErrors?.length || undefined },
     ...(site.shop ? [{ key: 'store' as const, label: 'Store' }] : []),
     { key: 'renewals', label: 'Renewals' },
@@ -1015,7 +1020,14 @@ function SiteDrawer({
               className={tab === item.key ? 'active' : ''}
               onClick={() => setTab(item.key)}
             >
-              {item.label}
+              {item.short ? (
+                <>
+                  <span className="care-tab-long">{item.label}</span>
+                  <span className="care-tab-short">{item.short}</span>
+                </>
+              ) : (
+                item.label
+              )}
               {item.badge ? <b>{item.badge}</b> : null}
             </button>
           ))}
@@ -1707,18 +1719,9 @@ function StorePane({ shop }: { shop: CareShop }) {
           note="Processing orders"
         />
       </div>
-      <section className="care-block">
+      <section className="care-block care-chart-block">
         <header>
-          <div className="care-chart-title">
-            <h3>Last 30 days</h3>
-            {change !== null && (
-              <span className={change >= 0 ? 'is-up' : 'is-down'}>
-                {change >= 0 ? <TrendingUp size={13} /> : <TrendingDown size={13} />}
-                {change >= 0 ? '+' : ''}
-                {change}% orders this week vs last
-              </span>
-            )}
-          </div>
+          <h3>Last 30 days</h3>
           <div className="care-filters care-filters-small" role="tablist" aria-label="Chart metric">
             {(['orders', 'revenue'] as const).map((key) => (
               <button
@@ -1734,6 +1737,13 @@ function StorePane({ shop }: { shop: CareShop }) {
             ))}
           </div>
         </header>
+        {change !== null && (
+          <p className={`care-trend ${change >= 0 ? 'is-up' : 'is-down'}`}>
+            {change >= 0 ? <TrendingUp size={13} /> : <TrendingDown size={13} />}
+            {change >= 0 ? '+' : ''}
+            {change}% orders this week vs last week
+          </p>
+        )}
         <div className="care-chart">
           <span className="care-chart-max">{label(peak)}</span>
           <div className="care-chart-bars">
@@ -1759,8 +1769,7 @@ function StorePane({ shop }: { shop: CareShop }) {
           </div>
         </div>
         <p className="care-hint">
-          Paid orders (processing, completed and on hold), counted in the store&apos;s time zone.
-          Totals only, no customer details.
+          Paid orders only (processing, completed, on hold). No customer details are sent.
           {shop.truncated ? ' Busy store: only the latest 500 orders are counted.' : ''}
         </p>
       </section>
