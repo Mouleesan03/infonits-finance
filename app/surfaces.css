@@ -201,6 +201,23 @@ body:has(.finance-workspace) {
 }
 .finance-workspace .local-main .dash-month-grid {
   gap: 10px;
+  padding: 4px 16px 16px;
+}
+/* Tiles are boxes now, so drop the old divider spacing on tablet */
+.finance-workspace .local-main .dash-month-grid > .dash-kpi:nth-child(n) {
+  margin-top: 0;
+}
+@media (max-width: 720px) {
+  .finance-workspace .local-main .dash-month-grid {
+    gap: 8px;
+    padding: 4px 12px 12px;
+  }
+  .finance-workspace .local-main .dash-month-grid > .dash-kpi {
+    padding: 10px 12px;
+  }
+  .finance-workspace .local-main .dash-month-grid > .dash-kpi > strong {
+    font-size: 20px;
+  }
 }
 .finance-workspace .local-main .dash-month-grid > .dash-kpi {
   padding: 12px 14px;
