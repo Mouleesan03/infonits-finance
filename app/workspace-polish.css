@@ -1061,3 +1061,47 @@ html[data-theme='dark'] .local-project-meta > span.is-recurring {
   background: rgb(59 130 246 / 18%);
   color: #60a5fa;
 }
+
+/* Projects: the four row actions sit in one line. */
+@media (min-width: 1121px) {
+  .finance-workspace .local-main .local-project-ledger {
+    --sheet-cols: 40px minmax(190px, 2fr) repeat(3, minmax(104px, 1fr)) 118px 136px;
+  }
+  .local-app.finance-workspace .local-main .local-project-record > .local-card-actions {
+    grid-template-columns: repeat(4, 28px);
+    gap: 4px;
+  }
+  .finance-workspace .local-main .local-project-ledger > * {
+    min-width: 760px;
+  }
+}
+
+/* Add event popup: footer runs edge to edge and sits flush with the bottom. */
+.ui-form-modal.office-event-modal {
+  overflow: hidden;
+}
+.ui-form-modal.office-event-modal > .office-event-form {
+  gap: 14px 16px;
+  padding: 18px 20px 0;
+}
+.ui-form-modal.office-event-modal > .office-event-form > footer {
+  margin: 4px -20px 0;
+  padding: 14px 20px;
+  border-top: 1px solid #ebebeb;
+  border-radius: 0;
+}
+.ui-form-modal.office-event-modal > .office-event-form :is(input, select) {
+  height: 40px;
+  border-radius: 10px;
+}
+.ui-form-modal.office-event-modal > .office-event-form textarea {
+  min-height: 84px;
+  border-radius: 10px;
+}
+.ui-form-modal.office-event-modal > .office-event-form > footer :is(button, .button-primary) {
+  height: 38px;
+  border-radius: 10px;
+}
+html[data-theme='dark'] .ui-form-modal.office-event-modal > .office-event-form > footer {
+  border-top-color: #2a2a2a;
+}
