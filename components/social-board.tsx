@@ -2,7 +2,9 @@
 
 import { useState } from 'react';
 import {
+  AlertTriangle,
   CalendarDays,
+  CircleCheck,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -185,6 +187,8 @@ export function SocialBoard({
   const [ideaText, setIdeaText] = useState('');
   const [followerEdit, setFollowerEdit] = useState<SocialPlatform | null>(null);
   const [followerDraft, setFollowerDraft] = useState('');
+  const [dragId, setDragId] = useState('');
+  const [dropDate, setDropDate] = useState('');
 
   const posts = social.posts;
   const month = today.slice(0, 7);
@@ -222,6 +226,18 @@ export function SocialBoard({
   function remove(id: string) {
     onChange({ ...social, posts: posts.filter((item) => item.id !== id) });
     setEditing(null);
+  }
+  function moveTo(date: string) {
+    const post = posts.find((item) => item.id === dragId);
+    setDragId('');
+    setDropDate('');
+    if (!post || post.date === date) return;
+    // An idea dropped on a day becomes a draft for that day.
+    const status = post.status === 'Idea' ? 'Drafting' : post.status;
+    onChange({
+      ...social,
+      posts: posts.map((item) => (item.id === post.id ? { ...item, date, status } : item)),
+    });
   }
   function advance(post: SocialPost) {
     const index = socialStatuses.indexOf(post.status);
@@ -462,47 +478,86 @@ export function SocialBoard({
               const label = dayLabel(date);
               const dayPosts = scheduled
                 .filter((post) => post.date === date)
-                .toSorted((a, b) => (a.time ?? '').localeCompare(b.time ?? ''));
+                .toSorted((a, b) => (a.time || '99').localeCompare(b.time || '99'));
               return (
                 <div
                   key={date}
-                  className={`soc-day ${date === today ? 'is-today' : ''} ${date < today ? 'is-past' : ''}`}
+                  className={`soc-day ${date === today ? 'is-today' : ''} ${date < today ? 'is-past' : ''} ${dropDate === date ? 'is-drop' : ''}`}
+                  onDragOver={(event) => {
+                    if (!dragId) return;
+                    event.preventDefault();
+                    if (dropDate !== date) setDropDate(date);
+                  }}
+                  onDragLeave={(event) => {
+                    if (!event.currentTarget.contains(event.relatedTarget as Node)) setDropDate('');
+                  }}
+                  onDrop={(event) => {
+                    event.preventDefault();
+                    moveTo(date);
+                  }}
                 >
                   <div className="soc-day-head">
-                    <span>{label.weekday}</span>
+                    <span>{date === today ? 'Today' : label.weekday}</span>
                     <b>{label.day}</b>
                   </div>
                   <div className="soc-day-posts">
-                    {dayPosts.map((post) => (
-                      <button
-                        key={post.id}
-                        type="button"
-                        className={`soc-post is-${post.status.toLowerCase()} ${post.date < today && post.status !== 'Posted' ? 'is-late' : ''}`}
-                        onClick={() => setEditing(post)}
-                      >
-                        <span className="soc-post-top">
-                          <PlatformDots platforms={post.platforms} />
-                          {post.time && <small>{post.time}</small>}
-                        </span>
-                        <strong>{post.title || 'Untitled post'}</strong>
-                        <small>
-                          {post.format} · {post.status}
-                        </small>
-                      </button>
-                    ))}
+                    {dayPosts.map((post) => {
+                      const late = post.date < today && post.status !== 'Posted';
+                      return (
+                        <button
+                          key={post.id}
+                          type="button"
+                          draggable
+                          title={`${post.title || 'Untitled post'} · drag to move`}
+                          className={`soc-post is-${post.status.toLowerCase()} ${late ? 'is-late' : ''} ${dragId === post.id ? 'is-dragging' : ''}`}
+                          onDragStart={(event) => {
+                            event.dataTransfer.effectAllowed = 'move';
+                            setDragId(post.id);
+                          }}
+                          onDragEnd={() => {
+                            setDragId('');
+                            setDropDate('');
+                          }}
+                          onClick={() => setEditing(post)}
+                        >
+                          <span className="soc-post-top">
+                            <PlatformDots platforms={post.platforms} />
+                            {post.time && <small>{post.time}</small>}
+                          </span>
+                          <strong>{post.title || 'Untitled post'}</strong>
+                          <span className="soc-post-meta">
+                            <em className="soc-status">
+                              {post.status === 'Posted' ? (
+                                <CircleCheck size={11} />
+                              ) : late ? (
+                                <AlertTriangle size={11} />
+                              ) : (
+                                <i />
+                              )}
+                              {late ? 'Late' : post.status}
+                            </em>
+                            <small>{post.format}</small>
+                          </span>
+                        </button>
+                      );
+                    })}
+                    {dayPosts.length === 0 && dropDate !== date && (
+                      <span className="soc-day-empty">{date < today ? '' : 'Free'}</span>
+                    )}
                     <button
                       type="button"
                       className="soc-day-add"
                       aria-label={`Add post on ${label.day} ${label.month}`}
                       onClick={() => setEditing(newPost(date))}
                     >
-                      <Plus size={14} />
+                      <Plus size={13} /> <span>Add</span>
                     </button>
                   </div>
                 </div>
               );
             })}
           </div>
+          <p className="soc-week-tip">Tip: drag a post or an idea onto a day to move it.</p>
         </section>
 
         <aside className="soc-side">
@@ -527,7 +582,20 @@ export function SocialBoard({
               <ul>
                 {ideas.slice(0, 8).map((idea) => (
                   <li key={idea.id}>
-                    <button type="button" className="soc-idea" onClick={() => setEditing(idea)}>
+                    <button
+                      type="button"
+                      className="soc-idea"
+                      draggable
+                      onDragStart={(event) => {
+                        event.dataTransfer.effectAllowed = 'move';
+                        setDragId(idea.id);
+                      }}
+                      onDragEnd={() => {
+                        setDragId('');
+                        setDropDate('');
+                      }}
+                      onClick={() => setEditing(idea)}
+                    >
                       <span>{idea.title || 'Untitled idea'}</span>
                       <small>{idea.pillar}</small>
                     </button>

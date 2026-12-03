@@ -321,17 +321,28 @@
 .soc-day {
   display: grid;
   grid-template-rows: auto 1fr;
-  min-height: 170px;
-  border: 1px solid var(--c-line);
+  min-height: 190px;
+  border: 1px solid transparent;
   border-radius: 12px;
   background: var(--c-surface-2);
+  transition:
+    background 0.15s ease,
+    border-color 0.15s ease;
+}
+.soc-day.is-drop {
+  border: 1px dashed var(--c-accent);
+  background: color-mix(in srgb, var(--c-accent) 8%, var(--c-surface-2));
 }
 .soc-day.is-past {
-  opacity: 0.78;
+  background: transparent;
+  border-color: var(--c-line);
 }
 .soc-day.is-today {
-  border-color: var(--c-accent);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--c-accent) 14%, transparent);
+  background: color-mix(in srgb, var(--c-accent) 7%, var(--c-surface-2));
+  border-color: color-mix(in srgb, var(--c-accent) 45%, transparent);
+}
+.soc-day.is-today .soc-day-head span {
+  color: var(--c-accent);
 }
 .soc-day-head {
   display: flex;
@@ -370,30 +381,42 @@
 .soc-post {
   --soc-tone: var(--c-muted);
   display: grid;
-  gap: 4px;
+  gap: 6px;
   width: 100%;
-  padding: 8px;
+  padding: 9px 9px 8px;
   border: 1px solid var(--c-line);
-  border-left: 3px solid var(--soc-tone);
-  border-radius: 9px;
+  border-radius: 10px;
   background: var(--c-surface);
   color: var(--c-ink);
   text-align: left;
-  cursor: pointer;
+  cursor: grab;
+  box-shadow: 0 1px 2px var(--c-shadow);
   transition:
     transform 0.15s ease,
-    box-shadow 0.15s ease;
+    box-shadow 0.15s ease,
+    opacity 0.15s ease;
 }
 .soc-post:hover {
-  box-shadow: 0 4px 12px var(--c-shadow);
+  border-color: var(--c-line-strong);
+  box-shadow: 0 6px 16px var(--c-shadow);
   transform: translateY(-1px);
 }
+.soc-post:active {
+  cursor: grabbing;
+}
+.soc-post.is-dragging {
+  opacity: 0.4;
+}
 .soc-post.is-late {
-  border-color: color-mix(in srgb, var(--c-bad) 40%, var(--c-line));
-  border-left-color: var(--c-bad);
+  --soc-tone: var(--c-bad);
+}
+.soc-post.is-posted {
+  background: transparent;
+  box-shadow: none;
 }
 .soc-post.is-posted strong {
   color: var(--c-muted);
+  font-weight: 600;
 }
 .soc-post-top {
   display: flex;
@@ -404,18 +427,46 @@
 .soc-post-top small {
   color: var(--c-muted);
   font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
 }
 .soc-post strong {
   display: -webkit-box;
   overflow: hidden;
-  font-size: 12px;
-  line-height: 1.3;
+  font-size: 12.5px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;
 }
-.soc-post > small {
+.soc-post-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  align-items: center;
+  justify-content: space-between;
+}
+.soc-post-meta small {
   color: var(--c-muted);
   font-size: 10.5px;
+}
+.soc-status {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  padding: 2px 7px 2px 6px;
+  border-radius: 99px;
+  background: color-mix(in srgb, var(--soc-tone) 14%, transparent);
+  color: var(--soc-tone);
+  font-size: 10.5px;
+  font-style: normal;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.soc-status i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
 }
 .soc-dots {
   display: inline-flex;
@@ -432,26 +483,53 @@
   font-style: normal;
   font-weight: 800;
 }
-.soc-day-add {
+.soc-day-empty {
   display: grid;
+  flex: 1;
   place-items: center;
+  min-height: 40px;
+  color: var(--c-muted);
+  font-size: 11px;
+  opacity: 0.6;
+}
+.soc-day-add {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  justify-content: center;
   width: 100%;
   height: 28px;
   margin-top: auto;
-  border: 1px dashed var(--c-line-strong);
+  border: 1px dashed transparent;
   border-radius: 8px;
   background: transparent;
   color: var(--c-muted);
-  opacity: 0.55;
+  font-size: 11.5px;
+  font-weight: 600;
+  opacity: 0;
   cursor: pointer;
+  transition: opacity 0.15s ease;
 }
 .soc-day:hover .soc-day-add,
-.soc-day-add:focus-visible {
+.soc-day-add:focus-visible,
+.soc-day.is-today .soc-day-add {
+  border-color: var(--c-line-strong);
   opacity: 1;
 }
 .soc-day-add:hover {
-  border-color: var(--c-accent);
+  border-color: var(--c-accent) !important;
   color: var(--c-accent);
+}
+.soc-week-tip {
+  margin: 10px 0 0;
+  color: var(--c-muted);
+  font-size: 11.5px;
+}
+@media (hover: none) {
+  .soc-day-add {
+    border-color: var(--c-line-strong);
+    opacity: 1;
+  }
 }
 
 /* Ideas */
@@ -485,6 +563,9 @@
   color: var(--c-ink);
   text-align: left;
   cursor: pointer;
+}
+.soc-idea {
+  cursor: grab;
 }
 .soc-idea:hover {
   border-color: var(--c-line-strong);
@@ -1096,7 +1177,7 @@
 }
 
 /* ---------- Responsive ---------- */
-@media (max-width: 1180px) {
+@media (max-width: 1600px) {
   .soc-layout {
     grid-template-columns: minmax(0, 1fr);
   }
