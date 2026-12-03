@@ -6,10 +6,15 @@ const shiftDays = (reference: Date, days: number) => {
   return isoDate(date);
 };
 
-export const mobilePreviewSeedVersion = '2026-12-03-v3';
+export const mobilePreviewSeedVersion = '2026-12-03-v4';
 
 export function buildMobilePreviewData(reference = new Date()) {
   const month = isoDate(reference).slice(0, 7);
+  const previousMonth = new Date(
+    Date.UTC(reference.getUTCFullYear(), reference.getUTCMonth() - 1, 1),
+  )
+    .toISOString()
+    .slice(0, 7);
   const clients = [
     {
       id: 'preview-client-1',
@@ -439,6 +444,105 @@ export function buildMobilePreviewData(reference = new Date()) {
           remarks: 'Run the mobile accessibility pass.',
         },
       ],
+      social: {
+        accounts: [
+          {
+            platform: 'Instagram',
+            handle: '@infonits',
+            goalPerWeek: 3,
+            followers: { [previousMonth]: 1840, [month]: 1965 },
+          },
+          {
+            platform: 'Facebook',
+            handle: 'Infonits',
+            goalPerWeek: 3,
+            followers: { [previousMonth]: 3120, [month]: 3088 },
+          },
+          {
+            platform: 'LinkedIn',
+            handle: 'Infonits',
+            goalPerWeek: 2,
+            followers: { [previousMonth]: 620, [month]: 702 },
+          },
+        ],
+        posts: [
+          [
+            'Before / after: Nexplate Studio website',
+            -3,
+            'Posted',
+            'Carousel',
+            'Work showcase',
+            ['Instagram', 'Facebook'],
+            '11:30',
+          ],
+          [
+            '3 signs your business needs a new website',
+            -1,
+            'Posted',
+            'Post',
+            'Tips & how-to',
+            ['LinkedIn', 'Facebook'],
+            '09:00',
+          ],
+          [
+            'Behind the scenes: design sprint day',
+            0,
+            'Scheduled',
+            'Reel',
+            'Behind the scenes',
+            ['Instagram'],
+            '19:00',
+          ],
+          [
+            'Client review: Alpine & Co.',
+            1,
+            'Ready',
+            'Post',
+            'Client results',
+            ['Instagram', 'Facebook', 'LinkedIn'],
+            '12:00',
+          ],
+          [
+            'How we build an app in 6 weeks',
+            2,
+            'Drafting',
+            'Carousel',
+            'Tips & how-to',
+            ['LinkedIn'],
+            '',
+          ],
+          [
+            'December website care offer',
+            -2,
+            'Drafting',
+            'Story',
+            'Offer & promotion',
+            ['Instagram', 'Facebook'],
+            '',
+          ],
+          ['Meet the team: Kavindi', null, 'Idea', 'Reel', 'Team & culture', ['Instagram'], ''],
+          [
+            'Free tip: speed up your website',
+            null,
+            'Idea',
+            'Post',
+            'Tips & how-to',
+            ['Facebook', 'LinkedIn'],
+            '',
+          ],
+        ].map(([title, offset, status, format, pillar, platforms, time], index) => ({
+          id: `preview-social-${index + 1}`,
+          title,
+          caption: '',
+          platforms,
+          format,
+          pillar,
+          status,
+          date: offset === null ? '' : shiftDays(reference, offset as number),
+          time,
+          memberId: index % 2 ? 'preview-team-3' : 'preview-team-1',
+        })),
+      },
       recurringInvoices: [
         {
           id: 'preview-recurring-1',

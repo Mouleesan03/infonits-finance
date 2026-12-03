@@ -1673,7 +1673,7 @@ export function LocalFinance() {
               onClick={() => changeSection('posts')}
             >
               <MessagesSquare size={19} />
-              <span>Post tracker</span>
+              <span>Social media</span>
             </button>
           </SidebarGroup>
           <SidebarGroup label="Finance">

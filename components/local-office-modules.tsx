@@ -8,6 +8,8 @@ import {
   type QuotationSheetValue,
 } from './quotation-studio';
 import { TodoBoard } from './todo-board';
+import { TeamBoard } from './team-board';
+import { SocialBoard, emptySocial, type SocialStore } from './social-board';
 import {
   FinanceBoard,
   OPENING_BALANCE_CATEGORY,
@@ -307,6 +309,7 @@ type Store = {
   users: WorkspaceUser[];
   events: CalendarEvent[];
   recurringInvoices: RecurringInvoice[];
+  social: SocialStore;
 };
 
 const storeKey = 'infonits-finance-office-v1';
@@ -347,6 +350,7 @@ const emptyStore: Store = {
   ],
   events: [],
   recurringInvoices: [],
+  social: emptySocial,
 };
 
 // All money and date text comes from lib/format so every page matches.
@@ -391,6 +395,12 @@ const readStoredOffice = (): Store => {
       platform: socialPlatform(item.platform),
     })),
     recurringInvoices: savedStore.recurringInvoices ?? [],
+    social: {
+      posts: savedStore.social?.posts ?? [],
+      accounts: savedStore.social?.accounts?.length
+        ? savedStore.social.accounts
+        : emptySocial.accounts,
+    },
   };
   return {
     ...parsed,
@@ -653,17 +663,12 @@ export function LocalOfficeModule({
     );
   if (section === 'posts')
     return (
-      <PostsModule
-        items={store.posts}
-        events={store.events}
-        renewals={store.renewals}
-        clients={clients}
-        projects={projects}
+      <SocialModule
+        social={store.social}
         team={store.team}
         formOpen={formOpen}
         setFormOpen={setFormOpen}
-        onChange={(items) => update('posts', items)}
-        onEventsChange={(items) => update('events', items)}
+        onChange={(value) => update('social', value)}
       />
     );
   if (section === 'renewals')
@@ -3968,861 +3973,59 @@ function TeamModule({
   setFormOpen: (v: boolean) => void;
   onChange: (v: TeamMember[]) => void;
 }) {
-  const [page, setPage] = useState(0);
-  const [selectedId, setSelectedId] = useState('');
-  const [editingId, setEditingId] = useState('');
-  const [draft, setDraft] = useState({
-    name: '',
-    role: '',
-    email: '',
-    phone: '',
-    employment: 'Full-time',
-  });
-  const visible = items.filter((x) =>
-    `${x.name} ${x.role}`.toLowerCase().includes(search.toLowerCase()),
-  );
-  const pageCount = Math.max(1, Math.ceil(visible.length / 10));
-  const safePage = Math.min(page, pageCount - 1);
-  const pageItems = visible.slice(safePage * 10, safePage * 10 + 10);
-  const selected = items.find((item) => item.id === selectedId);
-  const openTasks = tasks.filter((task) => task.type === 'Task' && !task.completed);
-  const taskCount = (memberId: string) =>
-    openTasks.filter((task) => task.memberId === memberId).length;
-  function submit(e: React.FormEvent) {
-    e.preventDefault();
-    if (!draft.name.trim() || !draft.role.trim()) return;
-    onChange([{ id: crypto.randomUUID(), ...draft, status: 'Active' }, ...items]);
-    setDraft({ name: '', role: '', email: '', phone: '', employment: 'Full-time' });
-    setFormOpen(false);
-  }
   return (
     <>
       <ModuleHeader
         eyebrow="PEOPLE"
         title="Team"
-        subtitle="Keep roles, contacts and availability easy to scan."
+        subtitle="Who is on the team, how busy they are and how to reach them."
         action="Add member"
-        onAction={() => setFormOpen(!formOpen)}
+        onAction={() => setFormOpen(true)}
       />
-      {formOpen && (
-        <FormModal
-          title="Add team member"
-          subtitle="Add contact, role and employment details."
-          icon={<UsersRound size={19} />}
-          onClose={() => setFormOpen(false)}
-        >
-          <form className="office-form" onSubmit={submit}>
-            {(['name', 'role', 'email', 'phone'] as const).map((k) => (
-              <label key={k}>
-                <span>
-                  {k[0].toUpperCase() + k.slice(1)}
-                  {k === 'name' || k === 'role' ? ' *' : ''}
-                </span>
-                <input
-                  required={k === 'name' || k === 'role'}
-                  type={k === 'email' ? 'email' : 'text'}
-                  value={draft[k]}
-                  onChange={(e) => setDraft({ ...draft, [k]: e.target.value })}
-                />
-              </label>
-            ))}
-            <label>
-              <span>Employment</span>
-              <select
-                value={draft.employment}
-                onChange={(e) => setDraft({ ...draft, employment: e.target.value })}
-              >
-                <option>Full-time</option>
-                <option>Part-time</option>
-                <option>Freelance</option>
-              </select>
-            </label>
-            <button className="button button-primary" type="submit">
-              <Check size={16} />
-              Save member
-            </button>
-          </form>
-        </FormModal>
-      )}
-      {items.length ? (
-        <section className="team-workload" aria-label="Team workload">
-          <header>
-            <div>
-              <strong>Current workload</strong>
-              <small>Open tasks assigned to each active team member</small>
-            </div>
-            <span>{openTasks.filter((task) => !task.memberId).length} unassigned</span>
-          </header>
-          <div>
-            {items
-              .filter((item) => item.status === 'Active')
-              .map((item) => {
-                const count = taskCount(item.id);
-                const capacity = Math.min(100, count * 20);
-                return (
-                  <article key={item.id}>
-                    <span className="office-avatar">{item.name.slice(0, 2).toUpperCase()}</span>
-                    <div>
-                      <strong>{item.name}</strong>
-                      <small>
-                        {count ? `${count} open task${count === 1 ? '' : 's'}` : 'Available'}
-                      </small>
-                      <i>
-                        <b style={{ width: `${capacity}%` }} />
-                      </i>
-                    </div>
-                  </article>
-                );
-              })}
-          </div>
-        </section>
-      ) : null}
-      <section className="office-panel office-team-panel">
-        <div className="office-toolbar">
-          <SearchBox
-            value={search}
-            onChange={(value) => {
-              setSearch(value);
-              setPage(0);
-            }}
-            placeholder="Search team"
-          />
-          <span>{items.filter((x) => x.status === 'Active').length} active</span>
-        </div>
-        {!visible.length ? (
-          <Empty
-            icon={<UsersRound size={25} />}
-            title="No team members"
-            text="Add people to assign project and post work."
-          />
-        ) : (
-          <div className="office-card-grid">
-            {pageItems.map((item) => (
-              <article className="office-person" key={item.id}>
-                <span className="office-avatar">{item.name.slice(0, 2).toUpperCase()}</span>
-                <div>
-                  <h3>{item.name}</h3>
-                  <p>
-                    {item.role} · {item.employment}
-                  </p>
-                  <small>{item.email || item.phone || 'No contact added'}</small>
-                </div>
-                <button
-                  className={`office-status-button ${item.status.toLowerCase()}`}
-                  onClick={() =>
-                    onChange(
-                      items.map((x) =>
-                        x.id === item.id
-                          ? { ...x, status: x.status === 'Active' ? 'Inactive' : 'Active' }
-                          : x,
-                      ),
-                    )
-                  }
-                >
-                  {item.status}
-                </button>
-                <div className="office-person-actions">
-                  <button
-                    className="local-row-action neutral"
-                    aria-label={`View ${item.name}`}
-                    onClick={() => {
-                      setSelectedId(item.id);
-                      setEditingId('');
-                    }}
-                  >
-                    <Eye size={15} />
-                  </button>
-                  <button
-                    className="local-row-action neutral"
-                    aria-label={`Edit ${item.name}`}
-                    onClick={() => {
-                      setSelectedId(item.id);
-                      setEditingId(item.id);
-                    }}
-                  >
-                    <Pencil size={15} />
-                  </button>
-                </div>
-                <button
-                  className="local-delete"
-                  aria-label={`Delete ${item.name}`}
-                  onClick={() => onChange(items.filter((x) => x.id !== item.id))}
-                >
-                  <Trash2 size={15} />
-                </button>
-              </article>
-            ))}
-          </div>
-        )}
-        <PaginationControls page={safePage} pageCount={pageCount} onPageChange={setPage} />
-      </section>
-      {selected && (
-        <div
-          className="local-modal-layer"
-          role="presentation"
-          onMouseDown={() => setSelectedId('')}
-        >
-          <section
-            className="local-modal office-person-modal"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="team-member-title"
-            onMouseDown={(event) => event.stopPropagation()}
-          >
-            <header>
-              <div>
-                <span className="local-modal-icon">
-                  <UserRound size={19} />
-                </span>
-                <div>
-                  <h2 id="team-member-title">{selected.name}</h2>
-                  <p>Team member profile and contact details</p>
-                </div>
-              </div>
-              <button aria-label="Close team member" onClick={() => setSelectedId('')}>
-                <X size={19} />
-              </button>
-            </header>
-            {editingId === selected.id ? (
-              <form
-                className="office-form team-member-editor"
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  setEditingId('');
-                }}
-              >
-                {(['name', 'role', 'email', 'phone'] as const).map((field) => (
-                  <label key={field}>
-                    <span>{field[0].toUpperCase() + field.slice(1)}</span>
-                    <input
-                      type={field === 'email' ? 'email' : 'text'}
-                      value={selected[field]}
-                      onChange={(event) =>
-                        onChange(
-                          items.map((item) =>
-                            item.id === selected.id
-                              ? { ...item, [field]: event.target.value }
-                              : item,
-                          ),
-                        )
-                      }
-                    />
-                  </label>
-                ))}
-                <label>
-                  <span>Employment</span>
-                  <select
-                    value={selected.employment}
-                    onChange={(event) =>
-                      onChange(
-                        items.map((item) =>
-                          item.id === selected.id
-                            ? { ...item, employment: event.target.value }
-                            : item,
-                        ),
-                      )
-                    }
-                  >
-                    <option>Full-time</option>
-                    <option>Part-time</option>
-                    <option>Freelance</option>
-                  </select>
-                </label>
-                <label>
-                  <span>Status</span>
-                  <StatusSelect
-                    tone={selected.status.toLowerCase()}
-                    value={selected.status}
-                    onChange={(event) =>
-                      onChange(
-                        items.map((item) =>
-                          item.id === selected.id
-                            ? { ...item, status: event.target.value as TeamMember['status'] }
-                            : item,
-                        ),
-                      )
-                    }
-                  >
-                    <option>Active</option>
-                    <option>Inactive</option>
-                  </StatusSelect>
-                </label>
-                <button className="button button-primary" type="submit">
-                  <Check size={16} /> Save changes
-                </button>
-              </form>
-            ) : (
-              <div className="office-person-details">
-                <span className="office-avatar large">
-                  {selected.name.slice(0, 2).toUpperCase()}
-                </span>
-                <div>
-                  <small>Role</small>
-                  <strong>{selected.role}</strong>
-                </div>
-                <div>
-                  <small>Employment</small>
-                  <strong>{selected.employment}</strong>
-                </div>
-                <div>
-                  <small>Email</small>
-                  <strong>{selected.email || 'Not added'}</strong>
-                </div>
-                <div>
-                  <small>Phone</small>
-                  <strong>{selected.phone || 'Not added'}</strong>
-                </div>
-                <div>
-                  <small>Status</small>
-                  <strong>{selected.status}</strong>
-                </div>
-                <button className="button button-primary" onClick={() => setEditingId(selected.id)}>
-                  <Pencil size={16} /> Edit member
-                </button>
-              </div>
-            )}
-          </section>
-        </div>
-      )}
+      <TeamBoard
+        items={items}
+        tasks={tasks}
+        today={today()}
+        search={search}
+        setSearch={setSearch}
+        formOpen={formOpen}
+        setFormOpen={setFormOpen}
+        onChange={onChange}
+      />
     </>
   );
 }
 
-function PostsModule({
-  items,
-  events,
-  renewals,
-  clients,
-  projects,
+function SocialModule({
+  social,
   team,
   formOpen,
   setFormOpen,
   onChange,
-  onEventsChange,
 }: {
-  items: PostPlan[];
-  events: CalendarEvent[];
-  renewals: Renewal[];
-  clients: ClientRef[];
-  projects: ProjectRef[];
+  social: SocialStore;
   team: TeamMember[];
   formOpen: boolean;
   setFormOpen: (v: boolean) => void;
-  onChange: (v: PostPlan[]) => void;
-  onEventsChange: (v: CalendarEvent[]) => void;
+  onChange: (v: SocialStore) => void;
 }) {
-  const [planPage, setPlanPage] = useState(0);
-  const [recordPage, setRecordPage] = useState(0);
-  const [draft, setDraft] = useState({
-    clientId: '',
-    projectId: '',
-    platform: 'Instagram',
-    month: thisMonth(),
-    required: '12',
-    memberId: '',
-  });
-  const [calendarMonth, setCalendarMonth] = useState(thisMonth());
-  const [eventDate, setEventDate] = useState<string | null>(null);
-  const [selectedEvent, setSelectedEvent] = useState<CalendarEvent | null>(null);
-  const [quickPostPlan, setQuickPostPlan] = useState<PostPlan | null>(null);
-  const names = new Map(clients.map((client) => [client.id, clientLabel(client)]));
-  const projectNames = new Map(projects.map((project) => [project.id, project.project]));
-  const monthPlans = items.filter((item) => item.month === calendarMonth);
-  const postEvents = events.filter(
-    (event) => event.type === 'Post' && event.date.startsWith(calendarMonth),
-  );
-  const postCalendarEvents: CalendarEvent[] = [
-    ...events,
-    ...renewals
-      .flatMap((renewal) => [
-        {
-          id: `post-domain-${renewal.id}`,
-          title: `${renewal.website} domain`,
-          date: renewal.domainDue,
-          type: 'Renewal',
-        },
-        {
-          id: `post-hosting-${renewal.id}`,
-          title: `${renewal.website} hosting`,
-          date: renewal.hostingDue,
-          type: 'Renewal',
-        },
-      ])
-      .filter((event) => event.date),
-  ].filter((event) => event.date.startsWith(calendarMonth));
-  const required = monthPlans.reduce((sum, item) => sum + item.required, 0);
-  const recordedPosts = postEvents.reduce((sum, event) => sum + (event.count ?? 1), 0);
-  const legacyPosted = monthPlans.reduce((sum, item) => sum + item.posted, 0);
-  const posted = Math.max(recordedPosts, legacyPosted);
-  const remaining = Math.max(0, required - posted);
-  const [, selectedMonth] = calendarMonth.split('-').map(Number);
-  const selectedYear = Number(calendarMonth.slice(0, 4));
-  const selectedDays = new Date(selectedYear, selectedMonth, 0).getDate();
-  const elapsedRatio =
-    calendarMonth < thisMonth()
-      ? 1
-      : calendarMonth > thisMonth()
-        ? 0
-        : Math.min(1, new Date().getDate() / selectedDays);
-  const expected = monthPlans.reduce(
-    (sum, item) => sum + Math.floor(item.required * elapsedRatio),
-    0,
-  );
-  const missed = Math.max(0, expected - posted);
-  const activeProjects = projects.length;
-  const planPageCount = Math.max(1, Math.ceil(items.length / 10));
-  const safePlanPage = Math.min(planPage, planPageCount - 1);
-  const pagePlans = items.slice(safePlanPage * 10, safePlanPage * 10 + 10);
-  const recordPageCount = Math.max(1, Math.ceil(postEvents.length / 10));
-  const safeRecordPage = Math.min(recordPage, recordPageCount - 1);
-  const pagePostEvents = postEvents.slice(safeRecordPage * 10, safeRecordPage * 10 + 10);
-  const eventDraft =
-    selectedEvent ??
-    (quickPostPlan && eventDate
-      ? {
-          id: '',
-          title: '',
-          date: eventDate,
-          type: 'Post',
-          clientId: quickPostPlan.clientId,
-          projectId: quickPostPlan.projectId,
-          platform: quickPostPlan.platform,
-          count: 1,
-        }
-      : undefined);
-
-  function submit(event: React.FormEvent) {
-    event.preventDefault();
-    const planRequired = Number(draft.required);
-    if (!draft.clientId || planRequired <= 0) return;
-    onChange([{ id: crypto.randomUUID(), ...draft, required: planRequired, posted: 0 }, ...items]);
-    setCalendarMonth(draft.month);
-    setFormOpen(false);
-  }
-
-  const defaultUpdateDate = calendarMonth === thisMonth() ? today() : `${calendarMonth}-01`;
-
   return (
     <>
       <ModuleHeader
-        eyebrow="DELIVERY"
-        title="Post tracker"
-        subtitle="Plan monthly content, assign work and record every posted update."
-        action="Add post plan"
-        onAction={() => setFormOpen(!formOpen)}
-      >
-        <input
-          className="office-month"
-          type="month"
-          value={calendarMonth}
-          onChange={(event) => {
-            setCalendarMonth(event.target.value);
-            setRecordPage(0);
-          }}
-          aria-label="Post tracker month"
-        />
-        <button
-          className="button button-outline"
-          onClick={() => {
-            setSelectedEvent(null);
-            setQuickPostPlan(null);
-            setEventDate(defaultUpdateDate);
-          }}
-        >
-          <Plus size={16} /> Add posted update
-        </button>
-      </ModuleHeader>
-
-      <section className="office-post-summary" aria-label="Post tracker totals">
-        <article className="blue">
-          <span>
-            <Folder size={20} />
-          </span>
-          <div>
-            <small>Active projects</small>
-            <strong>{activeProjects}</strong>
-          </div>
-        </article>
-        <article className="purple">
-          <span>
-            <Send size={20} />
-          </span>
-          <div>
-            <small>Posted this month</small>
-            <strong>{posted}</strong>
-          </div>
-        </article>
-        <article className="orange">
-          <span>
-            <FileText size={20} />
-          </span>
-          <div>
-            <small>Remaining posts</small>
-            <strong>{remaining}</strong>
-          </div>
-        </article>
-        <article className="red">
-          <span>
-            <AlertTriangle size={20} />
-          </span>
-          <div>
-            <small>Missed posts</small>
-            <strong>{missed}</strong>
-          </div>
-        </article>
-      </section>
-
-      {formOpen && (
-        <FormModal
-          title="Add post plan"
-          subtitle="Set a client, channel, owner and monthly target."
-          icon={<Send size={19} />}
-          onClose={() => setFormOpen(false)}
-        >
-          <form className="office-form office-plan-form" onSubmit={submit}>
-            <label>
-              <span>Client *</span>
-              <select
-                required
-                value={draft.clientId}
-                onChange={(event) => setDraft({ ...draft, clientId: event.target.value })}
-              >
-                <option value="">Choose client</option>
-                {clients.map((client) => (
-                  <option key={client.id} value={client.id}>
-                    {clientLabel(client)}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              <span>Project</span>
-              <select
-                value={draft.projectId}
-                onChange={(event) => setDraft({ ...draft, projectId: event.target.value })}
-              >
-                <option value="">No project</option>
-                {projects.map((project) => (
-                  <option key={project.id} value={project.id}>
-                    {project.project}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              <span>Platform</span>
-              <select
-                value={draft.platform}
-                onChange={(event) => setDraft({ ...draft, platform: event.target.value })}
-              >
-                <option>Instagram</option>
-                <option>Facebook</option>
-                <option>TikTok</option>
-              </select>
-            </label>
-            <label>
-              <span>Month</span>
-              <input
-                type="month"
-                value={draft.month}
-                onChange={(event) => setDraft({ ...draft, month: event.target.value })}
-              />
-            </label>
-            <label>
-              <span>Required posts</span>
-              <input
-                type="number"
-                min="1"
-                value={draft.required}
-                onChange={(event) => setDraft({ ...draft, required: event.target.value })}
-              />
-            </label>
-            <label>
-              <span>Assign to</span>
-              <select
-                value={draft.memberId}
-                onChange={(event) => setDraft({ ...draft, memberId: event.target.value })}
-              >
-                <option value="">Unassigned</option>
-                {team.map((member) => (
-                  <option key={member.id} value={member.id}>
-                    {member.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <button className="button button-primary" type="submit">
-              <Check size={16} /> Save plan
-            </button>
-          </form>
-        </FormModal>
-      )}
-
-      <section className="office-post-workspace">
-        <article className="office-post-projects">
-          <header>
-            <div>
-              <h2>Projects</h2>
-              <p>Client plans, channel and monthly progress</p>
-            </div>
-          </header>
-          {!items.length ? (
-            <Empty
-              icon={<Folder size={24} />}
-              title="No post plans"
-              text="Add a monthly target for a client project."
-            />
-          ) : (
-            <div className="office-table-wrap">
-              <table className="office-table office-post-project-table">
-                <thead>
-                  <tr>
-                    <th>Client / project</th>
-                    <th>Platform</th>
-                    <th>Team</th>
-                    <th>Posts</th>
-                    <th>Update</th>
-                    <th />
-                  </tr>
-                </thead>
-                <tbody>
-                  {pagePlans.map((item) => {
-                    const tracked = item.month === calendarMonth;
-                    const eventCount = postEvents
-                      .filter(
-                        (event) =>
-                          event.clientId === item.clientId &&
-                          (!event.projectId || event.projectId === item.projectId),
-                      )
-                      .reduce((sum, event) => sum + (event.count ?? 1), 0);
-                    const postedCount = Math.max(item.posted, eventCount);
-                    return (
-                      <tr key={item.id}>
-                        <td data-label="Client">
-                          <strong className="office-post-client-name">
-                            <i style={{ backgroundColor: clientColor(item.clientId) }} />
-                            <span>{names.get(item.clientId) || 'Unknown'}</span>
-                          </strong>
-                          <small>{projectNames.get(item.projectId) || 'No project'}</small>
-                        </td>
-                        <td data-label="Platform">
-                          <span
-                            className={`office-platform-badge ${socialPlatform(item.platform).toLowerCase()}`}
-                            aria-label={socialPlatform(item.platform)}
-                            title={socialPlatform(item.platform)}
-                          >
-                            {platformIcon(item.platform)}
-                            <span>{socialPlatform(item.platform)}</span>
-                          </span>
-                        </td>
-                        <td data-label="Team">
-                          <Select
-                            className="office-inline-select"
-                            value={item.memberId}
-                            onChange={(event) =>
-                              onChange(
-                                items.map((plan) =>
-                                  plan.id === item.id
-                                    ? { ...plan, memberId: event.target.value }
-                                    : plan,
-                                ),
-                              )
-                            }
-                          >
-                            <option value="">Not assigned</option>
-                            {team.map((member) => (
-                              <option key={member.id} value={member.id}>
-                                {member.name}
-                              </option>
-                            ))}
-                          </Select>
-                        </td>
-                        <td data-label="Posts" className="office-post-progress">
-                          {tracked ? (
-                            <>
-                              <strong>
-                                {postedCount}/{item.required}
-                              </strong>
-                              <small>{Math.max(0, item.required - postedCount)} left</small>
-                            </>
-                          ) : (
-                            <small>Not tracked</small>
-                          )}
-                        </td>
-                        <td data-label="Update">
-                          <button
-                            type="button"
-                            className="office-post-update"
-                            onClick={() => {
-                              setSelectedEvent(null);
-                              setQuickPostPlan(item);
-                              setEventDate(defaultUpdateDate);
-                            }}
-                          >
-                            <Plus size={14} /> Add update
-                          </button>
-                        </td>
-                        <td className="office-row-actions">
-                          <button
-                            className="local-delete"
-                            aria-label="Delete post plan"
-                            onClick={() => onChange(items.filter((plan) => plan.id !== item.id))}
-                          >
-                            <Trash2 size={15} />
-                          </button>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-              <PaginationControls
-                page={safePlanPage}
-                pageCount={planPageCount}
-                onPageChange={setPlanPage}
-              />
-            </div>
-          )}
-        </article>
-
-        <article className="office-post-calendar compact" aria-label="Post calendar">
-          <header>
-            <div>
-              <CalendarDays size={20} />
-              <span>
-                <strong>Post calendar</strong>
-                <small>Posted updates and events</small>
-              </span>
-            </div>
-          </header>
-          <MonthCalendar
-            month={calendarMonth}
-            events={postCalendarEvents}
-            onDateClick={(date) => {
-              setSelectedEvent(null);
-              setQuickPostPlan(null);
-              setEventDate(date);
-            }}
-            onEventClick={(event) => {
-              setSelectedEvent(event);
-              setQuickPostPlan(null);
-              setEventDate(event.date);
-            }}
-            compact
-          />
-        </article>
-      </section>
-
-      <section className="office-post-records">
-        <header>
-          <div>
-            <h2>Posted records</h2>
-            <p>
-              {postEvents.length
-                ? `${postEvents.length} updates this month`
-                : 'No posted records for this month'}
-            </p>
-          </div>
-        </header>
-        <div className="office-table-wrap">
-          <table className="office-table">
-            <thead>
-              <tr>
-                <th>No.</th>
-                <th>Date</th>
-                <th>Client</th>
-                <th>Project</th>
-                <th>Platform</th>
-                <th>Count</th>
-                <th>Remarks</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {!postEvents.length ? (
-                <tr>
-                  <td colSpan={8} className="office-table-empty">
-                    Click a calendar date to add the first posted update.
-                  </td>
-                </tr>
-              ) : (
-                pagePostEvents.map((event, index) => (
-                  <tr key={event.id}>
-                    <td>{String(safeRecordPage * 10 + index + 1).padStart(2, '0')}</td>
-                    <td>{formatDate(event.date)}</td>
-                    <td>
-                      <strong>{names.get(event.clientId || '') || '—'}</strong>
-                    </td>
-                    <td>{projectNames.get(event.projectId || '') || '—'}</td>
-                    <td>{event.platform || '—'}</td>
-                    <td>{event.count ?? 1}</td>
-                    <td>{event.remarks || event.title}</td>
-                    <td>
-                      <button
-                        className="local-delete"
-                        aria-label={`Delete ${event.title}`}
-                        onClick={() =>
-                          onEventsChange(events.filter((item) => item.id !== event.id))
-                        }
-                      >
-                        <Trash2 size={15} />
-                      </button>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-          <PaginationControls
-            page={safeRecordPage}
-            pageCount={recordPageCount}
-            onPageChange={setRecordPage}
-          />
-        </div>
-      </section>
-
-      {eventDate && (
-        <CalendarEventModal
-          key={`${selectedEvent?.id ?? quickPostPlan?.id ?? 'new'}-${eventDate}`}
-          initialDate={eventDate}
-          initialEvent={eventDraft}
-          dateEvents={postCalendarEvents.filter((event) => event.date === eventDate)}
-          readOnly={Boolean(
-            selectedEvent && !events.some((event) => event.id === selectedEvent.id),
-          )}
-          postMode
-          clients={clients}
-          projects={projects}
-          onSelectEvent={(event) => setSelectedEvent(event)}
-          onClose={() => {
-            setEventDate(null);
-            setSelectedEvent(null);
-            setQuickPostPlan(null);
-          }}
-          onSave={(event) => {
-            onEventsChange(
-              selectedEvent
-                ? events.map((item) =>
-                    item.id === selectedEvent.id ? { id: item.id, ...event } : item,
-                  )
-                : [...events, { id: crypto.randomUUID(), ...event }],
-            );
-            setEventDate(null);
-            setSelectedEvent(null);
-            setQuickPostPlan(null);
-          }}
-          onDelete={
-            selectedEvent && events.some((event) => event.id === selectedEvent.id)
-              ? () => {
-                  onEventsChange(events.filter((event) => event.id !== selectedEvent.id));
-                  setEventDate(null);
-                  setSelectedEvent(null);
-                  setQuickPostPlan(null);
-                }
-              : undefined
-          }
-        />
-      )}
+        eyebrow="MARKETING"
+        title="Social media"
+        subtitle="Plan, write and track posts for our own pages."
+        action="New post"
+        onAction={() => setFormOpen(true)}
+      />
+      <SocialBoard
+        social={social}
+        team={team.filter((member) => member.status === 'Active')}
+        today={today()}
+        adding={formOpen}
+        onAddClose={() => setFormOpen(false)}
+        onChange={onChange}
+      />
     </>
   );
 }
