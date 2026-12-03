@@ -3451,32 +3451,37 @@ function Dashboard({
         <div className="dash-cash">
           <button type="button" className="dash-cash-main" onClick={() => onSection('payments')}>
             <span className="dash-cash-icon" aria-hidden="true">
-              <Wallet size={17} />
+              <Wallet size={16} />
             </span>
-            <span>
+            <span className="dash-cash-copy">
               <small>Cash in hand now</small>
               <strong className={cash.inHand < 0 ? 'is-negative' : ''} title={money(cash.inHand)}>
                 {compactMoney(cash.inHand)}
               </strong>
             </span>
+            <ChevronRight size={15} className="dash-cash-arrow" aria-hidden="true" />
           </button>
-          <div>
-            <small>To collect</small>
-            <strong title={money(outstandingTotal)}>{compactMoney(outstandingTotal)}</strong>
-          </div>
-          <div>
-            <small>To pay</small>
+          <div
+            className="dash-cash-item"
+            title="Unpaid monthly bills, team or freelancer balances and pending expenses"
+          >
+            <small>Still to pay</small>
             <strong title={money(cash.toPay)}>{compactMoney(cash.toPay)}</strong>
           </div>
           {cash.topCategory && totalOutcome > 0 ? (
-            <button type="button" className="dash-cash-tip" onClick={() => onSection('expenses')}>
+            <button
+              type="button"
+              className="dash-cash-item dash-cash-tip"
+              onClick={() => onSection('expenses')}
+            >
               <small>Biggest running cost</small>
               <strong>
-                {cash.topCategory} · {Math.round((cash.topValue / totalOutcome) * 100)}% of costs
+                {cash.topCategory}
+                <em>{Math.round((cash.topValue / totalOutcome) * 100)}% of costs</em>
               </strong>
-              <em>
-                See how to cut costs <ChevronRight size={13} />
-              </em>
+              <span className="dash-cash-cta">
+                Cut costs <ChevronRight size={13} />
+              </span>
             </button>
           ) : null}
         </div>

@@ -230,7 +230,7 @@ export function AgentLeads({ preview = false }: { preview?: boolean }) {
             {(['All', ...statuses] as const).map((status) => (
               <button
                 key={status}
-                className={filter === status ? 'active' : ''}
+                className={`${status.toLowerCase()} ${filter === status ? 'active' : ''}`}
                 onClick={() => {
                   setFilter(status);
                   setPage(0);
