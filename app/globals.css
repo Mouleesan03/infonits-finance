@@ -430,75 +430,6 @@
   justify-content: flex-end;
   gap: 8px;
 }
-.project-timeline {
-  padding: 15px;
-  border: 1px solid #dfe7ef;
-  border-radius: 13px;
-  background: #fbfdff;
-}
-.project-timeline > header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 13px;
-}
-.project-timeline header strong {
-  color: #263d57;
-  font-size: 12px;
-}
-.project-timeline header span {
-  color: #5b6578;
-  font-size: 12px;
-}
-.project-timeline > div {
-  display: grid;
-  gap: 0;
-}
-.project-timeline article {
-  position: relative;
-  display: grid;
-  grid-template-columns: 10px 72px minmax(0, 1fr);
-  gap: 10px;
-  min-height: 43px;
-}
-.project-timeline article:not(:last-child)::before {
-  content: '';
-  position: absolute;
-  top: 14px;
-  bottom: -4px;
-  left: 4px;
-  width: 2px;
-  background: #dce5ef;
-}
-.project-timeline article > i {
-  z-index: 1;
-  width: 10px;
-  height: 10px;
-  margin-top: 3px;
-  border: 2px solid #fff;
-  border-radius: 50%;
-  background: #277cdf;
-  box-shadow: 0 0 0 2px #d9e8fa;
-}
-.project-timeline article > i.payment {
-  background: #16a36f;
-}
-.project-timeline article > i.task {
-  background: #e49b17;
-}
-.project-timeline time,
-.project-timeline small {
-  color: #5b6578;
-  font-size: 12px;
-}
-.project-timeline article span strong,
-.project-timeline article span small {
-  display: block;
-}
-.project-timeline article span strong {
-  color: #2c435e;
-  font-size: 12px;
-}
 
 @media (max-width: 720px) {
   .local-global-search-button span {
@@ -556,110 +487,6 @@
   font-size: 12px;
   line-height: 1.55;
   white-space: pre-wrap;
-}
-.local-project-workspace {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
-}
-.local-project-workspace > div {
-  min-width: 0;
-  padding: 12px;
-  border: 1px solid #e2e9f1;
-  border-radius: 11px;
-  background: #f9fbfd;
-}
-.local-project-workspace > div > header,
-.local-project-task-list article,
-.local-project-payment-list article {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 9px;
-}
-.local-project-workspace > div > header {
-  padding-bottom: 9px;
-  border-bottom: 1px solid #e4ebf3;
-}
-.local-project-workspace > div > header strong {
-  color: #263d58;
-  font-size: 12px;
-}
-.local-project-workspace > div > header span,
-.local-project-workspace > div > p {
-  color: #5b6578;
-  font-size: 12px;
-}
-.local-project-workspace > div > p {
-  margin: 11px 0 0;
-  line-height: 1.5;
-}
-.local-project-task-list,
-.local-project-payment-list {
-  display: grid;
-  gap: 7px;
-  margin-top: 9px;
-}
-.local-project-task-list article,
-.local-project-payment-list article {
-  min-width: 0;
-  padding: 7px 0;
-}
-.local-project-task-list article + article,
-.local-project-payment-list article + article {
-  border-top: 1px solid #e9eef4;
-}
-.local-project-task-list i {
-  display: grid;
-  width: 18px;
-  height: 18px;
-  flex: 0 0 18px;
-  place-items: center;
-  border: 1px solid #b8c8da;
-  border-radius: 6px;
-  color: #fff;
-  background: #fff;
-}
-.local-project-task-list article.done i {
-  border-color: #1c9d69;
-  background: #1c9d69;
-}
-.local-project-task-list article.done strong {
-  color: #5b6578;
-  text-decoration: line-through;
-}
-.local-project-task-list span,
-.local-project-payment-list span {
-  min-width: 0;
-  flex: 1;
-}
-.local-project-task-list strong,
-.local-project-task-list small,
-.local-project-payment-list strong,
-.local-project-payment-list small {
-  display: block;
-}
-.local-project-task-list strong,
-.local-project-payment-list strong,
-.local-project-payment-list b {
-  color: #2c435d;
-  font-size: 12px;
-}
-.local-project-task-list small,
-.local-project-payment-list small {
-  margin-top: 2px;
-  color: #5b6578;
-  font-size: 12px;
-}
-.local-project-payment-list b {
-  flex: 0 0 auto;
-  white-space: nowrap;
-}
-
-@media (max-width: 720px) {
-  .local-project-workspace {
-    grid-template-columns: 1fr;
-  }
 }
 
 /* Final product UI system: one control scale across desktop and mobile. */
@@ -13505,66 +13332,6 @@ summary:focus-visible {
   box-shadow: none !important;
 }
 
-/* Project detail refinements: horizontal milestones and roomier responsive panels. */
-.project-timeline {
-  padding: 14px 16px 16px;
-}
-.project-timeline > div {
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: minmax(150px, 1fr);
-  gap: 0;
-  overflow-x: auto;
-  padding: 3px 1px 5px;
-  scrollbar-width: thin;
-}
-.project-timeline article {
-  position: relative;
-  display: grid;
-  grid-template-columns: 1fr;
-  grid-template-rows: 16px auto minmax(28px, auto);
-  gap: 4px;
-  min-width: 0;
-  min-height: 82px;
-  padding-right: 14px;
-}
-.project-timeline article:not(:last-child)::before {
-  top: 5px;
-  right: 0;
-  bottom: auto;
-  left: 6px;
-  width: auto;
-  height: 2px;
-}
-.project-timeline article > i {
-  position: relative;
-  z-index: 1;
-  margin: 0 0 0 1px;
-}
-.project-timeline article time {
-  margin-top: 2px;
-}
-.project-timeline article span {
-  min-width: 0;
-}
-.project-timeline article span strong,
-.project-timeline article span small {
-  overflow-wrap: anywhere;
-}
-.local-project-workspace {
-  gap: 12px;
-  padding-top: 2px;
-}
-.local-project-workspace > div {
-  padding: 14px 15px;
-  border-radius: 13px;
-  background: #fbfdff;
-}
-.local-project-workspace > div > header {
-  min-height: 28px;
-  padding-bottom: 10px;
-}
-
 /* Project rows expose real collection progress without adding another column. */
 .local-project-progress {
   display: grid !important;
@@ -13604,19 +13371,6 @@ summary:focus-visible {
 }
 
 @media (max-width: 720px) {
-  .project-timeline {
-    padding: 13px;
-  }
-  .project-timeline > div {
-    grid-auto-columns: minmax(155px, 72vw);
-  }
-  .local-project-workspace {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 10px;
-  }
-  .local-project-workspace > div {
-    padding: 13px;
-  }
   .local-project-progress {
     width: 100%;
   }

@@ -1,6 +1,7 @@
 'use client';
 
 import {
+  Fragment,
   lazy,
   startTransition,
   Suspense,
@@ -2583,36 +2584,61 @@ function ProjectDetail({
         (payment.invoiceId ? invoiceIds.has(payment.invoiceId) : false),
     )
     .toSorted((left, right) => right.date.localeCompare(left.date));
-  const timeline = [
+  const todayIso = today();
+  const timeline: Array<{
+    id: string;
+    date: string;
+    kind: 'project' | 'invoice' | 'payment' | 'task';
+    title: string;
+    detail: string;
+    amount?: string;
+    status?: string;
+    done?: boolean;
+  }> = [
     {
       id: `created-${row.id}`,
       date: row.createdAt,
-      title: 'Project created',
-      detail: row.status,
-      tone: 'project',
+      kind: 'project' as const,
+      title: 'Project started',
+      detail: client ? clientLabel(client) : 'No client assigned',
+      amount: compactCurrency(projectValueAfterDiscount(row), row.currency),
     },
     ...invoices.map((invoice) => ({
       id: `invoice-${invoice.id}`,
       date: invoice.issueDate || invoice.dueDate,
-      title: invoice.number,
-      detail: `${invoice.kind} · ${invoice.status}`,
-      tone: 'invoice',
+      kind: 'invoice' as const,
+      title: `${invoice.kind} ${invoice.number}`,
+      detail: invoice.dueDate ? `Due ${shortDate(invoice.dueDate)}` : 'No due date',
+      amount: compactCurrency(invoice.amount, invoice.currency),
+      status: invoice.status,
+      done: invoice.status === 'Paid',
     })),
     ...projectPayments.map((payment) => ({
       id: `payment-${payment.id}`,
       date: payment.date,
-      title: payment.note || payment.receiptNumber || 'Payment recorded',
-      detail: `${formatMoney(payment.amount, payment.currency)} · ${payment.status}`,
-      tone: 'payment',
+      kind: 'payment' as const,
+      title: payment.note || payment.receiptNumber || 'Payment received',
+      detail: payment.category || 'Payment',
+      amount: formatMoney(payment.amount, payment.currency),
+      status: payment.status,
+      done: true,
     })),
     ...tasks.map((task) => ({
       id: `task-${task.id}`,
       date: task.date,
+      kind: 'task' as const,
       title: task.title,
-      detail: task.completed ? 'Task completed' : 'Task due',
-      tone: 'task',
+      detail: task.completed ? 'Completed' : task.date < todayIso ? 'Task overdue' : 'Task due',
+      done: Boolean(task.completed),
     })),
   ].toSorted((left, right) => left.date.localeCompare(right.date));
+  const firstUpcoming = timeline.findIndex((item) => item.date > todayIso);
+  const timelineIcons = {
+    project: BriefcaseBusiness,
+    invoice: ReceiptText,
+    payment: CircleDollarSign,
+    task: ListTodo,
+  } as const;
   return (
     <div className="local-modal-layer" role="presentation" onMouseDown={onClose}>
       <section
@@ -2637,7 +2663,7 @@ function ProjectDetail({
           </button>
         </header>
         <div className="project-detail-kpis">
-          <article>
+          <article className="tone-blue">
             <span>Project value</span>
             <strong title={money(netValue)}>
               {compactCurrency(projectValueAfterDiscount(row), row.currency)}
@@ -2647,7 +2673,7 @@ function ProjectDetail({
               {row.discount ? ` · ${compactCurrency(row.discount, row.currency)} discount` : ''}
             </small>
           </article>
-          <article>
+          <article className="tone-green">
             <span>Received</span>
             <strong className="is-in" title={money(received)}>
               {compactCurrency(receivedOriginal, row.currency)}
@@ -2657,7 +2683,7 @@ function ProjectDetail({
             </span>
             <small>{collectedShare}% collected</small>
           </article>
-          <article>
+          <article className={toCollect.lkr ? 'tone-amber' : 'tone-green'}>
             <span>To collect</span>
             <strong className={toCollect.lkr ? 'is-due' : 'is-in'} title={money(toCollect.lkr)}>
               {toCollect.lkr ? compactCurrency(toCollect.original, row.currency) : 'Done'}
@@ -2666,8 +2692,8 @@ function ProjectDetail({
               {row.currency !== 'LKR' && toCollect.lkr ? compactMoney(toCollect.lkr) : ''}
             </small>
           </article>
-          <article>
-            <span>Profit</span>
+          <article className={profit < 0 ? 'tone-red' : 'tone-green'}>
+            <span>{profit < 0 ? 'Loss' : 'Profit'}</span>
             <strong className={profit < 0 ? 'is-out' : 'is-in'} title={money(profit)}>
               {compactCurrency(profit / projectRate, row.currency)}
             </strong>
@@ -2704,74 +2730,59 @@ function ProjectDetail({
             <p>{row.note}</p>
           </div>
         ) : null}
-        <section className="project-timeline">
+        <section className="project-activity">
           <header>
-            <strong>Project timeline</strong>
-            <span>{timeline.length} milestones</span>
+            <strong>Timeline</strong>
+            <span>
+              {invoices.length} {invoices.length === 1 ? 'invoice' : 'invoices'} ·{' '}
+              {projectPayments.length} {projectPayments.length === 1 ? 'payment' : 'payments'} ·{' '}
+              {tasks.filter((task) => !task.completed).length} open{' '}
+              {tasks.filter((task) => !task.completed).length === 1 ? 'task' : 'tasks'}
+            </span>
           </header>
-          <div>
-            {timeline.map((item) => (
-              <article key={item.id}>
-                <i className={item.tone} />
-                <time dateTime={item.date}>{shortDate(item.date)}</time>
-                <span>
-                  <strong>{item.title}</strong>
-                  <small>{item.detail}</small>
-                </span>
-              </article>
-            ))}
-          </div>
-        </section>
-        <section className="local-project-workspace">
-          <div>
-            <header>
-              <strong>Tasks</strong>
-              <span>{tasks.filter((task) => !task.completed).length} open</span>
-            </header>
-            {tasks.length ? (
-              <div className="local-project-task-list">
-                {tasks
-                  .toSorted((left, right) => left.date.localeCompare(right.date))
-                  .map((task) => (
-                    <article className={task.completed ? 'done' : ''} key={task.id}>
-                      <i>{task.completed ? <Check size={12} /> : null}</i>
-                      <span>
-                        <strong>{task.title}</strong>
-                        <small>{shortDate(task.date)}</small>
-                      </span>
-                    </article>
-                  ))}
-              </div>
-            ) : (
-              <p>No tasks linked to this project yet.</p>
-            )}
-          </div>
-          <div>
-            <header>
-              <strong>Payment timeline</strong>
-              <span>{projectPayments.length} records</span>
-            </header>
-            {projectPayments.length ? (
-              <div className="local-project-payment-list">
-                {projectPayments.map((payment) => (
-                  <article key={payment.id}>
-                    <span>
-                      <strong>{payment.note || payment.receiptNumber || payment.category}</strong>
-                      <small>
-                        {shortDate(payment.date)} · {payment.status}
-                      </small>
+          <ol>
+            {timeline.map((item, index) => {
+              const Icon = item.kind === 'task' && item.done ? Check : timelineIcons[item.kind];
+              const late = item.kind === 'task' && !item.done && item.date < todayIso;
+              return (
+                <Fragment key={item.id}>
+                  {index === firstUpcoming && (
+                    <li className="project-activity-today" aria-label="Today">
+                      <span>Today · {shortDate(todayIso)}</span>
+                    </li>
+                  )}
+                  <li
+                    className={`project-activity-item kind-${item.kind}${item.done ? ' is-done' : ''}${late ? ' is-late' : ''}${item.date > todayIso ? ' is-future' : ''}`}
+                  >
+                    <span className="project-activity-icon" aria-hidden="true">
+                      <Icon size={14} />
                     </span>
-                    <b>{formatMoney(payment.amount, payment.currency)}</b>
-                  </article>
-                ))}
-              </div>
-            ) : (
-              <p>
-                No itemized payments linked yet. Recorded received: {row.currency}{' '}
-                {compactNumber(received / (row.exchangeRate || 1))} · {money(received)}.
-              </p>
-            )}
-          </div>
+                    <div className="project-activity-body">
+                      <div className="project-activity-line">
+                        <strong>{item.title}</strong>
+                        {item.amount ? <b>{item.amount}</b> : null}
+                      </div>
+                      <div className="project-activity-meta">
+                        <time dateTime={item.date}>{shortDate(item.date)}</time>
+                        <span>{item.detail}</span>
+                        {item.status ? (
+                          <em className={`office-pill ${item.status.toLowerCase()}`}>
+                            {item.status}
+                          </em>
+                        ) : null}
+                      </div>
+                    </div>
+                  </li>
+                </Fragment>
+              );
+            })}
+          </ol>
+          {!projectPayments.length && received > 0 ? (
+            <p className="project-activity-note">
+              {compactCurrency(receivedOriginal, row.currency)} received is recorded on the project
+              but not linked to a payment record yet.
+            </p>
+          ) : null}
         </section>
         <footer>
           <button type="button" className="button button-outline" onClick={onClose}>
@@ -3776,7 +3787,15 @@ function ProjectTable({
           const clientName = client ? clientLabel(client) : '';
           const isEditing = editingId === row.id;
           return (
-            <article className="local-project-record" key={row.id}>
+            <article
+              className="local-project-record is-clickable"
+              key={row.id}
+              onClick={(event) => {
+                if ((event.target as HTMLElement).closest('button, select, input, a, label'))
+                  return;
+                onView(row.id);
+              }}
+            >
               <span className="local-project-number">
                 {String(safePage * 10 + index + 1).padStart(2, '0')}
               </span>

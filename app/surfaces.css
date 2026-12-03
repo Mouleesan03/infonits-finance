@@ -581,3 +581,249 @@ body:has(.finance-workspace) {
   letter-spacing: 0;
   text-transform: none;
 }
+
+/* ---------- Project rows open the project ---------- */
+.finance-workspace .local-main .local-project-record.is-clickable {
+  cursor: pointer;
+}
+.finance-workspace .local-main .local-project-record.is-clickable:hover {
+  background: #f7f6fd;
+}
+
+/* ---------- Project detail ---------- */
+.local-project-detail .project-detail-kpis {
+  gap: 10px;
+  overflow: visible;
+  border: 0;
+  background: transparent;
+}
+.local-project-detail .project-detail-kpis > article {
+  border: 1px solid var(--tile-edge, #e2e5ee);
+  border-radius: 14px;
+  background: var(--tile, #fff);
+}
+.local-project-detail .project-detail-kpis > article.tone-blue {
+  --tile: #edf3ff;
+  --tile-edge: #cbdcf8;
+  --tile-ink: #1d5fbf;
+}
+.local-project-detail .project-detail-kpis > article.tone-green {
+  --tile: #ecf8f1;
+  --tile-edge: #c9ead8;
+  --tile-ink: #126245;
+}
+.local-project-detail .project-detail-kpis > article.tone-amber {
+  --tile: #fff5e6;
+  --tile-edge: #f2dcb4;
+  --tile-ink: #8a5300;
+}
+.local-project-detail .project-detail-kpis > article.tone-red {
+  --tile: #fdeeee;
+  --tile-edge: #f4cfcd;
+  --tile-ink: #b4231f;
+}
+.local-project-detail .project-detail-kpis > article strong {
+  color: var(--tile-ink) !important;
+}
+.local-project-detail .project-detail-meter {
+  background: rgba(18, 98, 69, 0.12);
+}
+
+/* Vertical timeline */
+.project-activity {
+  margin: 16px 20px 0;
+  padding: 16px 18px 8px;
+  border: 1px solid #e2e5ee;
+  border-radius: 16px;
+  background: #fff;
+}
+.project-activity > header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+  margin-bottom: 10px;
+}
+.project-activity > header strong {
+  color: #19233b;
+  font-size: 16px;
+  font-weight: 700;
+}
+.project-activity > header span {
+  color: #4f5b70;
+  font-size: 12px;
+}
+.project-activity ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.project-activity-item {
+  position: relative;
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr);
+  gap: 12px;
+  padding-bottom: 14px;
+}
+/* the rail that joins the icons */
+.project-activity-item::before {
+  content: '';
+  position: absolute;
+  top: 30px;
+  bottom: 0;
+  left: 14px;
+  width: 2px;
+  border-radius: 2px;
+  background: #e2e5ee;
+}
+.project-activity-item:last-child::before {
+  display: none;
+}
+.project-activity-item.is-future::before {
+  background: repeating-linear-gradient(#e2e5ee 0 4px, transparent 4px 8px);
+}
+.project-activity-icon {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 2px solid #fff;
+  border-radius: 999px;
+  box-shadow: 0 0 0 1px currentColor inset;
+}
+.kind-project .project-activity-icon {
+  background: #f3f0fd;
+  color: #5041b6;
+}
+.kind-invoice .project-activity-icon {
+  background: #edf3ff;
+  color: #1d5fbf;
+}
+.kind-payment .project-activity-icon,
+.kind-task.is-done .project-activity-icon {
+  background: #ecf8f1;
+  color: #126245;
+}
+.kind-task .project-activity-icon {
+  background: #fff5e6;
+  color: #8a5300;
+}
+.kind-task.is-late .project-activity-icon {
+  background: #fdeeee;
+  color: #b4231f;
+}
+.project-activity-body {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  padding-top: 4px;
+}
+.project-activity-line {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.project-activity-line strong {
+  overflow: hidden;
+  color: #19233b;
+  font-size: 14px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.is-done .project-activity-line strong {
+  color: #4f5b70;
+}
+.kind-task.is-done .project-activity-line strong {
+  text-decoration: line-through;
+}
+.project-activity-line b {
+  flex: none;
+  color: #19233b;
+  font-size: 14px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.kind-payment .project-activity-line b {
+  color: #126245;
+}
+.project-activity-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  color: #4f5b70;
+  font-size: 12px;
+}
+.project-activity-meta time {
+  font-weight: 600;
+}
+.is-late .project-activity-meta span {
+  color: #b4231f;
+  font-weight: 600;
+}
+.project-activity-meta .office-pill {
+  height: 22px !important;
+  min-height: 22px !important;
+  padding: 0 8px !important;
+  font-size: 12px;
+}
+.project-activity-today {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 14px;
+  color: #5041b6;
+  font-size: 12px;
+  font-weight: 700;
+}
+.project-activity-today::before,
+.project-activity-today::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: #d6cff6;
+}
+.project-activity-today::before {
+  flex: none;
+  width: 22px;
+}
+.project-activity-note {
+  margin: 0 0 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #f5f6fa;
+  color: #4f5b70;
+  font-size: 12px;
+}
+
+@media (max-width: 720px) {
+  .local-project-detail .project-detail-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    margin: 14px 14px 0;
+  }
+  .project-activity {
+    margin: 14px 14px 0;
+    padding: 14px 14px 6px;
+  }
+  .project-activity-line {
+    flex-wrap: wrap;
+    gap: 2px 10px;
+  }
+}
+
+/* Phone: "Needs attention" reads as a list, one item per row */
+@media (max-width: 720px) {
+  .finance-workspace .local-main .dash-attention-list {
+    grid-template-columns: minmax(0, 1fr) !important;
+    gap: 8px;
+  }
+  .finance-workspace .local-main .dash-attention-list > * {
+    min-height: 0;
+  }
+}
