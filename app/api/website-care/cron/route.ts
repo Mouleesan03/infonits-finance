@@ -13,12 +13,10 @@ function authorized(value: string | null, expected: string) {
 }
 
 export async function GET(request: Request) {
+  // Vercel sends CRON_SECRET as a Bearer token. Without the secret the job never runs,
+  // because a User-Agent header can be faked by anyone.
   const secret = process.env.CRON_SECRET;
-  const vercelCron = request.headers.get('user-agent') === 'vercel-cron/1.0';
-  if (
-    (secret && !authorized(request.headers.get('authorization'), secret)) ||
-    (!secret && !vercelCron)
-  ) {
+  if (!secret || !authorized(request.headers.get('authorization'), secret)) {
     return Response.json({ error: 'Unauthorized.' }, { status: 401 });
   }
   try {

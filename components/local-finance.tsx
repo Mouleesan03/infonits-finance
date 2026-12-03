@@ -56,7 +56,6 @@ import {
 } from 'lucide-react';
 import type { OfficeSection } from './local-office-modules';
 import { lastCloudSyncKey, LocalCloudSync } from './local-cloud-sync';
-import { browserClient } from '@/lib/supabase/browser';
 import { buildMobilePreviewData, mobilePreviewSeedVersion } from '@/lib/mobile-preview-data';
 import {
   projectToCollect,
@@ -75,6 +74,8 @@ import {
 } from '@/lib/local-invoice-status';
 import { PageTitle } from './ui/typography';
 import { ConfirmDialog } from './ui/confirm-dialog';
+import { IdleLock, idleLockOptions, WorkspaceSettingsPage } from './workspace-settings';
+import { secureSignOut } from '@/lib/local-workspace-storage';
 import { FormModal } from './ui/form-modal';
 import { DescriptionAssistant } from './ui/description-assistant';
 import { formatWorkspaceMonth, workspaceToday as today } from '@/lib/workspace-date';
@@ -124,6 +125,7 @@ export type WorkspacePreferences = {
   invoiceReminderDays: number;
   renewalReminderDays: number;
   eventReminderDays: number;
+  idleLockMinutes: number;
 };
 type LocalClient = {
   id: string;
@@ -369,6 +371,7 @@ const defaultPreferences: WorkspacePreferences = {
   invoiceReminderDays: 7,
   renewalReminderDays: 30,
   eventReminderDays: 7,
+  idleLockMinutes: 15,
 };
 // All money and date text comes from lib/format so every page matches.
 const money = (value: number) => formatMoney(value);
@@ -616,7 +619,13 @@ export function LocalFinance() {
         expenses: parsed?.expenses ?? [],
         fxRates: parsed?.fxRates ?? { LKR: 1 },
         fxDate: parsed?.fxDate ?? '',
-        preferences: { ...defaultPreferences, ...parsed?.preferences },
+        preferences: {
+          ...defaultPreferences,
+          ...parsed?.preferences,
+          idleLockMinutes: idleLockOptions.includes(Number(parsed?.preferences?.idleLockMinutes))
+            ? Number(parsed?.preferences?.idleLockMinutes)
+            : defaultPreferences.idleLockMinutes,
+        },
       };
       // The cloud sync has already stored this snapshot. Don't upload it back as a local edit.
       if (fromSync) incomingFinance.current = JSON.stringify(snapshot);
@@ -1340,7 +1349,7 @@ export function LocalFinance() {
   }
 
   async function logOut() {
-    const { error } = await browserClient().auth.signOut({ scope: 'local' });
+    const error = await secureSignOut('local');
     if (error) {
       window.alert('Unable to log out right now. Please try again.');
       return;
@@ -1720,6 +1729,7 @@ export function LocalFinance() {
               )}
             </div>
             <LocalCloudSync />
+            <IdleLock minutes={preferences.idleLockMinutes} disabled={mobilePreview} />
             <div className="local-profile-wrap">
               <button
                 type="button"
@@ -2158,220 +2168,31 @@ function WorkspaceSettings({
   rates: Record<string, number>;
   preview: boolean;
 }) {
-  const update = <K extends keyof WorkspacePreferences>(key: K, value: WorkspacePreferences[K]) =>
-    onChange((current) => ({ ...current, [key]: value }));
   return (
     <>
       <PageHeading
         eyebrow="WORKSPACE"
         title="Settings"
-        subtitle="Control business identity, document defaults, automation and workspace access."
+        subtitle="Business details, invoice defaults, reminders, team access and security."
       />
-      <section className="settings-shell">
-        <aside className="settings-section-nav" aria-label="Settings sections">
-          <span>SETTINGS</span>
-          <a className="active" href="#settings-overview">
-            <LayoutDashboard size={16} /> Overview
-          </a>
-          <a href="#settings-profile">
-            <UserCircle2 size={16} /> Business profile
-          </a>
-          <a href="#settings-documents">
-            <CreditCard size={16} /> Invoice defaults
-          </a>
-          <a href="#settings-reminders">
-            <Bell size={16} /> Reminders
-          </a>
-          <a href="#settings-access">
-            <ShieldCheck size={16} /> Access & security
-          </a>
-          <small>Changes are saved automatically on this device.</small>
-        </aside>
-        <div className="settings-content">
-          <section
-            className="settings-control-center"
-            id="settings-overview"
-            aria-label="Workspace settings overview"
-          >
-            <div className="settings-control-copy">
-              <span className="settings-control-icon">
-                <Settings2 size={22} />
-              </span>
-              <div>
-                <strong>Workspace control centre</strong>
-                <p>Changes save automatically on this device.</p>
-              </div>
-            </div>
-            <div className="settings-control-stats">
-              <span>
-                <b>{clients.length}</b> clients
-              </span>
-              <span>
-                <b>{projects.length}</b> projects
-              </span>
-              <span>
-                <b>{expenses.length}</b> expenses
-              </span>
-              <span className="is-secure">
-                <ShieldCheck size={14} /> Local preview
-              </span>
-            </div>
-          </section>
-          <section className="workspace-settings-grid">
-            <div className="workspace-settings-column">
-              <article className="workspace-settings-card profile" id="settings-profile">
-                <header>
-                  <span className="workspace-settings-card-icon">
-                    <UserCircle2 size={19} />
-                  </span>
-                  <div>
-                    <h2>Business profile</h2>
-                    <p>Used across your workspace documents.</p>
-                  </div>
-                </header>
-                <label>
-                  <span>Business name</span>
-                  <input
-                    value={preferences.businessName}
-                    onChange={(e) => update('businessName', e.target.value)}
-                  />
-                </label>
-              </article>
-            </div>
-            <div className="workspace-settings-column">
-              <article className="workspace-settings-card documents" id="settings-documents">
-                <header>
-                  <span className="workspace-settings-card-icon">
-                    <CreditCard size={19} />
-                  </span>
-                  <div>
-                    <h2>Invoice defaults</h2>
-                    <p>New invoices start with these choices. You can override each invoice.</p>
-                  </div>
-                </header>
-                <label className="settings-switch">
-                  <input
-                    type="checkbox"
-                    checked={preferences.invoiceBankDefault}
-                    onChange={(e) => update('invoiceBankDefault', e.target.checked)}
-                  />
-                  <span>Show bank details by default</span>
-                </label>
-                {preferences.invoiceBankDefault && (
-                  <label>
-                    <span>Bank details</span>
-                    <textarea
-                      rows={4}
-                      value={preferences.bankDetails}
-                      onChange={(e) => update('bankDetails', e.target.value)}
-                      placeholder={'Bank name\nAccount name\nAccount number / SWIFT'}
-                    />
-                  </label>
-                )}
-                <label className="settings-switch">
-                  <input
-                    type="checkbox"
-                    checked={preferences.showPaymentTerms}
-                    onChange={(e) => update('showPaymentTerms', e.target.checked)}
-                  />
-                  <span>Show payment terms by default</span>
-                </label>
-                {preferences.showPaymentTerms && (
-                  <label>
-                    <span>Payment terms</span>
-                    <textarea
-                      rows={3}
-                      value={preferences.paymentTerms}
-                      onChange={(e) => update('paymentTerms', e.target.value)}
-                    />
-                  </label>
-                )}
-              </article>
-              <article className="workspace-settings-card reminders" id="settings-reminders">
-                <header>
-                  <span className="workspace-settings-card-icon">
-                    <Bell size={19} />
-                  </span>
-                  <div>
-                    <h2>Reminders</h2>
-                    <p>Choose when items appear in the bell and Attention center.</p>
-                  </div>
-                </header>
-                <label className="settings-switch">
-                  <input
-                    type="checkbox"
-                    checked={preferences.notificationsEnabled}
-                    onChange={(event) => update('notificationsEnabled', event.target.checked)}
-                  />
-                  <span>Enable workspace reminders</span>
-                </label>
-                {preferences.notificationsEnabled && (
-                  <div className="settings-two-column">
-                    <label>
-                      <span>Invoice notice</span>
-                      <select
-                        value={preferences.invoiceReminderDays}
-                        disabled={!preferences.notificationsEnabled}
-                        onChange={(event) =>
-                          update('invoiceReminderDays', Number(event.target.value))
-                        }
-                      >
-                        <option value={3}>3 days before</option>
-                        <option value={7}>7 days before</option>
-                        <option value={14}>14 days before</option>
-                      </select>
-                    </label>
-                    <label>
-                      <span>Renewal notice</span>
-                      <select
-                        value={preferences.renewalReminderDays}
-                        disabled={!preferences.notificationsEnabled}
-                        onChange={(event) =>
-                          update('renewalReminderDays', Number(event.target.value))
-                        }
-                      >
-                        <option value={14}>14 days before</option>
-                        <option value={30}>30 days before</option>
-                        <option value={60}>60 days before</option>
-                      </select>
-                    </label>
-                  </div>
-                )}
-                {preferences.notificationsEnabled && (
-                  <label>
-                    <span>Calendar notice</span>
-                    <select
-                      value={preferences.eventReminderDays}
-                      disabled={!preferences.notificationsEnabled}
-                      onChange={(event) => update('eventReminderDays', Number(event.target.value))}
-                    >
-                      <option value={1}>1 day before</option>
-                      <option value={3}>3 days before</option>
-                      <option value={7}>7 days before</option>
-                    </select>
-                  </label>
-                )}
-              </article>
-            </div>
-          </section>
-          <section
-            className="settings-users-embed"
-            id="settings-access"
-            aria-label="Users and roles settings"
-          >
-            <Suspense fallback={<WorkspaceModuleLoading />}>
-              <LocalOfficeModule
-                section="users"
-                clients={clients}
-                projects={projects}
-                expenses={expenses}
-                rates={rates}
-                preview={preview}
-              />
-            </Suspense>
-          </section>
-        </div>
-      </section>
+      <WorkspaceSettingsPage
+        preferences={preferences}
+        onChange={onChange}
+        counts={{ clients: clients.length, projects: projects.length, expenses: expenses.length }}
+        preview={preview}
+        teamPanel={
+          <Suspense fallback={<WorkspaceModuleLoading />}>
+            <LocalOfficeModule
+              section="users"
+              clients={clients}
+              projects={projects}
+              expenses={expenses}
+              rates={rates}
+              preview={preview}
+            />
+          </Suspense>
+        }
+      />
     </>
   );
 }

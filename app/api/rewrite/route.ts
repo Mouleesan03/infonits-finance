@@ -2,6 +2,7 @@ import { anthropic } from '@ai-sdk/anthropic';
 import { generateText } from 'ai';
 import { z } from 'zod';
 import { authorize } from '@/lib/supabase/server';
+import { enforceRateLimit, RateLimitError, rateLimitResponse } from '@/lib/rate-limit';
 
 const requestSchema = z.object({
   text: z.string().trim().min(2).max(1200),
@@ -16,7 +17,10 @@ export async function POST(request: Request) {
       request.headers.get('origin') !== new URL(request.url).origin
     )
       return Response.json({ error: 'Invalid origin.' }, { status: 403 });
-    await authorize();
+    if (Number(request.headers.get('content-length') ?? 0) > 5_000)
+      return Response.json({ error: 'Request too large.' }, { status: 413 });
+    const { user } = await authorize();
+    enforceRateLimit(`ai:${user.id}`);
     if (!process.env.ANTHROPIC_API_KEY)
       return Response.json({ error: 'AI rewrite is not configured.' }, { status: 503 });
 
@@ -29,6 +33,7 @@ export async function POST(request: Request) {
     });
     return Response.json({ text: text.trim() });
   } catch (error) {
+    if (error instanceof RateLimitError) return rateLimitResponse();
     return Response.json(
       {
         error:

@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Cloud, CloudOff, LoaderCircle } from 'lucide-react';
 import { browserClient } from '@/lib/supabase/browser';
+import { clearLocalWorkspace, workspaceOwnerKey } from '@/lib/local-workspace-storage';
 
 const financeKey = 'infonits-finance-local-v1';
 const officeKey = 'infonits-finance-office-v1';
@@ -261,6 +262,13 @@ export function LocalCloudSync() {
         pulling.current = false;
         return;
       }
+      // Data written by a different account never reaches this account's cloud row.
+      const owner = localStorage.getItem(workspaceOwnerKey);
+      if (owner && owner !== user.id) {
+        clearLocalWorkspace();
+        window.dispatchEvent(new Event('infonits:cloud-update'));
+      }
+      localStorage.setItem(workspaceOwnerKey, user.id);
       const local = localSnapshot();
       const remote = data?.data ? (data.data as Snapshot) : null;
       const resolved = resolveCloudSnapshot(remote, local, readBaseline());
@@ -309,6 +317,13 @@ export function LocalCloudSync() {
     const onFocus = () => void pullAndMerge();
     const onOnline = () => void pullAndMerge();
     const onSyncNow = () => void pullAndMerge();
+    const onFlushRequest = () => {
+      const finish = () => window.dispatchEvent(new Event('infonits:flush-done'));
+      if (!dirty.current && !timer.current) return finish();
+      if (timer.current) clearTimeout(timer.current);
+      timer.current = null;
+      void pushLocal().finally(finish);
+    };
     syncNow.current = onSyncNow;
     void pullAndMerge();
     void db.auth.getUser().then(({ data: { user } }) => {
@@ -331,6 +346,7 @@ export function LocalCloudSync() {
     window.addEventListener('focus', onFocus);
     window.addEventListener('online', onOnline);
     window.addEventListener('infonits:sync-now', onSyncNow);
+    window.addEventListener('infonits:flush-request', onFlushRequest);
     document.addEventListener('visibilitychange', onVisible);
     const refresh = window.setInterval(() => {
       if (document.visibilityState === 'visible') void pullAndMerge();
@@ -351,6 +367,7 @@ export function LocalCloudSync() {
       window.removeEventListener('focus', onFocus);
       window.removeEventListener('online', onOnline);
       window.removeEventListener('infonits:sync-now', onSyncNow);
+      window.removeEventListener('infonits:flush-request', onFlushRequest);
       document.removeEventListener('visibilitychange', onVisible);
       window.clearInterval(refresh);
       if (realtimeChannel) void db.removeChannel(realtimeChannel);

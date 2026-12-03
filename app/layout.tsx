@@ -8,6 +8,7 @@ import './typography.css';
 import './surfaces.css';
 import './invoice.css';
 import './brand.css';
+import './settings.css';
 import { DeploymentRefresh } from '@/components/deployment-refresh';
 import { ServiceWorkerRegister } from '@/components/service-worker-register';
 

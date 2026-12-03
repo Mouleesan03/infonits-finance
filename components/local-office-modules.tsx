@@ -25,9 +25,7 @@ import {
   FileText,
   Folder,
   Globe2,
-  KeyRound,
   ListTodo,
-  LogOut,
   Mail,
   MoreVertical,
   Music2,
@@ -50,8 +48,6 @@ import {
   UsersRound,
   X,
 } from 'lucide-react';
-import { isSixDigitPin, pinCredential } from '@/lib/auth';
-import { browserClient } from '@/lib/supabase/browser';
 import { Input } from './ui/input';
 import { Select } from './ui/select';
 import { StatusSelect } from './ui/status-select';
@@ -65,6 +61,7 @@ import {
 } from '@/lib/local-invoice-status';
 import { PageTitle } from './ui/typography';
 import { FormModal } from './ui/form-modal';
+import { ConfirmDialog } from './ui/confirm-dialog';
 import { DescriptionAssistant } from './ui/description-assistant';
 import { formatWorkspaceMonth, workspaceToday as today } from '@/lib/workspace-date';
 import { projectValueAfterDiscount } from '@/lib/local-project-finance';
@@ -410,7 +407,6 @@ export function LocalOfficeModule({
   invoiceDefaults,
   openFormRequest = null,
   onFormRequestHandled,
-  preview = false,
 }: {
   section: OfficeSection;
   clients: ClientRef[];
@@ -653,7 +649,6 @@ export function LocalOfficeModule({
         formOpen={formOpen}
         setFormOpen={setFormOpen}
         onChange={(items) => update('users', items)}
-        preview={preview}
       />
     );
   if (section === 'todos')
@@ -5254,22 +5249,14 @@ function UsersModule({
   formOpen,
   setFormOpen,
   onChange,
-  preview,
 }: {
   items: WorkspaceUser[];
   formOpen: boolean;
   setFormOpen: (v: boolean) => void;
   onChange: (v: WorkspaceUser[]) => void;
-  preview: boolean;
 }) {
   const [page, setPage] = useState(0);
-  const [accountEmail, setAccountEmail] = useState('');
-  const [pinOpen, setPinOpen] = useState(false);
-  const [newPin, setNewPin] = useState('');
-  const [confirmPin, setConfirmPin] = useState('');
-  const [accountBusy, setAccountBusy] = useState(false);
-  const [accountNotice, setAccountNotice] = useState('');
-  const [accountError, setAccountError] = useState('');
+  const [removing, setRemoving] = useState<WorkspaceUser | null>(null);
   const [draft, setDraft] = useState({
     name: '',
     username: '',
@@ -5279,79 +5266,6 @@ function UsersModule({
   const pageCount = Math.max(1, Math.ceil(items.length / 10));
   const safePage = Math.min(page, pageCount - 1);
   const pageItems = items.slice(safePage * 10, safePage * 10 + 10);
-
-  useEffect(() => {
-    if (preview) {
-      setAccountEmail('preview@infonits.local');
-      return;
-    }
-    let active = true;
-    void browserClient()
-      .auth.getUser()
-      .then(({ data }) => {
-        if (active) setAccountEmail(data.user?.email ?? '');
-      });
-    return () => {
-      active = false;
-    };
-  }, [preview]);
-
-  async function changePin(event: React.FormEvent) {
-    event.preventDefault();
-    setAccountNotice('');
-    setAccountError('');
-    if (preview) {
-      setAccountNotice('PIN changes are disabled in mobile preview.');
-      return;
-    }
-    if (!isSixDigitPin(newPin)) {
-      setAccountError('Enter exactly 6 numbers for the new PIN.');
-      return;
-    }
-    if (newPin !== confirmPin) {
-      setAccountError('The two PIN entries do not match.');
-      return;
-    }
-    setAccountBusy(true);
-    try {
-      const db = browserClient();
-      const {
-        data: { user },
-      } = await db.auth.getUser();
-      if (!user?.email) throw new Error('Your session expired. Log in again to change the PIN.');
-      const password = await pinCredential(user.email, newPin);
-      const { error } = await db.auth.updateUser({ password });
-      if (error) throw error;
-      setNewPin('');
-      setConfirmPin('');
-      setPinOpen(false);
-      setAccountNotice('Your PIN was changed successfully.');
-    } catch (error) {
-      setAccountError(
-        error instanceof Error && error.message.includes('session')
-          ? error.message
-          : 'Unable to change the PIN right now. Please try again.',
-      );
-    } finally {
-      setAccountBusy(false);
-    }
-  }
-
-  async function logOut() {
-    if (preview) {
-      setAccountNotice('Sign-out is disabled in mobile preview.');
-      return;
-    }
-    setAccountBusy(true);
-    setAccountError('');
-    const { error } = await browserClient().auth.signOut({ scope: 'local' });
-    if (error) {
-      setAccountError('Unable to log out right now. Please try again.');
-      setAccountBusy(false);
-      return;
-    }
-    window.location.assign('/login');
-  }
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -5368,93 +5282,6 @@ function UsersModule({
         action="Add user"
         onAction={() => setFormOpen(!formOpen)}
       />
-      <section className="office-account-card" aria-labelledby="account-security-title">
-        <div className="office-account-summary">
-          <span className="office-account-icon">
-            <ShieldCheck size={22} />
-          </span>
-          <div>
-            <span>YOUR ACCOUNT</span>
-            <h2 id="account-security-title">Sign-in &amp; security</h2>
-            <p>
-              <Mail size={15} /> {accountEmail || 'Loading account…'}
-            </p>
-          </div>
-        </div>
-        <div className="office-account-actions">
-          <button
-            className="button button-outline"
-            type="button"
-            disabled={accountBusy}
-            onClick={() => {
-              if (pinOpen) {
-                setNewPin('');
-                setConfirmPin('');
-              }
-              setPinOpen((open) => !open);
-              setAccountNotice('');
-              setAccountError('');
-            }}
-          >
-            <KeyRound size={16} /> {pinOpen ? 'Cancel' : 'Change PIN'}
-          </button>
-          <button
-            className="button office-logout-button"
-            type="button"
-            disabled={accountBusy}
-            onClick={() => void logOut()}
-          >
-            <LogOut size={16} /> Log out
-          </button>
-        </div>
-        {pinOpen && (
-          <form className="office-pin-form" onSubmit={changePin}>
-            <label>
-              <span>New 6-digit PIN</span>
-              <input
-                type="password"
-                inputMode="numeric"
-                autoComplete="new-password"
-                pattern="[0-9]{6}"
-                maxLength={6}
-                value={newPin}
-                onChange={(event) => setNewPin(event.target.value.replace(/\D/g, '').slice(0, 6))}
-                placeholder="••••••"
-                required
-              />
-            </label>
-            <label>
-              <span>Confirm new PIN</span>
-              <input
-                type="password"
-                inputMode="numeric"
-                autoComplete="new-password"
-                pattern="[0-9]{6}"
-                maxLength={6}
-                value={confirmPin}
-                onChange={(event) =>
-                  setConfirmPin(event.target.value.replace(/\D/g, '').slice(0, 6))
-                }
-                placeholder="••••••"
-                required
-              />
-            </label>
-            <button className="button button-primary" type="submit" disabled={accountBusy}>
-              <KeyRound size={16} /> {accountBusy ? 'Saving…' : 'Save new PIN'}
-            </button>
-          </form>
-        )}
-        {accountNotice && (
-          <p className="office-account-message success" role="status">
-            <Check size={16} /> {accountNotice}
-          </p>
-        )}
-        {accountError && (
-          <p className="office-account-message error" role="alert">
-            <AlertTriangle size={16} /> {accountError}
-          </p>
-        )}
-      </section>
       {formOpen && (
         <FormModal
           title="Add user"
@@ -5538,7 +5365,7 @@ function UsersModule({
                 <button
                   className="local-delete"
                   aria-label={`Delete ${item.name}`}
-                  onClick={() => onChange(items.filter((x) => x.id !== item.id))}
+                  onClick={() => setRemoving(item)}
                 >
                   <Trash2 size={15} />
                 </button>
@@ -5548,10 +5375,22 @@ function UsersModule({
         </div>
         <PaginationControls page={safePage} pageCount={pageCount} onPageChange={setPage} />
         <p className="office-security-note">
-          <ShieldCheck size={16} /> Passwords and authentication remain in Supabase. This page
-          stores role planning only.
+          <ShieldCheck size={16} /> Sign-in and PINs are handled by Supabase. This list plans who
+          does what; it does not create sign-in accounts.
         </p>
       </section>
+      {removing && (
+        <ConfirmDialog
+          title={`Remove ${removing.name}?`}
+          description="They will be taken off this team list. Their sign-in account is not changed."
+          confirmLabel="Remove"
+          onConfirm={() => {
+            onChange(items.filter((x) => x.id !== removing.id));
+            setRemoving(null);
+          }}
+          onCancel={() => setRemoving(null)}
+        />
+      )}
     </>
   );
 }
