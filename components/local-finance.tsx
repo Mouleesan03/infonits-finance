@@ -79,6 +79,7 @@ import { secureSignOut } from '@/lib/local-workspace-storage';
 import { FormModal } from './ui/form-modal';
 import { DescriptionAssistant } from './ui/description-assistant';
 import { formatWorkspaceMonth, workspaceToday as today } from '@/lib/workspace-date';
+import { advanceRecurringDate, type RecurringFrequency } from '@/lib/recurring';
 import {
   formatCompactMoney,
   formatCompactNumber,
@@ -158,6 +159,8 @@ type LocalRow = {
   completedMonth?: string;
   recurring: boolean;
   receivedLkr?: number;
+  /** Optional stage label such as "Phase 1"; each phase is its own project row. */
+  phase?: string;
 };
 type LocalExpense = {
   id: string;
@@ -248,7 +251,7 @@ type OfficeOverview = {
     amount: number;
     currency: string;
     exchangeRate: number;
-    frequency: 'Monthly' | 'Quarterly' | 'Yearly';
+    frequency: RecurringFrequency;
     nextRun: string;
     description: string;
     active: boolean;
@@ -330,6 +333,7 @@ const emptyProject = {
   currency: 'LKR',
   note: '',
   recurring: false,
+  phase: '',
 };
 const projectTemplates = [
   {
@@ -373,6 +377,13 @@ const defaultPreferences: WorkspacePreferences = {
   eventReminderDays: 7,
   idleLockMinutes: 15,
 };
+/** "Phase 1" → "Phase 2", "Stage 3" → "Stage 4"; anything else becomes "Phase 2". */
+function nextPhaseLabel(current: string) {
+  const match = current.match(/^(.*?)(\d+)\s*$/);
+  return match ? `${match[1]}${Number(match[2]) + 1}` : 'Phase 2';
+}
+const projectLabel = (row: Pick<LocalRow, 'project' | 'phase'>) =>
+  row.phase ? `${row.project} · ${row.phase}` : row.project;
 // All money and date text comes from lib/format so every page matches.
 const money = (value: number) => formatMoney(value);
 const compactNumber = formatCompactNumber;
@@ -600,6 +611,7 @@ export function LocalFinance() {
             startMonth: row.startMonth ?? (row.createdAt ?? todayDate).slice(0, 7),
             completedMonth: row.completedMonth,
             recurring: row.recurring ?? false,
+            phase: typeof row.phase === 'string' && row.phase.trim() ? row.phase.trim() : undefined,
           }))
           .filter(
             (row) =>
@@ -783,16 +795,8 @@ export function LocalFinance() {
         label: invoiceNumber,
         occurredAt: new Date().toISOString(),
       });
-      const next = new Date(`${runDate}T00:00:00Z`);
-      if (schedule.frequency === 'Yearly') next.setUTCFullYear(next.getUTCFullYear() + 1);
-      else next.setUTCMonth(next.getUTCMonth() + (schedule.frequency === 'Quarterly' ? 3 : 1));
-      let nextRun = next.toISOString().slice(0, 10);
-      while (nextRun <= today()) {
-        const later = new Date(`${nextRun}T00:00:00Z`);
-        if (schedule.frequency === 'Yearly') later.setUTCFullYear(later.getUTCFullYear() + 1);
-        else later.setUTCMonth(later.getUTCMonth() + (schedule.frequency === 'Quarterly' ? 3 : 1));
-        nextRun = later.toISOString().slice(0, 10);
-      }
+      let nextRun = advanceRecurringDate(runDate, schedule.frequency);
+      while (nextRun <= today()) nextRun = advanceRecurringDate(nextRun, schedule.frequency);
       return { ...schedule, lastGenerated: runDate, nextRun };
     });
     const raw = JSON.parse(localStorage.getItem(officeStorageKey) ?? '{}') as Record<
@@ -902,6 +906,12 @@ export function LocalFinance() {
     [month, paidInvoiceTotals, rows],
   );
 
+  // Office modules (invoices, calendar, to-do) show "Project · Phase 2" so phases are told apart.
+  const officeProjects = useMemo(
+    () => effectiveRows.map((row) => ({ ...row, project: projectLabel(row) })),
+    [effectiveRows],
+  );
+
   const monthRows = useMemo(
     () =>
       effectiveRows.filter((row) => {
@@ -937,7 +947,7 @@ export function LocalFinance() {
     if (section !== 'projects') return [];
     const matches = projectSearch
       ? visibleProjects.filter((row) =>
-          [row.project, projectClientNames.get(row.clientId), row.status, row.currency]
+          [row.project, row.phase, projectClientNames.get(row.clientId), row.status, row.currency]
             .filter(Boolean)
             .join(' ')
             .toLowerCase()
@@ -1234,6 +1244,7 @@ export function LocalFinance() {
         createdAt: today(),
         startMonth: month,
         recurring: projectDraft.recurring,
+        phase: projectDraft.phase.trim() || undefined,
       },
       ...current,
     ]);
@@ -1259,6 +1270,22 @@ export function LocalFinance() {
         return next;
       }),
     );
+  }
+
+  /** Opens the new-project form pre-filled as the next phase of `row`. */
+  function startNextPhase(row: LocalRow) {
+    const current = row.phase?.trim() || 'Phase 1';
+    if (!row.phase) updateProject(row.id, { phase: current });
+    setProjectDraft({
+      ...emptyProject,
+      project: row.project,
+      clientId: row.clientId,
+      currency: row.currency,
+      phase: nextPhaseLabel(current),
+    });
+    setSelectedProjectId('');
+    setSection('projects');
+    setProjectFormOpen(true);
   }
 
   function addClient(event: React.FormEvent) {
@@ -2052,7 +2079,7 @@ export function LocalFinance() {
               <LocalOfficeModule
                 section={section as OfficeSection}
                 clients={clients}
-                projects={effectiveRows}
+                projects={officeProjects}
                 expenses={expenses}
                 rates={fxRates}
                 openFormRequest={officeFormRequest}
@@ -2134,6 +2161,7 @@ export function LocalFinance() {
             setSelectedProjectId('');
             createInvoice(row);
           }}
+          onNextPhase={startNextPhase}
         />
       ) : null}
     </div>
@@ -2371,6 +2399,7 @@ function ProjectDetail({
   tasks,
   onClose,
   onInvoice,
+  onNextPhase,
 }: {
   row: LocalRow;
   rates: Record<string, number>;
@@ -2380,6 +2409,7 @@ function ProjectDetail({
   tasks: OfficeOverview['events'];
   onClose: () => void;
   onInvoice: (row: LocalRow) => void;
+  onNextPhase: (row: LocalRow) => void;
 }) {
   useEffect(() => {
     const closeOnEscape = (event: KeyboardEvent) => {
@@ -2471,7 +2501,10 @@ function ProjectDetail({
       >
         <header>
           <div>
-            <h2 id="project-detail-title">{row.project}</h2>
+            <h2 id="project-detail-title">
+              {row.project}
+              {row.phase && <span className="project-phase-tag">{row.phase}</span>}
+            </h2>
             <p>
               {[client ? clientLabel(client) : 'No client assigned', shortDate(row.createdAt)].join(
                 ' · ',
@@ -2609,6 +2642,16 @@ function ProjectDetail({
           <button type="button" className="button button-outline" onClick={onClose}>
             Close
           </button>
+          {!row.recurring && (
+            <button
+              type="button"
+              className="button button-outline"
+              onClick={() => onNextPhase(row)}
+              title="Add the next phase as its own project with its own value and payments"
+            >
+              <Plus size={16} /> Start {nextPhaseLabel(row.phase?.trim() || 'Phase 1')}
+            </button>
+          )}
           <button type="button" className="button button-primary" onClick={() => onInvoice(row)}>
             <FilePlus2 size={16} /> Create invoice
           </button>
@@ -3446,6 +3489,19 @@ function ProjectForm({
               ))}
             </select>
           </label>
+          <label>
+            <span>Phase</span>
+            <input
+              value={draft.phase}
+              maxLength={40}
+              onChange={(event) => setDraft({ ...draft, phase: event.target.value })}
+              placeholder="Optional, e.g. Phase 1"
+            />
+          </label>
+          <p className="project-phase-help">
+            Big job in stages? Add each phase as its own project with the same name, so every
+            phase has its own value, invoices and payments.
+          </p>
           <label className="wide">
             <span>Project description</span>
             <textarea
@@ -3621,7 +3677,10 @@ function ProjectTable({
                 {String(safePage * 10 + index + 1).padStart(2, '0')}
               </span>
               <div className="local-project-main">
-                <strong>{row.project}</strong>
+                <strong>
+                  {row.project}
+                  {row.phase && <span className="project-phase-tag">{row.phase}</span>}
+                </strong>
                 <small>
                   {clientName || 'No client'} · {shortDate(row.createdAt)}
                   {row.recurring ? ' · Monthly recurring' : ''}
@@ -3783,6 +3842,18 @@ function ProjectTable({
                                 </option>
                               ))}
                             </select>
+                          </label>
+                          <label>
+                            <span>Phase</span>
+                            <input
+                              aria-label="Phase"
+                              value={row.phase ?? ''}
+                              maxLength={40}
+                              onChange={(event) =>
+                                onUpdate(row.id, { phase: event.target.value || undefined })
+                              }
+                              placeholder="Optional, e.g. Phase 1"
+                            />
                           </label>
                           <label className="wide">
                             <span>Description</span>

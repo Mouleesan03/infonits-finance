@@ -65,6 +65,11 @@ import { ConfirmDialog } from './ui/confirm-dialog';
 import { DescriptionAssistant } from './ui/description-assistant';
 import { formatWorkspaceMonth, workspaceToday as today } from '@/lib/workspace-date';
 import { projectValueAfterDiscount } from '@/lib/local-project-finance';
+import {
+  advanceRecurringDate,
+  recurringFrequencies,
+  type RecurringFrequency,
+} from '@/lib/recurring';
 
 export type OfficeSection =
   | 'calendar'
@@ -247,7 +252,7 @@ type RecurringInvoice = {
   amount: number;
   currency: string;
   exchangeRate: number;
-  frequency: 'Monthly' | 'Quarterly' | 'Yearly';
+  frequency: RecurringFrequency;
   nextRun: string;
   description: string;
   active: boolean;
@@ -305,13 +310,6 @@ const emptyStore: Store = {
   ],
   events: [],
   recurringInvoices: [],
-};
-
-const advanceRecurringDate = (date: string, frequency: RecurringInvoice['frequency']) => {
-  const value = new Date(`${date}T00:00:00Z`);
-  if (frequency === 'Yearly') value.setUTCFullYear(value.getUTCFullYear() + 1);
-  else value.setUTCMonth(value.getUTCMonth() + (frequency === 'Quarterly' ? 3 : 1));
-  return value.toISOString().slice(0, 10);
 };
 
 // All money and date text comes from lib/format so every page matches.
@@ -1629,11 +1627,18 @@ function SalesDocuments({
                   })
                 }
               >
-                <option>Monthly</option>
-                <option>Quarterly</option>
-                <option>Yearly</option>
+                {recurringFrequencies.map((frequency) => (
+                  <option key={frequency}>{frequency}</option>
+                ))}
               </select>
             </label>
+            {recurringDraft.frequency === 'Twice a month' && (
+              <p className="recurring-hint wide">
+                An invoice for this amount is created on the chosen date and again 15 days later,
+                every month. Enter the amount for one half (for example half of the monthly
+                maintenance fee).
+              </p>
+            )}
             <label>
               <span>Next invoice</span>
               <input
