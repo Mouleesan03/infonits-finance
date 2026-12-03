@@ -1,6 +1,7 @@
 'use client';
 
 import {
+  Fragment,
   lazy,
   startTransition,
   Suspense,
@@ -55,7 +56,6 @@ import {
 } from 'lucide-react';
 import type { OfficeSection } from './local-office-modules';
 import { lastCloudSyncKey, LocalCloudSync } from './local-cloud-sync';
-import { browserClient } from '@/lib/supabase/browser';
 import { buildMobilePreviewData, mobilePreviewSeedVersion } from '@/lib/mobile-preview-data';
 import {
   projectToCollect,
@@ -74,6 +74,8 @@ import {
 } from '@/lib/local-invoice-status';
 import { PageTitle } from './ui/typography';
 import { ConfirmDialog } from './ui/confirm-dialog';
+import { IdleLock, idleLockOptions, WorkspaceSettingsPage } from './workspace-settings';
+import { secureSignOut } from '@/lib/local-workspace-storage';
 import { FormModal } from './ui/form-modal';
 import { DescriptionAssistant } from './ui/description-assistant';
 import { formatWorkspaceMonth, workspaceToday as today } from '@/lib/workspace-date';
@@ -123,6 +125,7 @@ export type WorkspacePreferences = {
   invoiceReminderDays: number;
   renewalReminderDays: number;
   eventReminderDays: number;
+  idleLockMinutes: number;
 };
 type LocalClient = {
   id: string;
@@ -368,6 +371,7 @@ const defaultPreferences: WorkspacePreferences = {
   invoiceReminderDays: 7,
   renewalReminderDays: 30,
   eventReminderDays: 7,
+  idleLockMinutes: 15,
 };
 // All money and date text comes from lib/format so every page matches.
 const money = (value: number) => formatMoney(value);
@@ -418,6 +422,45 @@ function readOfficeOverview(): OfficeOverview {
   }
 }
 
+type WorkspaceNotification = {
+  id: string;
+  kind: 'invoice' | 'renewal' | 'event' | 'task' | 'client';
+  tone: 'urgent' | 'warning' | 'info';
+  title: string;
+  detail: string;
+  when: string;
+  sortKey: number;
+  section: Section;
+};
+
+const notificationIcons = {
+  invoice: ReceiptText,
+  renewal: Globe2,
+  event: CalendarDays,
+  task: ListTodo,
+  client: UsersRound,
+} as const;
+
+/** "Today", "Tomorrow", "In 4 days" or "6 days late", counted from today. */
+function relativeDueLabel(date: string) {
+  if (!date) return '';
+  const days = Math.round(
+    (new Date(`${date}T00:00:00`).getTime() - new Date(`${today()}T00:00:00`).getTime()) /
+      86_400_000,
+  );
+  if (days === 0) return 'Today';
+  if (days === 1) return 'Tomorrow';
+  if (days === -1) return '1 day late';
+  if (days < 0) return `${-days} days late`;
+  return `In ${days} days`;
+}
+
+/** Urgent first, then warnings, then the rest; earliest date first inside each group. */
+function sortNotifications(items: WorkspaceNotification[]) {
+  const rank = { urgent: 0, warning: 1, info: 2 };
+  return [...items].sort((a, b) => rank[a.tone] - rank[b.tone] || a.sortKey - b.sortKey);
+}
+
 export function LocalFinance() {
   const [currentMonth, setCurrentMonth] = useState(() => today().slice(0, 7));
   const [viewedMonth, setViewedMonth] = useState('');
@@ -459,6 +502,16 @@ export function LocalFinance() {
     'notifications',
   );
   const [seenNotifications, setSeenNotifications] = useState<string[]>([]);
+  const notificationRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!notificationsOpen) return;
+    const closeOnOutside = (event: PointerEvent) => {
+      if (!notificationRef.current?.contains(event.target as Node)) setNotificationsOpen(false);
+    };
+    window.addEventListener('pointerdown', closeOnOutside);
+    return () => window.removeEventListener('pointerdown', closeOnOutside);
+  }, [notificationsOpen]);
   const [preferences, setPreferences] = useState<WorkspacePreferences>(defaultPreferences);
   const [profileOpen, setProfileOpen] = useState(false);
   const [loaded, setLoaded] = useState(false);
@@ -491,6 +544,7 @@ export function LocalFinance() {
         setGlobalSearchOpen(false);
         setQuickAddOpen(false);
         setMenuOpen(false);
+        setNotificationsOpen(false);
       }
     }
     window.addEventListener('keydown', handleKey);
@@ -565,7 +619,13 @@ export function LocalFinance() {
         expenses: parsed?.expenses ?? [],
         fxRates: parsed?.fxRates ?? { LKR: 1 },
         fxDate: parsed?.fxDate ?? '',
-        preferences: { ...defaultPreferences, ...parsed?.preferences },
+        preferences: {
+          ...defaultPreferences,
+          ...parsed?.preferences,
+          idleLockMinutes: idleLockOptions.includes(Number(parsed?.preferences?.idleLockMinutes))
+            ? Number(parsed?.preferences?.idleLockMinutes)
+            : defaultPreferences.idleLockMinutes,
+        },
       };
       // The cloud sync has already stored this snapshot. Don't upload it back as a local edit.
       if (fromSync) incomingFinance.current = JSON.stringify(snapshot);
@@ -926,60 +986,77 @@ export function LocalFinance() {
   }, [expenses, month, monthRows, officeOverview.payments]);
 
   const notifications = useMemo(() => {
+    if (!preferences.notificationsEnabled) return [];
     const now = new Date(`${today()}T00:00:00`).getTime();
+    const clientNames = new Map(clients.map((client) => [client.id, clientLabel(client)]));
+    const dayMs = 86_400_000;
     const invoiceItems = officeOverview.documents
       .filter((item) => {
-        if (!preferences.notificationsEnabled || item.kind !== 'Invoice' || item.status === 'Paid')
-          return false;
+        if (item.kind !== 'Invoice' || item.status === 'Paid') return false;
         const due = new Date(`${item.dueDate || today()}T00:00:00`).getTime();
-        return due - now <= preferences.invoiceReminderDays * 86_400_000;
+        return due - now <= preferences.invoiceReminderDays * dayMs;
       })
-      .map((item) => {
+      .map((item): WorkspaceNotification => {
         const due = item.dueDate ? new Date(`${item.dueDate}T00:00:00`).getTime() : now;
         const overdue = item.status === 'Overdue' || due < now;
         return {
           id: `invoice-${item.id}`,
-          title: `${item.number} ${overdue ? 'is overdue' : 'needs payment'}`,
-          detail: `${compactCurrency(item.amount, item.currency)} · ${shortDate(item.dueDate)}`,
+          kind: 'invoice',
           tone: overdue ? 'urgent' : 'info',
-          section: 'invoices' as Section,
+          title: `${item.number} ${overdue ? 'is overdue' : 'is due soon'}`,
+          detail: `${clientNames.get(item.clientId ?? '') ?? 'Unknown client'} · ${compactCurrency(item.amount, item.currency)}`,
+          when: relativeDueLabel(item.dueDate),
+          sortKey: due,
+          section: 'invoices',
         };
       });
     const renewalItems = officeOverview.renewals
       .flatMap((item) => [
-        { id: `domain-${item.id}`, label: 'domain', date: item.domainDue },
-        { id: `hosting-${item.id}`, label: 'hosting', date: item.hostingDue },
+        { id: `domain-${item.id}`, label: 'Domain', website: item.website, date: item.domainDue },
+        {
+          id: `hosting-${item.id}`,
+          label: 'Hosting',
+          website: item.website,
+          date: item.hostingDue,
+        },
       ])
       .filter((item) => {
         if (!item.date) return false;
         const due = new Date(`${item.date}T00:00:00`).getTime();
-        return (
-          preferences.notificationsEnabled &&
-          due - now <= preferences.renewalReminderDays * 86_400_000
-        );
+        return due - now <= preferences.renewalReminderDays * dayMs;
       })
-      .map((item) => ({
-        id: item.id,
-        title: `${item.label[0].toUpperCase()}${item.label.slice(1)} renewal due`,
-        detail: shortDate(item.date),
-        tone: 'warning',
-        section: 'renewals' as Section,
-      }));
+      .map((item): WorkspaceNotification => {
+        const due = new Date(`${item.date}T00:00:00`).getTime();
+        return {
+          id: item.id,
+          kind: 'renewal',
+          tone: due < now ? 'urgent' : 'warning',
+          title: `${item.label} renewal`,
+          detail: `${item.website || 'Website'} · ${shortDate(item.date)}`,
+          when: relativeDueLabel(item.date),
+          sortKey: due,
+          section: 'renewals',
+        };
+      });
     const eventItems = officeOverview.events
       .filter((item) => {
-        if (!preferences.notificationsEnabled || !item.date) return false;
+        if (!item.date || item.completed) return false;
         const due = new Date(`${item.date}T00:00:00`).getTime();
-        return due >= now && due - now <= preferences.eventReminderDays * 86_400_000;
+        return due >= now && due - now <= preferences.eventReminderDays * dayMs;
       })
-      .map((item) => ({
+      .map((item): WorkspaceNotification => ({
         id: `event-${item.id}`,
+        kind: item.type === 'Task' ? 'task' : 'event',
+        tone: 'info',
         title: item.title,
         detail: `${item.type} · ${shortDate(item.date)}`,
-        tone: 'info',
-        section: (item.type === 'Task' ? 'todos' : 'calendar') as Section,
+        when: relativeDueLabel(item.date),
+        sortKey: new Date(`${item.date}T00:00:00`).getTime(),
+        section: item.type === 'Task' ? 'todos' : 'calendar',
       }));
-    return [...invoiceItems, ...renewalItems, ...eventItems].slice(0, 12);
+    return sortNotifications([...invoiceItems, ...renewalItems, ...eventItems]).slice(0, 20);
   }, [
+    clients,
     officeOverview,
     preferences.eventReminderDays,
     preferences.invoiceReminderDays,
@@ -989,24 +1066,31 @@ export function LocalFinance() {
 
   const todayNotifications = useMemo(() => {
     const clientNames = new Map(clients.map((client) => [client.id, clientLabel(client)]));
-    return [
+    const at = (date: string) => new Date(`${date}T00:00:00`).getTime();
+    return sortNotifications([
       ...officeOverview.events
         .filter((item) => item.type === 'Task' && !item.completed && item.date <= today())
-        .map((item) => ({
+        .map((item): WorkspaceNotification => ({
           id: `today-task-${item.id}`,
-          title: item.title,
-          detail: item.date < today() ? `Overdue · ${shortDate(item.date)}` : 'Due today',
+          kind: 'task',
           tone: item.date < today() ? 'urgent' : 'info',
-          section: 'todos' as Section,
+          title: item.title,
+          detail: item.remarks || 'Task',
+          when: relativeDueLabel(item.date),
+          sortKey: at(item.date),
+          section: 'todos',
         })),
       ...clients
         .filter((client) => client.followUpDate && client.followUpDate <= today())
-        .map((client) => ({
+        .map((client): WorkspaceNotification => ({
           id: `today-client-${client.id}`,
+          kind: 'client',
+          tone: 'warning',
           title: `Follow up ${clientLabel(client)}`,
           detail: client.notes || client.email || client.phone || 'Open client profile',
-          tone: 'warning',
-          section: 'clients' as Section,
+          when: relativeDueLabel(client.followUpDate ?? today()),
+          sortKey: at(client.followUpDate ?? today()),
+          section: 'clients',
         })),
       ...officeOverview.documents
         .filter(
@@ -1016,20 +1100,32 @@ export function LocalFinance() {
             Boolean(item.dueDate) &&
             item.dueDate < today(),
         )
-        .map((item) => ({
+        .map((item): WorkspaceNotification => ({
           id: `today-invoice-${item.id}`,
-          title: `${item.number} payment`,
-          detail: `${clientNames.get(item.clientId ?? '') ?? 'Unknown client'} · overdue`,
+          kind: 'invoice',
           tone: 'urgent',
-          section: 'invoices' as Section,
+          title: `Chase ${item.number}`,
+          detail: `${clientNames.get(item.clientId ?? '') ?? 'Unknown client'} · ${compactCurrency(item.amount, item.currency)}`,
+          when: relativeDueLabel(item.dueDate),
+          sortKey: at(item.dueDate),
+          section: 'invoices',
         })),
-    ].slice(0, 10);
+    ]).slice(0, 12);
   }, [clients, officeOverview.documents, officeOverview.events]);
 
   const unreadNotifications = notifications.filter(
     (notification) => !seenNotifications.includes(notification.id),
   ).length;
   const visibleNotificationItems = notificationTab === 'today' ? todayNotifications : notifications;
+  const markNotificationsSeen = (ids: string[]) => {
+    const next = [...new Set([...seenNotifications, ...ids])];
+    setSeenNotifications(next);
+    try {
+      localStorage.setItem('infonits-seen-notifications', JSON.stringify(next));
+    } catch {
+      // Storage can be unavailable (private mode); the read state then lasts for this visit only.
+    }
+  };
   const globalSearchItems = useMemo(
     () => [
       ...clients.map((client) => ({
@@ -1253,7 +1349,7 @@ export function LocalFinance() {
   }
 
   async function logOut() {
-    const { error } = await browserClient().auth.signOut({ scope: 'local' });
+    const error = await secureSignOut('local');
     if (error) {
       window.alert('Unable to log out right now. Please try again.');
       return;
@@ -1491,7 +1587,7 @@ export function LocalFinance() {
               <Search size={17} /> <span>Search workspace</span>
               <kbd aria-hidden="true">⌘ K</kbd>
             </button>
-            <div className="local-notification-wrap">
+            <div className="local-notification-wrap" ref={notificationRef}>
               <button
                 type="button"
                 className="local-notification-button"
@@ -1503,30 +1599,39 @@ export function LocalFinance() {
                 {unreadNotifications > 0 && <b>{unreadNotifications}</b>}
               </button>
               {notificationsOpen && (
-                <section className="local-notification-panel" aria-label="Notifications panel">
-                  <header>
+                <section className="notif-panel" role="dialog" aria-label="Notifications">
+                  <header className="notif-head">
                     <div>
-                      <strong>{notificationTab === 'today' ? 'Today' : 'Notifications'}</strong>
+                      <strong>Notifications</strong>
                       <small>
-                        {notificationTab === 'today'
-                          ? 'Tasks, follow-ups and overdue invoices'
-                          : 'Invoices, events and website care'}
+                        {unreadNotifications
+                          ? `${unreadNotifications} unread`
+                          : 'Everything is read'}
                       </small>
                     </div>
-                    {notificationTab === 'notifications' && unreadNotifications > 0 && (
+                    <div className="notif-head-actions">
+                      {notificationTab === 'notifications' && unreadNotifications > 0 && (
+                        <button
+                          type="button"
+                          className="notif-link"
+                          onClick={() =>
+                            markNotificationsSeen(notifications.map((item) => item.id))
+                          }
+                        >
+                          <Check size={14} /> Mark all read
+                        </button>
+                      )}
                       <button
                         type="button"
-                        onClick={() => {
-                          const ids = notifications.map((item) => item.id);
-                          setSeenNotifications(ids);
-                          localStorage.setItem('infonits-seen-notifications', JSON.stringify(ids));
-                        }}
+                        className="notif-close"
+                        aria-label="Close notifications"
+                        onClick={() => setNotificationsOpen(false)}
                       >
-                        Mark all read
+                        <X size={16} />
                       </button>
-                    )}
+                    </div>
                   </header>
-                  <div className="local-notification-tabs" role="tablist">
+                  <div className="notif-tabs" role="tablist" aria-label="Notification view">
                     <button
                       type="button"
                       role="tab"
@@ -1534,7 +1639,7 @@ export function LocalFinance() {
                       className={notificationTab === 'notifications' ? 'active' : ''}
                       onClick={() => setNotificationTab('notifications')}
                     >
-                      <Bell size={14} /> <span>Notifications</span> <b>{unreadNotifications}</b>
+                      All <b>{notifications.length}</b>
                     </button>
                     <button
                       type="button"
@@ -1543,47 +1648,88 @@ export function LocalFinance() {
                       className={notificationTab === 'today' ? 'active' : ''}
                       onClick={() => setNotificationTab('today')}
                     >
-                      <CalendarDays size={14} /> <span>Today</span>{' '}
-                      <b>{todayNotifications.length}</b>
+                      Today <b>{todayNotifications.length}</b>
                     </button>
                   </div>
-                  <div>
+                  <div className="notif-list">
                     {visibleNotificationItems.length ? (
-                      visibleNotificationItems.map((notification) => (
-                        <button
-                          type="button"
-                          key={notification.id}
-                          className={seenNotifications.includes(notification.id) ? 'seen' : ''}
-                          onClick={() => {
-                            if (notificationTab === 'notifications') {
-                              const next = [...new Set([...seenNotifications, notification.id])];
-                              setSeenNotifications(next);
-                              localStorage.setItem(
-                                'infonits-seen-notifications',
-                                JSON.stringify(next),
+                      (
+                        [
+                          [
+                            'Needs action',
+                            visibleNotificationItems.filter((item) => item.tone === 'urgent'),
+                          ],
+                          [
+                            'Coming up',
+                            visibleNotificationItems.filter((item) => item.tone !== 'urgent'),
+                          ],
+                        ] as const
+                      )
+                        .filter(([, items]) => items.length)
+                        .map(([label, items]) => (
+                          <div className="notif-group" key={label}>
+                            <h3>{label}</h3>
+                            {items.map((notification) => {
+                              const Icon = notificationIcons[notification.kind];
+                              const unread =
+                                notificationTab === 'notifications' &&
+                                !seenNotifications.includes(notification.id);
+                              return (
+                                <button
+                                  type="button"
+                                  key={notification.id}
+                                  className={`notif-item tone-${notification.tone}${unread ? ' is-unread' : ''}`}
+                                  onClick={() => {
+                                    if (notificationTab === 'notifications')
+                                      markNotificationsSeen([notification.id]);
+                                    setNotificationsOpen(false);
+                                    changeSection(notification.section);
+                                  }}
+                                >
+                                  <span className="notif-icon" aria-hidden="true">
+                                    <Icon size={16} />
+                                  </span>
+                                  <span className="notif-copy">
+                                    <strong>{notification.title}</strong>
+                                    <small>{notification.detail}</small>
+                                  </span>
+                                  <span className="notif-when">
+                                    {notification.when}
+                                    {unread && <i className="notif-dot" aria-label="Unread" />}
+                                  </span>
+                                </button>
                               );
-                            }
-                            setNotificationsOpen(false);
-                            changeSection(notification.section);
-                          }}
-                        >
-                          <i className={notification.tone} />
-                          <span>
-                            <strong>{notification.title}</strong>
-                            <small>{notification.detail}</small>
-                          </span>
-                        </button>
-                      ))
+                            })}
+                          </div>
+                        ))
                     ) : (
-                      <p>
-                        <ShieldCheck size={18} /> You are all caught up.
+                      <p className="notif-empty">
+                        <ShieldCheck size={22} />
+                        <strong>You are all caught up</strong>
+                        <small>
+                          {notificationTab === 'today'
+                            ? 'No tasks, follow-ups or late invoices today.'
+                            : 'Invoice, renewal and event reminders will show here.'}
+                        </small>
                       </p>
                     )}
                   </div>
+                  <footer className="notif-foot">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setNotificationsOpen(false);
+                        changeSection('settings');
+                      }}
+                    >
+                      <Settings2 size={14} /> Reminder settings
+                    </button>
+                  </footer>
                 </section>
               )}
             </div>
             <LocalCloudSync />
+            <IdleLock minutes={preferences.idleLockMinutes} disabled={mobilePreview} />
             <div className="local-profile-wrap">
               <button
                 type="button"
@@ -2022,220 +2168,31 @@ function WorkspaceSettings({
   rates: Record<string, number>;
   preview: boolean;
 }) {
-  const update = <K extends keyof WorkspacePreferences>(key: K, value: WorkspacePreferences[K]) =>
-    onChange((current) => ({ ...current, [key]: value }));
   return (
     <>
       <PageHeading
         eyebrow="WORKSPACE"
         title="Settings"
-        subtitle="Control business identity, document defaults, automation and workspace access."
+        subtitle="Business details, invoice defaults, reminders, team access and security."
       />
-      <section className="settings-shell">
-        <aside className="settings-section-nav" aria-label="Settings sections">
-          <span>SETTINGS</span>
-          <a className="active" href="#settings-overview">
-            <LayoutDashboard size={16} /> Overview
-          </a>
-          <a href="#settings-profile">
-            <UserCircle2 size={16} /> Business profile
-          </a>
-          <a href="#settings-documents">
-            <CreditCard size={16} /> Invoice defaults
-          </a>
-          <a href="#settings-reminders">
-            <Bell size={16} /> Reminders
-          </a>
-          <a href="#settings-access">
-            <ShieldCheck size={16} /> Access & security
-          </a>
-          <small>Changes are saved automatically on this device.</small>
-        </aside>
-        <div className="settings-content">
-          <section
-            className="settings-control-center"
-            id="settings-overview"
-            aria-label="Workspace settings overview"
-          >
-            <div className="settings-control-copy">
-              <span className="settings-control-icon">
-                <Settings2 size={22} />
-              </span>
-              <div>
-                <strong>Workspace control centre</strong>
-                <p>Changes save automatically on this device.</p>
-              </div>
-            </div>
-            <div className="settings-control-stats">
-              <span>
-                <b>{clients.length}</b> clients
-              </span>
-              <span>
-                <b>{projects.length}</b> projects
-              </span>
-              <span>
-                <b>{expenses.length}</b> expenses
-              </span>
-              <span className="is-secure">
-                <ShieldCheck size={14} /> Local preview
-              </span>
-            </div>
-          </section>
-          <section className="workspace-settings-grid">
-            <div className="workspace-settings-column">
-              <article className="workspace-settings-card profile" id="settings-profile">
-                <header>
-                  <span className="workspace-settings-card-icon">
-                    <UserCircle2 size={19} />
-                  </span>
-                  <div>
-                    <h2>Business profile</h2>
-                    <p>Used across your workspace documents.</p>
-                  </div>
-                </header>
-                <label>
-                  <span>Business name</span>
-                  <input
-                    value={preferences.businessName}
-                    onChange={(e) => update('businessName', e.target.value)}
-                  />
-                </label>
-              </article>
-            </div>
-            <div className="workspace-settings-column">
-              <article className="workspace-settings-card documents" id="settings-documents">
-                <header>
-                  <span className="workspace-settings-card-icon">
-                    <CreditCard size={19} />
-                  </span>
-                  <div>
-                    <h2>Invoice defaults</h2>
-                    <p>New invoices start with these choices. You can override each invoice.</p>
-                  </div>
-                </header>
-                <label className="settings-switch">
-                  <input
-                    type="checkbox"
-                    checked={preferences.invoiceBankDefault}
-                    onChange={(e) => update('invoiceBankDefault', e.target.checked)}
-                  />
-                  <span>Show bank details by default</span>
-                </label>
-                {preferences.invoiceBankDefault && (
-                  <label>
-                    <span>Bank details</span>
-                    <textarea
-                      rows={4}
-                      value={preferences.bankDetails}
-                      onChange={(e) => update('bankDetails', e.target.value)}
-                      placeholder={'Bank name\nAccount name\nAccount number / SWIFT'}
-                    />
-                  </label>
-                )}
-                <label className="settings-switch">
-                  <input
-                    type="checkbox"
-                    checked={preferences.showPaymentTerms}
-                    onChange={(e) => update('showPaymentTerms', e.target.checked)}
-                  />
-                  <span>Show payment terms by default</span>
-                </label>
-                {preferences.showPaymentTerms && (
-                  <label>
-                    <span>Payment terms</span>
-                    <textarea
-                      rows={3}
-                      value={preferences.paymentTerms}
-                      onChange={(e) => update('paymentTerms', e.target.value)}
-                    />
-                  </label>
-                )}
-              </article>
-              <article className="workspace-settings-card reminders" id="settings-reminders">
-                <header>
-                  <span className="workspace-settings-card-icon">
-                    <Bell size={19} />
-                  </span>
-                  <div>
-                    <h2>Reminders</h2>
-                    <p>Choose when items appear in the bell and Attention center.</p>
-                  </div>
-                </header>
-                <label className="settings-switch">
-                  <input
-                    type="checkbox"
-                    checked={preferences.notificationsEnabled}
-                    onChange={(event) => update('notificationsEnabled', event.target.checked)}
-                  />
-                  <span>Enable workspace reminders</span>
-                </label>
-                {preferences.notificationsEnabled && (
-                  <div className="settings-two-column">
-                    <label>
-                      <span>Invoice notice</span>
-                      <select
-                        value={preferences.invoiceReminderDays}
-                        disabled={!preferences.notificationsEnabled}
-                        onChange={(event) =>
-                          update('invoiceReminderDays', Number(event.target.value))
-                        }
-                      >
-                        <option value={3}>3 days before</option>
-                        <option value={7}>7 days before</option>
-                        <option value={14}>14 days before</option>
-                      </select>
-                    </label>
-                    <label>
-                      <span>Renewal notice</span>
-                      <select
-                        value={preferences.renewalReminderDays}
-                        disabled={!preferences.notificationsEnabled}
-                        onChange={(event) =>
-                          update('renewalReminderDays', Number(event.target.value))
-                        }
-                      >
-                        <option value={14}>14 days before</option>
-                        <option value={30}>30 days before</option>
-                        <option value={60}>60 days before</option>
-                      </select>
-                    </label>
-                  </div>
-                )}
-                {preferences.notificationsEnabled && (
-                  <label>
-                    <span>Calendar notice</span>
-                    <select
-                      value={preferences.eventReminderDays}
-                      disabled={!preferences.notificationsEnabled}
-                      onChange={(event) => update('eventReminderDays', Number(event.target.value))}
-                    >
-                      <option value={1}>1 day before</option>
-                      <option value={3}>3 days before</option>
-                      <option value={7}>7 days before</option>
-                    </select>
-                  </label>
-                )}
-              </article>
-            </div>
-          </section>
-          <section
-            className="settings-users-embed"
-            id="settings-access"
-            aria-label="Users and roles settings"
-          >
-            <Suspense fallback={<WorkspaceModuleLoading />}>
-              <LocalOfficeModule
-                section="users"
-                clients={clients}
-                projects={projects}
-                expenses={expenses}
-                rates={rates}
-                preview={preview}
-              />
-            </Suspense>
-          </section>
-        </div>
-      </section>
+      <WorkspaceSettingsPage
+        preferences={preferences}
+        onChange={onChange}
+        counts={{ clients: clients.length, projects: projects.length, expenses: expenses.length }}
+        preview={preview}
+        teamPanel={
+          <Suspense fallback={<WorkspaceModuleLoading />}>
+            <LocalOfficeModule
+              section="users"
+              clients={clients}
+              projects={projects}
+              expenses={expenses}
+              rates={rates}
+              preview={preview}
+            />
+          </Suspense>
+        }
+      />
     </>
   );
 }
@@ -2448,36 +2405,61 @@ function ProjectDetail({
         (payment.invoiceId ? invoiceIds.has(payment.invoiceId) : false),
     )
     .toSorted((left, right) => right.date.localeCompare(left.date));
-  const timeline = [
+  const todayIso = today();
+  const timeline: Array<{
+    id: string;
+    date: string;
+    kind: 'project' | 'invoice' | 'payment' | 'task';
+    title: string;
+    detail: string;
+    amount?: string;
+    status?: string;
+    done?: boolean;
+  }> = [
     {
       id: `created-${row.id}`,
       date: row.createdAt,
-      title: 'Project created',
-      detail: row.status,
-      tone: 'project',
+      kind: 'project' as const,
+      title: 'Project started',
+      detail: client ? clientLabel(client) : 'No client assigned',
+      amount: compactCurrency(projectValueAfterDiscount(row), row.currency),
     },
     ...invoices.map((invoice) => ({
       id: `invoice-${invoice.id}`,
       date: invoice.issueDate || invoice.dueDate,
-      title: invoice.number,
-      detail: `${invoice.kind} · ${invoice.status}`,
-      tone: 'invoice',
+      kind: 'invoice' as const,
+      title: `${invoice.kind} ${invoice.number}`,
+      detail: invoice.dueDate ? `Due ${shortDate(invoice.dueDate)}` : 'No due date',
+      amount: compactCurrency(invoice.amount, invoice.currency),
+      status: invoice.status,
+      done: invoice.status === 'Paid',
     })),
     ...projectPayments.map((payment) => ({
       id: `payment-${payment.id}`,
       date: payment.date,
-      title: payment.note || payment.receiptNumber || 'Payment recorded',
-      detail: `${formatMoney(payment.amount, payment.currency)} · ${payment.status}`,
-      tone: 'payment',
+      kind: 'payment' as const,
+      title: payment.note || payment.receiptNumber || 'Payment received',
+      detail: payment.category || 'Payment',
+      amount: formatMoney(payment.amount, payment.currency),
+      status: payment.status,
+      done: true,
     })),
     ...tasks.map((task) => ({
       id: `task-${task.id}`,
       date: task.date,
+      kind: 'task' as const,
       title: task.title,
-      detail: task.completed ? 'Task completed' : 'Task due',
-      tone: 'task',
+      detail: task.completed ? 'Completed' : task.date < todayIso ? 'Task overdue' : 'Task due',
+      done: Boolean(task.completed),
     })),
   ].toSorted((left, right) => left.date.localeCompare(right.date));
+  const firstUpcoming = timeline.findIndex((item) => item.date > todayIso);
+  const timelineIcons = {
+    project: BriefcaseBusiness,
+    invoice: ReceiptText,
+    payment: CircleDollarSign,
+    task: ListTodo,
+  } as const;
   return (
     <div className="local-modal-layer" role="presentation" onMouseDown={onClose}>
       <section
@@ -2502,7 +2484,7 @@ function ProjectDetail({
           </button>
         </header>
         <div className="project-detail-kpis">
-          <article>
+          <article className="tone-blue">
             <span>Project value</span>
             <strong title={money(netValue)}>
               {compactCurrency(projectValueAfterDiscount(row), row.currency)}
@@ -2512,7 +2494,7 @@ function ProjectDetail({
               {row.discount ? ` · ${compactCurrency(row.discount, row.currency)} discount` : ''}
             </small>
           </article>
-          <article>
+          <article className="tone-green">
             <span>Received</span>
             <strong className="is-in" title={money(received)}>
               {compactCurrency(receivedOriginal, row.currency)}
@@ -2522,7 +2504,7 @@ function ProjectDetail({
             </span>
             <small>{collectedShare}% collected</small>
           </article>
-          <article>
+          <article className={toCollect.lkr ? 'tone-amber' : 'tone-green'}>
             <span>To collect</span>
             <strong className={toCollect.lkr ? 'is-due' : 'is-in'} title={money(toCollect.lkr)}>
               {toCollect.lkr ? compactCurrency(toCollect.original, row.currency) : 'Done'}
@@ -2531,8 +2513,8 @@ function ProjectDetail({
               {row.currency !== 'LKR' && toCollect.lkr ? compactMoney(toCollect.lkr) : ''}
             </small>
           </article>
-          <article>
-            <span>Profit</span>
+          <article className={profit < 0 ? 'tone-red' : 'tone-green'}>
+            <span>{profit < 0 ? 'Loss' : 'Profit'}</span>
             <strong className={profit < 0 ? 'is-out' : 'is-in'} title={money(profit)}>
               {compactCurrency(profit / projectRate, row.currency)}
             </strong>
@@ -2569,74 +2551,59 @@ function ProjectDetail({
             <p>{row.note}</p>
           </div>
         ) : null}
-        <section className="project-timeline">
+        <section className="project-activity">
           <header>
-            <strong>Project timeline</strong>
-            <span>{timeline.length} milestones</span>
+            <strong>Timeline</strong>
+            <span>
+              {invoices.length} {invoices.length === 1 ? 'invoice' : 'invoices'} ·{' '}
+              {projectPayments.length} {projectPayments.length === 1 ? 'payment' : 'payments'} ·{' '}
+              {tasks.filter((task) => !task.completed).length} open{' '}
+              {tasks.filter((task) => !task.completed).length === 1 ? 'task' : 'tasks'}
+            </span>
           </header>
-          <div>
-            {timeline.map((item) => (
-              <article key={item.id}>
-                <i className={item.tone} />
-                <time dateTime={item.date}>{shortDate(item.date)}</time>
-                <span>
-                  <strong>{item.title}</strong>
-                  <small>{item.detail}</small>
-                </span>
-              </article>
-            ))}
-          </div>
-        </section>
-        <section className="local-project-workspace">
-          <div>
-            <header>
-              <strong>Tasks</strong>
-              <span>{tasks.filter((task) => !task.completed).length} open</span>
-            </header>
-            {tasks.length ? (
-              <div className="local-project-task-list">
-                {tasks
-                  .toSorted((left, right) => left.date.localeCompare(right.date))
-                  .map((task) => (
-                    <article className={task.completed ? 'done' : ''} key={task.id}>
-                      <i>{task.completed ? <Check size={12} /> : null}</i>
-                      <span>
-                        <strong>{task.title}</strong>
-                        <small>{shortDate(task.date)}</small>
-                      </span>
-                    </article>
-                  ))}
-              </div>
-            ) : (
-              <p>No tasks linked to this project yet.</p>
-            )}
-          </div>
-          <div>
-            <header>
-              <strong>Payment timeline</strong>
-              <span>{projectPayments.length} records</span>
-            </header>
-            {projectPayments.length ? (
-              <div className="local-project-payment-list">
-                {projectPayments.map((payment) => (
-                  <article key={payment.id}>
-                    <span>
-                      <strong>{payment.note || payment.receiptNumber || payment.category}</strong>
-                      <small>
-                        {shortDate(payment.date)} · {payment.status}
-                      </small>
+          <ol>
+            {timeline.map((item, index) => {
+              const Icon = item.kind === 'task' && item.done ? Check : timelineIcons[item.kind];
+              const late = item.kind === 'task' && !item.done && item.date < todayIso;
+              return (
+                <Fragment key={item.id}>
+                  {index === firstUpcoming && (
+                    <li className="project-activity-today" aria-label="Today">
+                      <span>Today · {shortDate(todayIso)}</span>
+                    </li>
+                  )}
+                  <li
+                    className={`project-activity-item kind-${item.kind}${item.done ? ' is-done' : ''}${late ? ' is-late' : ''}${item.date > todayIso ? ' is-future' : ''}`}
+                  >
+                    <span className="project-activity-icon" aria-hidden="true">
+                      <Icon size={14} />
                     </span>
-                    <b>{formatMoney(payment.amount, payment.currency)}</b>
-                  </article>
-                ))}
-              </div>
-            ) : (
-              <p>
-                No itemized payments linked yet. Recorded received: {row.currency}{' '}
-                {compactNumber(received / (row.exchangeRate || 1))} · {money(received)}.
-              </p>
-            )}
-          </div>
+                    <div className="project-activity-body">
+                      <div className="project-activity-line">
+                        <strong>{item.title}</strong>
+                        {item.amount ? <b>{item.amount}</b> : null}
+                      </div>
+                      <div className="project-activity-meta">
+                        <time dateTime={item.date}>{shortDate(item.date)}</time>
+                        <span>{item.detail}</span>
+                        {item.status ? (
+                          <em className={`office-pill ${item.status.toLowerCase()}`}>
+                            {item.status}
+                          </em>
+                        ) : null}
+                      </div>
+                    </div>
+                  </li>
+                </Fragment>
+              );
+            })}
+          </ol>
+          {!projectPayments.length && received > 0 ? (
+            <p className="project-activity-note">
+              {compactCurrency(receivedOriginal, row.currency)} received is recorded on the project
+              but not linked to a payment record yet.
+            </p>
+          ) : null}
         </section>
         <footer>
           <button type="button" className="button button-outline" onClick={onClose}>
@@ -3641,7 +3608,15 @@ function ProjectTable({
           const clientName = client ? clientLabel(client) : '';
           const isEditing = editingId === row.id;
           return (
-            <article className="local-project-record" key={row.id}>
+            <article
+              className="local-project-record is-clickable"
+              key={row.id}
+              onClick={(event) => {
+                if ((event.target as HTMLElement).closest('button, select, input, a, label'))
+                  return;
+                onView(row.id);
+              }}
+            >
               <span className="local-project-number">
                 {String(safePage * 10 + index + 1).padStart(2, '0')}
               </span>

@@ -2,6 +2,7 @@ import { anthropic } from '@ai-sdk/anthropic';
 import { generateText } from 'ai';
 import { z } from 'zod';
 import { authorize } from '@/lib/supabase/server';
+import { enforceRateLimit, RateLimitError, rateLimitResponse } from '@/lib/rate-limit';
 
 const requestSchema = z.object({
   tone: z.enum(['friendly', 'firm', 'final']),
@@ -28,7 +29,8 @@ export async function POST(request: Request) {
     if (Number(request.headers.get('content-length') ?? 0) > 8_000) {
       return Response.json({ error: 'Request too large.' }, { status: 413 });
     }
-    await authorize();
+    const { user } = await authorize();
+    enforceRateLimit(`ai:${user.id}`);
     if (!process.env.ANTHROPIC_API_KEY) {
       return Response.json({ error: 'AI reminders are not configured.' }, { status: 503 });
     }
@@ -47,6 +49,7 @@ export async function POST(request: Request) {
     if (!message) throw new Error('Empty AI response.');
     return Response.json({ message });
   } catch (error) {
+    if (error instanceof RateLimitError) return rateLimitResponse();
     const message =
       error instanceof z.ZodError
         ? 'The invoice details are incomplete.'

@@ -1,35 +1,46 @@
 import type { Metadata, Viewport } from 'next';
-import { Poppins } from 'next/font/google';
+import { Inter } from 'next/font/google';
 import './globals.css';
 import './finance-workspace.css';
 import './glass-ui.css';
 import './status-pills.css';
+import './typography.css';
+import './surfaces.css';
+import './invoice.css';
+import './brand.css';
+import './settings.css';
 import { DeploymentRefresh } from '@/components/deployment-refresh';
+import { ServiceWorkerRegister } from '@/components/service-worker-register';
 
-const poppins = Poppins({
+// One app-wide typeface: Inter reads clearly at small sizes and its figures line up in tables.
+const inter = Inter({
   subsets: ['latin'],
-  weight: ['400', '500', '600', '700'],
   display: 'swap',
-  variable: '--font-poppins',
+  variable: '--font-inter',
 });
 
 export const metadata: Metadata = {
   title: 'Infonits Finance',
   description: 'A clear view of your projects, payments and profit.',
   robots: { index: false, follow: false },
+  applicationName: 'Infonits Finance',
+  appleWebApp: { capable: true, title: 'Infonits', statusBarStyle: 'default' },
+  icons: { apple: '/icons/apple-touch-icon.png' },
 };
 export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
   interactiveWidget: 'resizes-content',
+  themeColor: '#082d53',
 };
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   const deploymentVersion =
     process.env.VERCEL_GIT_COMMIT_SHA ?? process.env.VERCEL_DEPLOYMENT_ID ?? 'local';
   return (
-    <html lang="en" className={poppins.variable}>
+    <html lang="en" className={inter.variable}>
       <body>
         <DeploymentRefresh version={deploymentVersion} />
+        <ServiceWorkerRegister />
         {children}
       </body>
     </html>

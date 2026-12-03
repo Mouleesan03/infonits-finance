@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { browserClient } from '@/lib/supabase/browser';
 import { isSixDigitPin, normalizeEmail, pinCredential } from '@/lib/auth';
+import { clearLocalWorkspace } from '@/lib/local-workspace-storage';
 import { Button } from './ui/button';
 
 type AuthStep = 'login' | 'complete';
@@ -40,9 +41,11 @@ export function AuthForm({
       ? 'Your account has no active workspace membership. Contact the workspace administrator.'
       : initialError === 'session-expired'
         ? 'For your security, your 2-hour session ended. Sign in again to continue.'
-        : initialError
-          ? 'This secure link could not be verified. Request a new PIN link.'
-          : '',
+        : initialError === 'idle'
+          ? 'The workspace was locked after a period of inactivity. Sign in again to continue.'
+          : initialError
+            ? 'This secure link could not be verified. Request a new PIN link.'
+            : '',
   );
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
@@ -53,6 +56,17 @@ export function AuthForm({
     const remembered = window.localStorage.getItem(rememberedEmailKey);
     if (remembered) setEmail(remembered);
   }, []);
+
+  // Anyone reaching the sign-in page without a session must not find the last
+  // person's workspace still stored in this browser.
+  useEffect(() => {
+    if (!configured) return;
+    void browserClient()
+      .auth.getUser()
+      .then(({ data }) => {
+        if (!data.user) clearLocalWorkspace();
+      });
+  }, [configured]);
 
   useEffect(() => {
     if (!configured) return;
@@ -305,6 +319,7 @@ export function AuthForm({
             className="text-link"
             onClick={async () => {
               await browserClient().auth.signOut();
+              clearLocalWorkspace();
               setStep('login');
               setSessionReady(false);
             }}

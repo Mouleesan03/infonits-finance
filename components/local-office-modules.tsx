@@ -16,7 +16,6 @@ import {
   ChartNoAxesColumnIncreasing,
   Check,
   CheckCircle2,
-  ChevronRight,
   CircleDollarSign,
   Clock3,
   Copy,
@@ -26,9 +25,7 @@ import {
   FileText,
   Folder,
   Globe2,
-  KeyRound,
   ListTodo,
-  LogOut,
   Mail,
   MoreVertical,
   Music2,
@@ -37,7 +34,6 @@ import {
   PlugZap,
   Plus,
   Printer,
-  ReceiptText,
   RefreshCw,
   Repeat2,
   RotateCcw,
@@ -52,8 +48,6 @@ import {
   UsersRound,
   X,
 } from 'lucide-react';
-import { isSixDigitPin, pinCredential } from '@/lib/auth';
-import { browserClient } from '@/lib/supabase/browser';
 import { Input } from './ui/input';
 import { Select } from './ui/select';
 import { StatusSelect } from './ui/status-select';
@@ -67,6 +61,7 @@ import {
 } from '@/lib/local-invoice-status';
 import { PageTitle } from './ui/typography';
 import { FormModal } from './ui/form-modal';
+import { ConfirmDialog } from './ui/confirm-dialog';
 import { DescriptionAssistant } from './ui/description-assistant';
 import { formatWorkspaceMonth, workspaceToday as today } from '@/lib/workspace-date';
 import { projectValueAfterDiscount } from '@/lib/local-project-finance';
@@ -327,7 +322,7 @@ const clientLabel = (client: ClientRef) => client.company.trim() || client.name;
 const clientColors = [
   '#12b8b0',
   '#ef4444',
-  '#8b5cf6',
+  '#1b5694',
   '#f59e0b',
   '#ec4899',
   '#2563eb',
@@ -412,7 +407,6 @@ export function LocalOfficeModule({
   invoiceDefaults,
   openFormRequest = null,
   onFormRequestHandled,
-  preview = false,
 }: {
   section: OfficeSection;
   clients: ClientRef[];
@@ -655,7 +649,6 @@ export function LocalOfficeModule({
         formOpen={formOpen}
         setFormOpen={setFormOpen}
         onChange={(items) => update('users', items)}
-        preview={preview}
       />
     );
   if (section === 'todos')
@@ -1720,34 +1713,14 @@ function SalesDocuments({
       {kind === 'Invoice' && (
         <>
           <section className="invoice-kpis" aria-label="Invoice totals">
-            <article className="blue">
-              <span className="invoice-kpi-icon">
-                <ReceiptText size={20} />
-              </span>
-              <div className="invoice-kpi-copy">
-                <span>Total invoices</span>
-                <strong>{normalizedItems.length}</strong>
-                <small>{projects.length} projects</small>
-              </div>
-              <ChevronRight className="invoice-kpi-chevron" size={18} />
-              <button
-                className="invoice-kpi-hit"
-                aria-label="Show all invoices"
-                onClick={() => setStatusFilter('All')}
-              />
-            </article>
             <article className="amber">
-              <span className="invoice-kpi-icon">
-                <CircleDollarSign size={20} />
-              </span>
               <div className="invoice-kpi-copy">
                 <span>Total billed</span>
                 <strong title={money(invoiceSummary.billed)}>
                   {compactMoney(invoiceSummary.billed)}
                 </strong>
-                <small>All recorded invoices</small>
+                <small>{invoiceCountLabel(normalizedItems.length)}</small>
               </div>
-              <ChevronRight className="invoice-kpi-chevron" size={18} />
               <button
                 className="invoice-kpi-hit"
                 aria-label="Show all billed invoices"
@@ -1755,9 +1728,6 @@ function SalesDocuments({
               />
             </article>
             <article className="green">
-              <span className="invoice-kpi-icon">
-                <CheckCircle2 size={20} />
-              </span>
               <div className="invoice-kpi-copy">
                 <span>Paid</span>
                 <strong title={money(invoiceSummary.paid)}>
@@ -1765,7 +1735,6 @@ function SalesDocuments({
                 </strong>
                 <small>{invoiceCountLabel(statusCounts.Paid ?? 0)}</small>
               </div>
-              <ChevronRight className="invoice-kpi-chevron" size={18} />
               <button
                 className="invoice-kpi-hit"
                 aria-label="Show paid invoices"
@@ -1773,9 +1742,6 @@ function SalesDocuments({
               />
             </article>
             <article className="red">
-              <span className="invoice-kpi-icon">
-                <Clock3 size={20} />
-              </span>
               <div className="invoice-kpi-copy">
                 <span>Pending</span>
                 <strong title={money(invoiceSummary.pending)}>
@@ -1785,7 +1751,6 @@ function SalesDocuments({
                   {invoiceCountLabel((statusCounts.Pending ?? 0) + (statusCounts.Sent ?? 0))}
                 </small>
               </div>
-              <ChevronRight className="invoice-kpi-chevron" size={18} />
               <button
                 className="invoice-kpi-hit"
                 aria-label="Show pending invoices"
@@ -1793,9 +1758,6 @@ function SalesDocuments({
               />
             </article>
             <article className="purple">
-              <span className="invoice-kpi-icon">
-                <AlertTriangle size={20} />
-              </span>
               <div className="invoice-kpi-copy">
                 <span>Overdue</span>
                 <strong title={money(invoiceSummary.overdue)}>
@@ -1803,7 +1765,6 @@ function SalesDocuments({
                 </strong>
                 <small>{invoiceCountLabel(statusCounts.Overdue ?? 0)}</small>
               </div>
-              <ChevronRight className="invoice-kpi-chevron" size={18} />
               <button
                 className="invoice-kpi-hit"
                 aria-label="Show overdue invoices"
@@ -2595,7 +2556,62 @@ function invoiceCurrency(item: SalesDocument, value: number) {
 }
 
 function invoiceAmountLabel(item: SalesDocument) {
-  return item.status === 'Paid' ? 'Amount billed' : 'Balance due';
+  return item.status === 'Paid' ? 'Amount paid' : 'Amount due';
+}
+
+/** One palette for the invoice, shared by the on-screen preview and the PDF. */
+const invoiceTheme = {
+  ink: '#0d2237',
+  muted: '#55657a',
+  line: '#e3e8ef',
+  accent: '#082d53',
+  accentSoft: '#f2f6fa',
+  dots: '#d9e3ee',
+  orange: '#ff6036',
+  orangeInk: '#c2410c',
+  paper: '#ffffff',
+};
+
+/** Inter for the PDF, so the download uses the same font as the preview. Loaded once. */
+let invoiceFontCache: Promise<{ regular: string; bold: string } | null> | null = null;
+async function fontFileBase64(path: string) {
+  const response = await fetch(path);
+  if (!response.ok) throw new Error(`Font ${path} returned ${response.status}`);
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  let binary = '';
+  for (let index = 0; index < bytes.length; index += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(index, index + 0x8000));
+  }
+  return btoa(binary);
+}
+function loadInvoiceFonts() {
+  invoiceFontCache ??= Promise.all([
+    fontFileBase64('/fonts/Inter-Regular.ttf'),
+    fontFileBase64('/fonts/Inter-Bold.ttf'),
+  ])
+    .then(([regular, bold]) => ({ regular, bold }))
+    .catch(() => {
+      invoiceFontCache = null; // try again next time
+      return null;
+    });
+  return invoiceFontCache;
+}
+
+function invoiceStatusColors(status: string) {
+  const key = status.toLowerCase();
+  if (key === 'paid') return { bg: '#e8f6ef', ink: '#126245' };
+  if (key === 'overdue') return { bg: '#fdecec', ink: '#b4231f' };
+  if (key === 'partial') return { bg: '#f2f6fa', ink: '#082d53' };
+  return { bg: '#fff4e2', ink: '#8a5300' };
+}
+
+function invoiceRecipientLines(client: ClientRef | undefined) {
+  return [
+    client?.company?.trim() ? client.name : '',
+    client?.address ?? '',
+    client?.country ?? '',
+    client?.email ?? '',
+  ].filter(Boolean) as string[];
 }
 
 function invoiceSummary(item: SalesDocument): Array<[string, string]> {
@@ -2620,211 +2636,242 @@ export async function createInvoicePdf(
 ) {
   const { jsPDF } = await import('jspdf');
   const pdf = new jsPDF({ unit: 'mm', format: 'a4' });
-  const ink = '#102847';
-  const muted = '#50637a';
-  const blue = '#205fba';
-  const line = '#dbe6f1';
-  const left = 17;
-  const right = 193;
+  const { ink, muted, line, accent, accentSoft } = invoiceTheme;
+  const left = 18;
+  const right = 192;
+  const width = right - left;
+  const pageBottom = 262;
   const total = documentTotal(item);
   const summary = invoiceSummary(item);
+  const statusColors = invoiceStatusColors(item.status);
+  const { dots, orange, orangeInk } = invoiceTheme;
+  let family = 'helvetica';
+  const inter = await loadInvoiceFonts();
+  if (inter) {
+    pdf.addFileToVFS('Inter-Regular.ttf', inter.regular);
+    pdf.addFont('Inter-Regular.ttf', 'Inter', 'normal');
+    pdf.addFileToVFS('Inter-Bold.ttf', inter.bold);
+    pdf.addFont('Inter-Bold.ttf', 'Inter', 'bold');
+    family = 'Inter';
+  }
 
   function font(size: number, color = ink, bold = false) {
-    pdf.setFont('helvetica', bold ? 'bold' : 'normal');
+    pdf.setFont(family, bold ? 'bold' : 'normal');
     pdf.setFontSize(size);
     pdf.setTextColor(color);
   }
-
-  function rule(y: number) {
-    pdf.setDrawColor(line);
+  /** Spaced-out caps label. jsPDF ignores charSpace when right-aligning, so measure it here. */
+  function spaced(text: string, x: number, y: number, spacing: number, align: 'left' | 'right') {
+    const width = pdf.getTextWidth(text) + spacing * (text.length - 1);
+    pdf.text(text, align === 'right' ? x - width : x, y, { charSpace: spacing });
+  }
+  function label(text: string, x: number, y: number, align: 'left' | 'right' = 'left') {
+    font(7, muted, true);
+    spaced(text.toUpperCase(), x, y, 0.35, align);
+  }
+  function rule(y: number, color = line) {
+    pdf.setDrawColor(color);
+    pdf.setLineWidth(0.25);
     pdf.line(left, y, right, y);
   }
 
-  pdf.setFillColor('#edf5ff');
-  pdf.rect(0, 0, 210, 3, 'F');
-  pdf.setFillColor(blue);
-  pdf.rect(left, 0, 42, 3, 'F');
+  /** Navy bar with an orange segment, echoing the orange dot in the logo. */
+  function brandBar(y: number) {
+    pdf.setFillColor(accent);
+    pdf.rect(0, y, 210, 2.5, 'F');
+    pdf.setFillColor(orange);
+    pdf.rect(left, y, 16, 2.5, 'F');
+  }
+  // Header: brand bar, logo, invoice number
+  brandBar(0);
   try {
     const logo = await imageDataUrl('/infonits-logo.png');
-    const { width, height } = pdf.getImageProperties(logo);
-    const logoWidth = 57;
-    pdf.addImage(logo, 'PNG', left, 16, logoWidth, (logoWidth * height) / width);
+    const { width: w, height: h } = pdf.getImageProperties(logo);
+    pdf.addImage(logo, 'PNG', left, 15, 46, (46 * h) / w);
   } catch {
-    font(24, ink, true);
-    pdf.text('infonits', left, 26);
+    font(22, ink, true);
+    pdf.text('infonits', left, 24);
   }
+  font(8, orangeInk, true);
+  spaced('INVOICE', right, 18, 1, 'right');
+  font(17, ink, true);
+  pdf.text(item.number, right, 26, { align: 'right' });
 
-  font(28, ink, true);
-  pdf.text('Invoice', right, 24, { align: 'right' });
-  font(9, blue, true);
-  pdf.text(item.number, right, 31, { align: 'right' });
-  font(7.5, ink, true);
-  const badge = item.status.toUpperCase();
-  const badgeWidth = pdf.getTextWidth(badge) + 8;
-  const status = item.status.toLowerCase();
-  const badgeColor = status === 'paid' ? '#dcf5e9' : status === 'overdue' ? '#fce8e8' : '#edf4ff';
-  pdf.setFillColor(badgeColor);
-  pdf.roundedRect(right - badgeWidth, 35, badgeWidth, 6.5, 3, 3, 'F');
-  pdf.text(badge, right - badgeWidth / 2, 39.3, { align: 'center' });
-  rule(48);
-
-  font(7.5, muted, true);
-  pdf.text('ISSUED BY', left, 58);
-  pdf.text('BILL TO', 78, 58);
-  font(10.5, ink, true);
-  pdf.text('Infonits (Pvt) Ltd', left, 65);
-  const recipient: string[] = pdf.splitTextToSize(
-    client?.company?.trim() || invoiceClientName(client),
-    46,
-  );
-  pdf.text(recipient, 78, 65, { lineHeightFactor: 1.2 });
-  font(8, muted);
-  pdf.text(['Jaffna, Sri Lanka', 'hello@infonits.io'], left, 71, { lineHeightFactor: 1.35 });
-  const recipientDetails: string[] = [
-    client?.company?.trim() ? client.name : '',
-    client?.address ?? '',
-    client?.country ?? '',
-    client?.email ?? '',
-  ]
-    .filter(Boolean)
-    .flatMap((line) => pdf.splitTextToSize(line, 46) as string[]);
-  const recipientTop = 65 + recipient.length * 4.5 + 1;
-  if (recipientDetails.length) {
-    pdf.text(recipientDetails, 78, recipientTop, { lineHeightFactor: 1.35 });
+  // Summary band: amount, dates, status
+  const bandTop = 36;
+  pdf.setFillColor(accentSoft);
+  pdf.roundedRect(left, bandTop, width, 25, 3, 3, 'F');
+  // fine dot texture across the band
+  pdf.setFillColor(dots);
+  for (let dx = left + 3; dx < right - 1; dx += 3.4) {
+    for (let dy = bandTop + 2.6; dy < bandTop + 24; dy += 3.4) pdf.circle(dx, dy, 0.28, 'F');
   }
-
-  const metadata = [
-    ['Issue date', formatDate(item.issueDate)],
-    ['Due date', formatDate(item.dueDate)],
+  pdf.setFillColor(orange);
+  pdf.roundedRect(left, bandTop + 5, 1.6, 15, 0.8, 0.8, 'F');
+  label(invoiceAmountLabel(item), left + 6, bandTop + 8);
+  font(17, ink, true);
+  pdf.text(invoiceCurrency(item, total), left + 6, bandTop + 17.5);
+  const facts: Array<[string, string, number]> = [
+    ['Issue date', formatDate(item.issueDate), 98],
+    ['Due date', formatDate(item.dueDate), 134],
   ];
-  if (item.serviceMonth) metadata.push(['Service period', formatWorkspaceMonth(item.serviceMonth)]);
-  metadata.forEach(([label, value], index) => {
-    const y = 58 + index * 7;
-    font(8, muted);
-    pdf.text(label, 132, y);
-    font(8.5, ink, true);
-    pdf.text(value, right, y, { align: 'right' });
+  facts.forEach(([title, value, x]) => {
+    label(title, x, bandTop + 8);
+    font(10, ink, true);
+    pdf.text(value, x, bandTop + 15.5);
   });
+  label('Status', right - 6, bandTop + 8, 'right');
+  font(8, statusColors.ink, true);
+  const pill = item.status;
+  const pillWidth = pdf.getTextWidth(pill) + 8;
+  pdf.setFillColor(statusColors.bg);
+  pdf.roundedRect(right - 6 - pillWidth, bandTop + 11, pillWidth, 6.5, 3.25, 3.25, 'F');
+  pdf.text(pill, right - 6 - pillWidth / 2, bandTop + 15.4, { align: 'center' });
 
-  let y = Math.max(91, recipientTop + recipientDetails.length * 3.8 + 8);
-  const pageBottom = 266;
+  // Parties
+  let y = bandTop + 36;
+  const columns = [left, 78, 140];
+  label('From', columns[0], y);
+  label('Billed to', columns[1], y);
+  label('Project', columns[2], y);
+  const fromLines = ['Jaffna, Sri Lanka', 'hello@infonits.io'];
+  const toName: string[] = pdf.splitTextToSize(
+    client?.company?.trim() || invoiceClientName(client),
+    56,
+  );
+  const toLines = invoiceRecipientLines(client).flatMap(
+    (text) => pdf.splitTextToSize(text, 56) as string[],
+  );
+  const projectName: string[] = pdf.splitTextToSize(project, 52);
+  const projectLines = item.serviceMonth
+    ? [`Service period: ${formatWorkspaceMonth(item.serviceMonth)}`]
+    : [];
+  font(10.5, ink, true);
+  pdf.text('Infonits (Pvt) Ltd', columns[0], y + 6.5);
+  pdf.text(toName, columns[1], y + 6.5, { lineHeightFactor: 1.2 });
+  pdf.text(projectName, columns[2], y + 6.5, { lineHeightFactor: 1.2 });
+  font(8.5, muted);
+  pdf.text(fromLines, columns[0], y + 12, { lineHeightFactor: 1.45 });
+  const toTop = y + 6.5 + toName.length * 4.6 + 1;
+  if (toLines.length) pdf.text(toLines, columns[1], toTop, { lineHeightFactor: 1.45 });
+  const projectTop = y + 6.5 + projectName.length * 4.6 + 1;
+  if (projectLines.length) pdf.text(projectLines, columns[2], projectTop);
+  y = Math.max(y + 22, toTop + toLines.length * 4.4 + 4, projectTop + 8);
 
   function nextPage() {
     pdf.addPage();
+    brandBar(0);
     font(9, ink, true);
-    pdf.text('Infonits', left, 16);
-    pdf.text(item.number, right, 16, { align: 'right' });
-    rule(21);
+    pdf.text(`Invoice ${item.number}`, left, 15);
+    font(8, muted);
+    pdf.text('Continued', right, 15, { align: 'right' });
+    rule(19);
     y = 28;
   }
 
-  function writeLines(
-    lines: string[],
-    x: number,
-    step: number,
-    size: number,
-    color = ink,
-    bold = false,
-  ) {
-    font(size, color, bold);
-    for (const text of lines) {
-      if (y > pageBottom) {
-        nextPage();
-        font(size, color, bold);
-      }
-      if (text) pdf.text(text, x, y);
-      y += step;
-    }
-  }
-
-  font(11, ink, true);
-  pdf.text('Services & deliverables', left, y);
-  y += 4;
-  pdf.setFillColor('#eef4fb');
-  pdf.roundedRect(left, y, right - left, 10, 2, 2, 'F');
-  font(7.5, ink, true);
-  pdf.text('DESCRIPTION', left + 4, y + 6.5);
-  pdf.text('QTY', 130, y + 6.5, { align: 'right' });
-  pdf.text('RATE', 158, y + 6.5, { align: 'right' });
-  pdf.text('AMOUNT', right - 4, y + 6.5, { align: 'right' });
-  y += 17;
-  font(8.5);
-  pdf.text('1', 130, y, { align: 'right' });
-  pdf.text(invoiceCurrency(item, item.amount), 158, y, { align: 'right' });
-  font(8.5, ink, true);
-  pdf.text(invoiceCurrency(item, item.amount), right - 4, y, { align: 'right' });
+  // Line items
+  const qtyX = 128;
+  const rateX = 158;
+  label('Description', left, y);
+  label('Qty', qtyX, y, 'right');
+  label('Rate', rateX, y, 'right');
+  label('Amount', right, y, 'right');
+  rule(y + 3, ink);
+  y += 10;
+  font(8.5, ink);
+  pdf.text('1', qtyX, y, { align: 'right' });
+  pdf.text(invoiceCurrency(item, item.amount), rateX, y, { align: 'right' });
+  font(9, ink, true);
+  pdf.text(invoiceCurrency(item, item.amount), right, y, { align: 'right' });
+  const titleLines: string[] = pdf.splitTextToSize(project, 92);
   font(10, ink, true);
-  writeLines(pdf.splitTextToSize(project, 98), left + 4, 4.5, 10, ink, true);
-  y += 1.5;
-  font(8.5, muted);
-  writeLines(
-    pdf.splitTextToSize(item.description || 'Professional services', 98),
-    left + 4,
-    4.2,
-    8.5,
-    muted,
+  for (const text of titleLines) {
+    pdf.text(text, left, y);
+    y += 4.6;
+  }
+  const descriptionLines: string[] = pdf.splitTextToSize(
+    item.description || 'Professional services',
+    92,
   );
-  rule(y + 1);
-  y += 12;
+  font(8.5, muted);
+  for (const text of descriptionLines) {
+    if (y > pageBottom) {
+      nextPage();
+      font(8.5, muted);
+    }
+    pdf.text(text, left, y);
+    y += 4.2;
+  }
+  y += 3;
+  rule(y);
+  y += 10;
 
-  const summaryHeight = summary.length * 7 + 22;
-  if (y + summaryHeight > pageBottom) nextPage();
-  const recapTop = y;
-  summary.forEach(([label, value], index) => {
-    const rowY = recapTop + index * 7;
-    font(8.5, muted);
-    pdf.text(label, 116, rowY);
-    font(8.5, ink, true);
+  // Totals (right) and payment details (left) side by side
+  const totalsHeight = summary.length * 7 + 20;
+  if (y + totalsHeight > pageBottom) nextPage();
+  const blockTop = y;
+  const totalsLeft = 120;
+  summary.forEach(([title, value], index) => {
+    const rowY = blockTop + index * 7;
+    font(9, muted);
+    pdf.text(title, totalsLeft, rowY);
+    font(9, ink, true);
     pdf.text(value, right, rowY, { align: 'right' });
   });
-
-  const balanceTop = recapTop + summary.length * 7;
-  pdf.setFillColor(blue);
-  pdf.roundedRect(112, balanceTop, 81, 17, 2.5, 2.5, 'F');
-  font(7.5, '#ffffff', true);
-  pdf.text(invoiceAmountLabel(item).toUpperCase(), 117, balanceTop + 6);
-  font(13, '#ffffff', true);
-  pdf.text(invoiceCurrency(item, total), right - 5, balanceTop + 12.4, { align: 'right' });
-
-  font(7.5, muted, true);
-  pdf.text('PAYMENT NOTE', left, y);
-  y += 6;
-  font(8.5, muted);
-  writeLines(
-    pdf.splitTextToSize(item.notes || 'Payment is due within 10 days of the invoice date.', 85),
-    left,
-    4.2,
-    8.5,
-    muted,
-  );
-  y += 4;
-  if (y > pageBottom - 13) nextPage();
-  font(7.5, muted, true);
-  pdf.text('PAYMENT REFERENCE', left, y);
-  y += 6;
-  font(9, ink, true);
-  pdf.text(item.number, left, y);
-  if (item.includeBankDetails && item.bankDetails) {
-    y += 9;
-    if (y > pageBottom - 8) nextPage();
-    font(7.5, muted, true);
-    pdf.text('BANK DETAILS', left, y);
-    y += 6;
-    font(8.5, muted);
-    writeLines(pdf.splitTextToSize(item.bankDetails, 85), left, 4.2, 8.5, muted);
-  }
+  const totalTop = blockTop + summary.length * 7 - 2;
+  pdf.setDrawColor(accent);
+  pdf.setLineWidth(0.6);
+  pdf.line(totalsLeft, totalTop, right, totalTop);
+  font(10, ink, true);
+  pdf.text(invoiceAmountLabel(item), totalsLeft, totalTop + 8);
+  font(14, accent, true);
+  pdf.text(invoiceCurrency(item, total), right, totalTop + 8.5, { align: 'right' });
   if (item.currency !== 'LKR') {
-    y += 6;
-    writeLines([`LKR equivalent: ${money(lkr(total, item.exchangeRate))}`], left, 4.2, 8.5, muted);
+    font(8, muted);
+    pdf.text(`LKR equivalent ${money(lkr(total, item.exchangeRate))}`, right, totalTop + 14, {
+      align: 'right',
+    });
   }
 
+  y = blockTop;
+  label('Payment note', left, y);
+  y += 5.5;
+  font(8.5, muted);
+  for (const text of pdf.splitTextToSize(
+    item.notes || 'Payment is due within 10 days of the invoice date.',
+    88,
+  ) as string[]) {
+    pdf.text(text, left, y);
+    y += 4.2;
+  }
+  y += 4;
+  label('Payment reference', left, y);
+  y += 5.5;
+  font(9.5, ink, true);
+  pdf.text(item.number, left, y);
+  y = Math.max(y + 8, totalTop + 20);
+  if (item.includeBankDetails && item.bankDetails) {
+    const bankLines: string[] = pdf.splitTextToSize(item.bankDetails, width - 12);
+    const boxHeight = bankLines.length * 4.4 + 14;
+    if (y + boxHeight > pageBottom) nextPage();
+    pdf.setFillColor('#f7f8fb');
+    pdf.roundedRect(left, y, width, boxHeight, 2.5, 2.5, 'F');
+    label('Bank details', left + 6, y + 7);
+    font(8.5, ink);
+    pdf.text(bankLines, left + 6, y + 12.5, { lineHeightFactor: 1.45 });
+  }
+
+  // Footer on every page
   const pages = pdf.getNumberOfPages();
   for (let page = 1; page <= pages; page++) {
     pdf.setPage(page);
-    rule(278);
-    font(7.5, muted);
-    pdf.text('hello@infonits.io  |  www.infonits.io', left, 284);
-    if (pages > 1) pdf.text(`${page} / ${pages}`, right, 284, { align: 'right' });
+    rule(276);
+    font(9, ink, true);
+    pdf.text('Thank you for your business.', left, 282);
+    font(8, muted);
+    pdf.text('hello@infonits.io  ·  www.infonits.io', right, 282, { align: 'right' });
+    if (pages > 1) pdf.text(`Page ${page} of ${pages}`, right, 287, { align: 'right' });
+    brandBar(294.5);
   }
   return pdf;
 }
@@ -2874,117 +2921,115 @@ function InvoicePreview({
             <X size={19} />
           </button>
         </header>
-        <div className="invoice-paper invoice-a4">
-          <div className="invoice-a4-header">
+        <div className="inv-sheet">
+          <div className="inv-head">
+            <img src="/infonits-logo.png" alt="Infonits" />
             <div>
-              <img src="/infonits-logo.png" alt="Infonits" />
-            </div>
-            <div>
-              <strong>Invoice</strong>
-              <span>{item.number}</span>
-              <em data-status={item.status.toLowerCase()}>{item.status}</em>
+              <span>Invoice</span>
+              <strong>{item.number}</strong>
             </div>
           </div>
-          <div className="invoice-a4-meta">
-            <div>
-              <span>Issued by</span>
-              <strong>Infonits (Pvt) Ltd</strong>
-              <p>
-                Jaffna, Sri Lanka
-                <br />
-                hello@infonits.io
-              </p>
+          <div className="inv-band">
+            <div className="inv-band-amount">
+              <span>{invoiceAmountLabel(item)}</span>
+              <strong>{invoiceCurrency(item, total)}</strong>
             </div>
             <div>
-              <span>Bill to</span>
+              <span>Issue date</span>
+              <b>{formatDate(item.issueDate)}</b>
+            </div>
+            <div>
+              <span>Due date</span>
+              <b>{formatDate(item.dueDate)}</b>
+            </div>
+            <div className="inv-band-status">
+              <span>Status</span>
+              <em
+                style={{
+                  background: invoiceStatusColors(item.status).bg,
+                  color: invoiceStatusColors(item.status).ink,
+                }}
+              >
+                {item.status}
+              </em>
+            </div>
+          </div>
+          <div className="inv-parties">
+            <div>
+              <span>From</span>
+              <strong>Infonits (Pvt) Ltd</strong>
+              <p>Jaffna, Sri Lanka</p>
+              <p>hello@infonits.io</p>
+            </div>
+            <div>
+              <span>Billed to</span>
               <strong>{client?.company?.trim() || invoiceClientName(client)}</strong>
-              {client ? (
-                <p>
-                  {client.company?.trim() && client.name ? (
-                    <>
-                      {client.name}
-                      <br />
-                    </>
-                  ) : null}
-                  {client.address ? (
-                    <>
-                      {client.address}
-                      <br />
-                    </>
-                  ) : null}
-                  {client.country ? (
-                    <>
-                      {client.country}
-                      <br />
-                    </>
-                  ) : null}
-                  {client.email}
-                </p>
+              {invoiceRecipientLines(client).map((text) => (
+                <p key={text}>{text}</p>
+              ))}
+            </div>
+            <div>
+              <span>Project</span>
+              <strong>{project}</strong>
+              {item.serviceMonth ? (
+                <p>Service period: {formatWorkspaceMonth(item.serviceMonth)}</p>
               ) : null}
             </div>
-            <dl>
-              <dt>Issue date</dt>
-              <dd>{formatDate(item.issueDate)}</dd>
-              <dt>Due date</dt>
-              <dd>{formatDate(item.dueDate)}</dd>
-              {item.serviceMonth && (
-                <>
-                  <dt>Service period</dt>
-                  <dd>{formatWorkspaceMonth(item.serviceMonth)}</dd>
-                </>
+          </div>
+          <table className="inv-items">
+            <thead>
+              <tr>
+                <th>Description</th>
+                <th>Qty</th>
+                <th>Rate</th>
+                <th>Amount</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>
+                  <strong>{project}</strong>
+                  <small>{item.description || 'Professional services'}</small>
+                </td>
+                <td>1</td>
+                <td>{invoiceCurrency(item, subtotal)}</td>
+                <td>
+                  <b>{invoiceCurrency(item, subtotal)}</b>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+          <div className="inv-bottom">
+            <div className="inv-payment">
+              <span>Payment note</span>
+              <p>{item.notes || 'Payment is due within 10 days of the invoice date.'}</p>
+              <span>Payment reference</span>
+              <b>{item.number}</b>
+            </div>
+            <dl className="inv-totals">
+              {invoiceSummary(item).map(([title, value]) => (
+                <div key={title}>
+                  <dt>{title}</dt>
+                  <dd>{value}</dd>
+                </div>
+              ))}
+              <div className="inv-total">
+                <dt>{invoiceAmountLabel(item)}</dt>
+                <dd>{invoiceCurrency(item, total)}</dd>
+              </div>
+              {item.currency !== 'LKR' && (
+                <p>LKR equivalent {money(lkr(total, item.exchangeRate))}</p>
               )}
             </dl>
           </div>
-          <div className="invoice-a4-services">
-            <h3>Services &amp; deliverables</h3>
-            <div className="invoice-a4-table-head">
-              <span>Description</span>
-              <span>Qty</span>
-              <span>Rate</span>
-              <span>Amount</span>
+          {item.includeBankDetails && item.bankDetails ? (
+            <div className="inv-bank">
+              <span>Bank details</span>
+              <p>{item.bankDetails}</p>
             </div>
-            <div className="invoice-a4-table-row">
-              <span>
-                <strong>{project}</strong>
-                <small>{item.description || 'Professional services'}</small>
-              </span>
-              <span>1</span>
-              <span>{invoiceCurrency(item, subtotal)}</span>
-              <strong>{invoiceCurrency(item, subtotal)}</strong>
-            </div>
-          </div>
-          <div className="invoice-a4-recap">
-            <div>
-              <span>Payment note</span>
-              <p>{item.notes || 'Payment is due within 10 days of the invoice date.'}</p>
-              <div className="invoice-a4-payment">
-                <div>
-                  <span>Payment reference</span>
-                  <strong>{item.number}</strong>
-                </div>
-                {item.includeBankDetails && item.bankDetails && (
-                  <div>
-                    <span>Bank details</span>
-                    <p>{item.bankDetails}</p>
-                  </div>
-                )}
-              </div>
-            </div>
-            <div className="invoice-a4-totals">
-              {invoiceSummary(item).map(([label, value]) => (
-                <Fragment key={label}>
-                  <span>{label}</span>
-                  <b>{value}</b>
-                </Fragment>
-              ))}
-              <strong>{invoiceAmountLabel(item)}</strong>
-              <strong>{invoiceCurrency(item, total)}</strong>
-              {item.currency !== 'LKR' && (
-                <small>LKR equivalent · {money(lkr(total, item.exchangeRate))}</small>
-              )}
-            </div>
-          </div>
-          <div className="invoice-a4-footer">
+          ) : null}
+          <div className="inv-foot">
+            <strong>Thank you for your business.</strong>
             <span>hello@infonits.io · www.infonits.io</span>
           </div>
         </div>
@@ -5204,22 +5249,14 @@ function UsersModule({
   formOpen,
   setFormOpen,
   onChange,
-  preview,
 }: {
   items: WorkspaceUser[];
   formOpen: boolean;
   setFormOpen: (v: boolean) => void;
   onChange: (v: WorkspaceUser[]) => void;
-  preview: boolean;
 }) {
   const [page, setPage] = useState(0);
-  const [accountEmail, setAccountEmail] = useState('');
-  const [pinOpen, setPinOpen] = useState(false);
-  const [newPin, setNewPin] = useState('');
-  const [confirmPin, setConfirmPin] = useState('');
-  const [accountBusy, setAccountBusy] = useState(false);
-  const [accountNotice, setAccountNotice] = useState('');
-  const [accountError, setAccountError] = useState('');
+  const [removing, setRemoving] = useState<WorkspaceUser | null>(null);
   const [draft, setDraft] = useState({
     name: '',
     username: '',
@@ -5229,79 +5266,6 @@ function UsersModule({
   const pageCount = Math.max(1, Math.ceil(items.length / 10));
   const safePage = Math.min(page, pageCount - 1);
   const pageItems = items.slice(safePage * 10, safePage * 10 + 10);
-
-  useEffect(() => {
-    if (preview) {
-      setAccountEmail('preview@infonits.local');
-      return;
-    }
-    let active = true;
-    void browserClient()
-      .auth.getUser()
-      .then(({ data }) => {
-        if (active) setAccountEmail(data.user?.email ?? '');
-      });
-    return () => {
-      active = false;
-    };
-  }, [preview]);
-
-  async function changePin(event: React.FormEvent) {
-    event.preventDefault();
-    setAccountNotice('');
-    setAccountError('');
-    if (preview) {
-      setAccountNotice('PIN changes are disabled in mobile preview.');
-      return;
-    }
-    if (!isSixDigitPin(newPin)) {
-      setAccountError('Enter exactly 6 numbers for the new PIN.');
-      return;
-    }
-    if (newPin !== confirmPin) {
-      setAccountError('The two PIN entries do not match.');
-      return;
-    }
-    setAccountBusy(true);
-    try {
-      const db = browserClient();
-      const {
-        data: { user },
-      } = await db.auth.getUser();
-      if (!user?.email) throw new Error('Your session expired. Log in again to change the PIN.');
-      const password = await pinCredential(user.email, newPin);
-      const { error } = await db.auth.updateUser({ password });
-      if (error) throw error;
-      setNewPin('');
-      setConfirmPin('');
-      setPinOpen(false);
-      setAccountNotice('Your PIN was changed successfully.');
-    } catch (error) {
-      setAccountError(
-        error instanceof Error && error.message.includes('session')
-          ? error.message
-          : 'Unable to change the PIN right now. Please try again.',
-      );
-    } finally {
-      setAccountBusy(false);
-    }
-  }
-
-  async function logOut() {
-    if (preview) {
-      setAccountNotice('Sign-out is disabled in mobile preview.');
-      return;
-    }
-    setAccountBusy(true);
-    setAccountError('');
-    const { error } = await browserClient().auth.signOut({ scope: 'local' });
-    if (error) {
-      setAccountError('Unable to log out right now. Please try again.');
-      setAccountBusy(false);
-      return;
-    }
-    window.location.assign('/login');
-  }
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -5318,93 +5282,6 @@ function UsersModule({
         action="Add user"
         onAction={() => setFormOpen(!formOpen)}
       />
-      <section className="office-account-card" aria-labelledby="account-security-title">
-        <div className="office-account-summary">
-          <span className="office-account-icon">
-            <ShieldCheck size={22} />
-          </span>
-          <div>
-            <span>YOUR ACCOUNT</span>
-            <h2 id="account-security-title">Sign-in &amp; security</h2>
-            <p>
-              <Mail size={15} /> {accountEmail || 'Loading account…'}
-            </p>
-          </div>
-        </div>
-        <div className="office-account-actions">
-          <button
-            className="button button-outline"
-            type="button"
-            disabled={accountBusy}
-            onClick={() => {
-              if (pinOpen) {
-                setNewPin('');
-                setConfirmPin('');
-              }
-              setPinOpen((open) => !open);
-              setAccountNotice('');
-              setAccountError('');
-            }}
-          >
-            <KeyRound size={16} /> {pinOpen ? 'Cancel' : 'Change PIN'}
-          </button>
-          <button
-            className="button office-logout-button"
-            type="button"
-            disabled={accountBusy}
-            onClick={() => void logOut()}
-          >
-            <LogOut size={16} /> Log out
-          </button>
-        </div>
-        {pinOpen && (
-          <form className="office-pin-form" onSubmit={changePin}>
-            <label>
-              <span>New 6-digit PIN</span>
-              <input
-                type="password"
-                inputMode="numeric"
-                autoComplete="new-password"
-                pattern="[0-9]{6}"
-                maxLength={6}
-                value={newPin}
-                onChange={(event) => setNewPin(event.target.value.replace(/\D/g, '').slice(0, 6))}
-                placeholder="••••••"
-                required
-              />
-            </label>
-            <label>
-              <span>Confirm new PIN</span>
-              <input
-                type="password"
-                inputMode="numeric"
-                autoComplete="new-password"
-                pattern="[0-9]{6}"
-                maxLength={6}
-                value={confirmPin}
-                onChange={(event) =>
-                  setConfirmPin(event.target.value.replace(/\D/g, '').slice(0, 6))
-                }
-                placeholder="••••••"
-                required
-              />
-            </label>
-            <button className="button button-primary" type="submit" disabled={accountBusy}>
-              <KeyRound size={16} /> {accountBusy ? 'Saving…' : 'Save new PIN'}
-            </button>
-          </form>
-        )}
-        {accountNotice && (
-          <p className="office-account-message success" role="status">
-            <Check size={16} /> {accountNotice}
-          </p>
-        )}
-        {accountError && (
-          <p className="office-account-message error" role="alert">
-            <AlertTriangle size={16} /> {accountError}
-          </p>
-        )}
-      </section>
       {formOpen && (
         <FormModal
           title="Add user"
@@ -5488,7 +5365,7 @@ function UsersModule({
                 <button
                   className="local-delete"
                   aria-label={`Delete ${item.name}`}
-                  onClick={() => onChange(items.filter((x) => x.id !== item.id))}
+                  onClick={() => setRemoving(item)}
                 >
                   <Trash2 size={15} />
                 </button>
@@ -5498,10 +5375,22 @@ function UsersModule({
         </div>
         <PaginationControls page={safePage} pageCount={pageCount} onPageChange={setPage} />
         <p className="office-security-note">
-          <ShieldCheck size={16} /> Passwords and authentication remain in Supabase. This page
-          stores role planning only.
+          <ShieldCheck size={16} /> Sign-in and PINs are handled by Supabase. This list plans who
+          does what; it does not create sign-in accounts.
         </p>
       </section>
+      {removing && (
+        <ConfirmDialog
+          title={`Remove ${removing.name}?`}
+          description="They will be taken off this team list. Their sign-in account is not changed."
+          confirmLabel="Remove"
+          onConfirm={() => {
+            onChange(items.filter((x) => x.id !== removing.id));
+            setRemoving(null);
+          }}
+          onCancel={() => setRemoving(null)}
+        />
+      )}
     </>
   );
 }

@@ -67,7 +67,10 @@ export async function POST(request: Request) {
       })
       .select('id,status,created_at')
       .single();
-    if (error) throw error;
+    if (error) {
+      console.error('agent lead insert failed', error);
+      throw new Error('Unable to receive lead.');
+    }
     return Response.json({ ok: true, lead: data }, { status: 201 });
   } catch (error) {
     const message =

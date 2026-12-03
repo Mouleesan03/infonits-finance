@@ -36,7 +36,7 @@ export async function POST(request: Request) {
           ? 'This record is linked to another record.'
           : result.error.code === '23505'
             ? 'This record already exists.'
-            : result.error.message,
+            : (console.error('record save failed', result.error), 'Unable to save this record.'),
       );
     if (!result.data)
       return NextResponse.json(
@@ -69,7 +69,7 @@ export async function DELETE(request: Request) {
       throw new Error(
         error.code === '23503'
           ? 'Remove dependent payments/costs first. Financial history cannot be silently deleted.'
-          : error.message,
+          : (console.error('record delete failed', error), 'Unable to delete this record.'),
       );
     if (!data)
       return NextResponse.json(

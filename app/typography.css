@@ -1,0 +1,153 @@
+/*
+ * One type system for the whole app. Loaded last, so it is the source of truth.
+ * - One font (Inter), four weights (400/500/600/700)
+ * - Six sizes: 12 / 13 / 14 / 16 / 20 / 22 px, nothing smaller than 12px
+ * - Muted text keeps at least 4.5:1 contrast on white
+ * - Tables read like a spreadsheet: grid lines, grey header row, right-aligned numbers
+ */
+:root {
+  --type-xs: 12px; /* labels, table headers, captions */
+  --type-sm: 13px; /* table cells, secondary text */
+  --type-md: 14px; /* body, inputs, buttons */
+  --type-lg: 16px; /* panel titles */
+  --type-xl: 20px; /* page titles */
+  --type-2xl: 22px; /* big numbers */
+  --type-ink: #19233b;
+  --type-muted: #4f5b70;
+  --sheet-line: #e3e6ec;
+  --sheet-head: #f5f6f8;
+  --sheet-hover: #f8fafc;
+}
+
+html,
+body,
+.local-app,
+.local-app :is(button, input, select, textarea),
+.local-modal,
+.local-modal :is(button, input, select, textarea) {
+  font-family: var(--font-sans);
+  font-feature-settings: 'cv11', 'ss01';
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Numbers line up in columns everywhere */
+.local-app :is(strong, b, dd, td, .dash-money, .local-project-value),
+.local-modal :is(strong, b, dd, td) {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Inputs never drop below 14px (also avoids iOS zoom on focus) */
+.local-app :is(input, select, textarea),
+.local-modal :is(input, select, textarea) {
+  font-size: var(--type-md);
+}
+
+/* Field labels: readable sentence case instead of tiny capitals */
+.local-app label > span:first-child,
+.local-modal label > span:first-child {
+  color: var(--type-muted);
+  font-size: var(--type-xs);
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+/* ---------- Sheet-style tables ---------- */
+.local-app .office-table-wrap {
+  overflow: auto;
+  border: 1px solid var(--sheet-line);
+  border-radius: 12px;
+  background: #fff;
+}
+.local-app .office-table {
+  width: 100%;
+  border-collapse: collapse;
+  border-spacing: 0;
+  font-size: var(--type-sm);
+}
+.local-app .office-table th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  height: 38px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--sheet-line);
+  background: var(--sheet-head);
+  color: var(--type-muted);
+  font-size: var(--type-xs);
+  font-weight: 600;
+  letter-spacing: 0;
+  text-align: left;
+  text-transform: none;
+  white-space: nowrap;
+}
+.local-app .office-table td {
+  height: 48px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--sheet-line);
+  color: var(--type-ink);
+  font-size: var(--type-sm);
+  vertical-align: middle;
+}
+.local-app .office-table :is(th, td) + :is(th, td) {
+  border-left: 1px solid var(--sheet-line);
+}
+.local-app .office-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+.local-app .office-table tbody tr:hover td {
+  background: var(--sheet-hover);
+}
+.local-app .office-table td :is(small, span:not([class*='status']):not(.ui-status-label)) {
+  font-size: var(--type-xs);
+}
+.local-app .office-table td small {
+  color: var(--type-muted);
+}
+.local-app .office-table td strong {
+  font-size: var(--type-sm);
+  font-weight: 600;
+}
+
+/* ---------- Invoices: four plain totals, no icons ---------- */
+.finance-workspace .local-main .invoice-kpis {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.finance-workspace .local-main .invoice-kpis > article {
+  display: block;
+  position: relative;
+}
+.finance-workspace .local-main .invoice-kpis .invoice-kpi-copy {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+/* Four cards: 4 across on desktop, 2 x 2 on tablet and phone */
+@media (max-width: 1100px) {
+  .finance-workspace .local-main .invoice-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+  .finance-workspace .local-main .invoice-kpis > article,
+  .finance-workspace .local-main .invoice-kpis > article:is(:first-child, :last-child) {
+    grid-column: auto !important;
+  }
+}
+
+/* ---------- Same header row on every list ---------- */
+.local-app
+  :is(.local-project-ledger-head, .local-project-totals, .dash-project-head)
+  :is(span, small, dt) {
+  color: var(--type-muted);
+  font-size: var(--type-xs);
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.local-app .local-project-ledger-head {
+  background: var(--sheet-head);
+}
+
+/* Dates and amounts stay on one line; the table scrolls sideways if needed */
+.local-app .office-table td:not(:first-child) {
+  white-space: nowrap;
+}

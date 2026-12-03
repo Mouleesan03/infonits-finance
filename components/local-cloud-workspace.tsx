@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import type { User } from '@supabase/supabase-js';
 import { isSessionExpired, sessionExpiresAt } from '@/lib/session-security';
 import { browserClient } from '@/lib/supabase/browser';
+import { clearLocalWorkspace, flushCloudSync } from '@/lib/local-workspace-storage';
 import { LocalFinance } from './local-finance';
 
 export function LocalCloudWorkspace() {
@@ -24,7 +25,9 @@ export function LocalCloudWorkspace() {
     const expireSession = async () => {
       if (!active || signingOut) return;
       signingOut = true;
+      await flushCloudSync();
       await db.auth.signOut({ scope: 'local' });
+      clearLocalWorkspace();
       if (active) goToLogin(true);
     };
 
@@ -56,6 +59,7 @@ export function LocalCloudWorkspace() {
     } = db.auth.onAuthStateChange((event, session) => {
       if (!active) return;
       if (event === 'SIGNED_OUT') {
+        clearLocalWorkspace();
         if (!signingOut) goToLogin();
         return;
       }

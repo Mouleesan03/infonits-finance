@@ -1,0 +1,1016 @@
+/*
+ * Surfaces: a soft tinted canvas so white cards stand apart from the page,
+ * plus light colour washes that tell you what a number means at a glance.
+ * Loaded last.
+ */
+.finance-workspace {
+  --finance-bg: #eef1f7;
+  --surface-sidebar: #f8f9fc;
+  --surface-card-shadow: 0 1px 2px rgba(25, 35, 59, 0.05), 0 6px 16px rgba(25, 35, 59, 0.05);
+  --surface-head: #f2f6fa;
+  --surface-stripe: #fafbfd;
+  --wash-green: #f1faf5;
+  --wash-blue: #f2f6ff;
+  --wash-red: #fdf3f3;
+  --wash-amber: #fff8ec;
+  --wash-violet: #f2f6fa;
+  background: var(--finance-bg);
+}
+body:has(.finance-workspace) {
+  background: #eef1f7;
+}
+
+/* Sidebar and top bar sit slightly apart from the canvas */
+.finance-workspace .local-sidebar {
+  background: var(--surface-sidebar);
+}
+.finance-workspace .local-topbar {
+  border-bottom: 1px solid var(--finance-line);
+  background: rgba(248, 249, 252, 0.85);
+}
+
+/* Cards: white, thin border, soft lift */
+.finance-workspace
+  .local-main
+  :is(
+    .dash-panel,
+    .dash-attention,
+    .dash-month,
+    .office-metrics,
+    .invoice-kpis,
+    .office-table-wrap,
+    .local-project-ledger,
+    .local-sheet-card,
+    .client-directory,
+    .finance-tracker-report,
+    .local-expense-list,
+    .report-chart-card,
+    .team-workload,
+    .agent-lead-card,
+    .attention-center-card,
+    .office-post-calendar
+  ) {
+  border-color: var(--finance-line);
+  background-color: #fff;
+  box-shadow: var(--surface-card-shadow);
+}
+
+/*
+ * Every summary tile in the app gets a light wash by meaning:
+ *   green  = money in / done        red    = money out / late
+ *   amber  = still to collect / due  blue   = value / information
+ *   violet = activity                slate  = plain counts
+ */
+.finance-workspace .local-main {
+  --tile-green: #ecf8f1;
+  --tile-green-edge: #c9ead8;
+  --tile-green-ink: #126245;
+  --tile-red: #fdeeee;
+  --tile-red-edge: #f4cfcd;
+  --tile-red-ink: #b4231f;
+  --tile-amber: #fff5e6;
+  --tile-amber-edge: #f2dcb4;
+  --tile-amber-ink: #8a5300;
+  --tile-blue: #edf3ff;
+  --tile-blue-edge: #cbdcf8;
+  --tile-blue-ink: #1d5fbf;
+  --tile-violet: #f2f6fa;
+  --tile-violet-edge: #e6edf5;
+  --tile-violet-ink: #082d53;
+  --tile-slate: #f5f6fa;
+  --tile-slate-edge: #e2e5ee;
+  --tile-slate-ink: #19233b;
+}
+
+/* Which colour each tile gets */
+.finance-workspace
+  .local-main
+  :is(
+    .invoice-kpis > article.green,
+    .office-metric.green,
+    .dash-kpi:nth-child(2),
+    .dash-kpi.is-gain,
+    .local-project-totals > .positive,
+    .agent-lead-metrics > .qualified,
+    .office-todo-summary > article:nth-child(3),
+    .website-care-kpis > .online
+  ) {
+  --tile: var(--tile-green);
+  --tile-edge: var(--tile-green-edge);
+  --tile-ink: var(--tile-green-ink);
+}
+.finance-workspace
+  .local-main
+  :is(
+    .invoice-kpis > article.purple,
+    .office-metric.red,
+    .dash-kpi:nth-child(3),
+    .dash-kpi.is-loss,
+    .local-project-totals > .negative,
+    .attention-summary > .urgent,
+    .office-post-summary > .red,
+    .website-care-kpis > .attention,
+    .local-expense-total
+  ) {
+  --tile: var(--tile-red);
+  --tile-edge: var(--tile-red-edge);
+  --tile-ink: var(--tile-red-ink);
+}
+.finance-workspace
+  .local-main
+  :is(
+    .office-metric.amber,
+    .local-project-totals > div:nth-child(4),
+    .attention-summary > article:nth-child(2),
+    .office-todo-summary > article:nth-child(2),
+    .office-post-summary > .orange,
+    .website-care-kpis > .renewal,
+    .agent-lead-metrics > .new
+  ) {
+  --tile: var(--tile-amber);
+  --tile-edge: var(--tile-amber-edge);
+  --tile-ink: var(--tile-amber-ink);
+}
+.finance-workspace
+  .local-main
+  :is(
+    .invoice-kpis > article.red,
+    .office-metric.blue,
+    .dash-kpi:nth-child(1),
+    .local-project-totals > div:nth-child(1),
+    .office-post-summary > .blue,
+    .website-care-kpis > .agents,
+    .office-todo-summary > article:nth-child(1)
+  ) {
+  --tile: var(--tile-blue);
+  --tile-edge: var(--tile-blue-edge);
+  --tile-ink: var(--tile-blue-ink);
+}
+.finance-workspace .local-main .office-post-summary > .purple {
+  --tile: var(--tile-violet);
+  --tile-edge: var(--tile-violet-edge);
+  --tile-ink: var(--tile-violet-ink);
+}
+.finance-workspace
+  .local-main
+  :is(
+    .invoice-kpis > article.amber,
+    .office-metric:not(.green, .red, .amber, .blue),
+    .agent-lead-metrics > article:first-child,
+    .attention-summary > article:nth-child(3),
+    .website-care-kpis > article:first-child
+  ) {
+  --tile: var(--tile-slate);
+  --tile-edge: var(--tile-slate-edge);
+  --tile-ink: var(--tile-slate-ink);
+}
+
+/* Paint them */
+.finance-workspace
+  .local-main
+  :is(
+    .invoice-kpis > article,
+    .office-metric,
+    .dash-kpi,
+    .local-project-totals > div,
+    .agent-lead-metrics > article,
+    .attention-summary > article,
+    .office-todo-summary > article,
+    .office-post-summary > article,
+    .website-care-kpis > article,
+    .local-expense-total
+  ) {
+  background: var(--tile, #fff) !important;
+}
+/* Free-standing tiles (not inside one shared strip) also get a matching edge */
+.finance-workspace
+  .local-main
+  :is(
+    .agent-lead-metrics > article,
+    .attention-summary > article,
+    .office-todo-summary > article,
+    .office-post-summary > article,
+    .website-care-kpis > article,
+    .local-expense-total
+  ) {
+  border-color: var(--tile-edge, var(--finance-line)) !important;
+  box-shadow: none !important;
+}
+.finance-workspace .local-main .dash-kpi {
+  border-radius: 12px;
+}
+.finance-workspace .local-main .dash-month-grid {
+  gap: 10px;
+  padding: 4px 16px 16px;
+}
+/* Tiles are boxes now, so drop the old divider spacing on tablet */
+.finance-workspace .local-main .dash-month-grid > .dash-kpi:nth-child(n) {
+  margin-top: 0;
+}
+@media (max-width: 720px) {
+  .finance-workspace .local-main .dash-month-grid {
+    gap: 8px;
+    padding: 4px 12px 12px;
+  }
+  .finance-workspace .local-main .dash-month-grid > .dash-kpi {
+    padding: 10px 12px;
+  }
+  .finance-workspace .local-main .dash-month-grid > .dash-kpi > strong {
+    font-size: 18px;
+  }
+}
+.finance-workspace .local-main .dash-month-grid > .dash-kpi {
+  padding: 12px 14px;
+  border: 1px solid var(--tile-edge, var(--finance-line));
+}
+.finance-workspace .local-main .dash-month-grid > .dash-kpi + .dash-kpi {
+  border-left: 1px solid var(--tile-edge, var(--finance-line));
+}
+/* The headline number takes the tile's colour */
+.finance-workspace
+  .local-main
+  :is(
+    .invoice-kpis > article,
+    .office-metric,
+    .dash-kpi,
+    .local-project-totals > div,
+    .agent-lead-metrics > article,
+    .attention-summary > article,
+    .office-todo-summary > article,
+    .office-post-summary > article,
+    .website-care-kpis > article,
+    .local-expense-total
+  )
+  > :is(strong, b),
+.finance-workspace .local-main .invoice-kpis > article .invoice-kpi-copy > strong,
+.finance-workspace .local-main .dash-kpi strong {
+  color: var(--tile-ink, var(--finance-ink)) !important;
+}
+
+/* Tables: tinted header row and faint zebra stripes, like a sheet */
+.finance-workspace .local-main .office-table th,
+.finance-workspace .local-main :is(.local-project-ledger-head, .dash-project-head) {
+  background: var(--surface-head);
+}
+.finance-workspace .local-main .office-table tbody tr:nth-child(even) td {
+  background: var(--surface-stripe);
+}
+.finance-workspace .local-main .office-table tbody tr:hover td {
+  background: #f2f6fa;
+}
+.finance-workspace .local-main .local-project-totals {
+  background: var(--surface-head);
+}
+
+/* Tablet: the four project amounts get their own row instead of squeezing
+   into the name/status columns */
+@media (min-width: 721px) and (max-width: 1120px) {
+  .finance-workspace .local-main .local-project-record > .local-project-metrics {
+    display: grid;
+    grid-column: 2 / 4;
+    grid-row: 2;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 1px;
+    overflow: hidden;
+    border: 1px solid var(--finance-line);
+    border-radius: 12px;
+    background: var(--finance-line);
+  }
+  .finance-workspace .local-main .local-project-metrics > .local-project-value {
+    min-width: 0;
+    padding: 10px 12px;
+    border: 0;
+    border-radius: 0;
+    background: #fff;
+  }
+}
+
+/* ---------- Notification panel ---------- */
+.local-notification-wrap {
+  position: relative;
+}
+.notif-panel {
+  position: absolute;
+  top: calc(100% + 10px);
+  right: 0;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  width: 400px;
+  max-height: min(620px, calc(100vh - 96px));
+  overflow: hidden;
+  border: 1px solid #e2e5ee;
+  border-radius: 16px;
+  background: #fff;
+  box-shadow:
+    0 12px 32px rgba(25, 35, 59, 0.16),
+    0 2px 6px rgba(25, 35, 59, 0.06);
+  color: #19233b;
+  text-align: left;
+  animation: notif-in 0.14s ease-out;
+}
+@keyframes notif-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+.notif-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 14px 10px 16px;
+}
+.notif-head > div:first-child {
+  display: grid;
+  gap: 2px;
+}
+.notif-head strong {
+  font-size: 16px;
+  font-weight: 700;
+}
+.notif-head small {
+  color: #4f5b70;
+  font-size: 12px;
+}
+.notif-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.notif-link,
+.notif-close {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #082d53;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.notif-close {
+  width: 30px;
+  justify-content: center;
+  padding: 0;
+  color: #4f5b70;
+}
+.notif-link:hover,
+.notif-close:hover {
+  background: #f2f6fa;
+}
+
+.notif-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  margin: 0 14px 8px;
+  padding: 3px;
+  border-radius: 10px;
+  background: #f1f3f7;
+}
+.notif-tabs button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 30px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #4f5b70;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.notif-tabs button.active {
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(25, 35, 59, 0.12);
+  color: #19233b;
+}
+.notif-tabs b {
+  min-width: 20px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #e2e5ee;
+  color: #19233b;
+  font-size: 12px;
+  font-weight: 600;
+}
+.notif-tabs button.active b {
+  background: #082d53;
+  color: #fff;
+}
+
+.notif-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 0 8px 8px;
+  overscroll-behavior: contain;
+}
+.notif-group + .notif-group {
+  margin-top: 6px;
+}
+.notif-group h3 {
+  margin: 0;
+  padding: 8px 8px 4px;
+  color: #4f5b70;
+  font-size: 12px;
+  font-weight: 600;
+}
+.notif-item {
+  position: relative;
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 8px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.notif-item + .notif-item {
+  margin-top: 2px;
+}
+.notif-item:hover {
+  background: #f5f6fa;
+}
+.notif-item:focus-visible {
+  outline: 2px solid #082d53;
+  outline-offset: -2px;
+}
+.notif-icon {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+}
+.notif-item.tone-urgent .notif-icon {
+  background: #fdeeee;
+  color: #b4231f;
+}
+.notif-item.tone-warning .notif-icon {
+  background: #fff5e6;
+  color: #8a5300;
+}
+.notif-item.tone-info .notif-icon {
+  background: #edf3ff;
+  color: #1d5fbf;
+}
+.notif-copy {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.notif-copy strong,
+.notif-copy small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.notif-copy strong {
+  font-size: 13px;
+  font-weight: 500;
+}
+.notif-item.is-unread .notif-copy strong {
+  font-weight: 700;
+}
+.notif-copy small {
+  color: #4f5b70;
+  font-size: 12px;
+}
+.notif-when {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #4f5b70;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.notif-item.tone-urgent .notif-when {
+  color: #b4231f;
+  font-weight: 600;
+}
+.notif-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: #082d53;
+}
+.notif-empty {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  margin: 0;
+  padding: 32px 16px;
+  color: #126245;
+  text-align: center;
+}
+.notif-empty strong {
+  color: #19233b;
+  font-size: 14px;
+}
+.notif-empty small {
+  color: #4f5b70;
+  font-size: 12px;
+}
+.notif-foot {
+  padding: 8px;
+  border-top: 1px solid #e2e5ee;
+  background: #fafbfd;
+}
+.notif-foot button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  height: 34px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #4f5b70;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.notif-foot button:hover {
+  background: #f1f3f7;
+  color: #19233b;
+}
+
+/* Phone: a full-width sheet under the top bar */
+@media (max-width: 720px) {
+  .notif-panel {
+    position: fixed;
+    top: 64px;
+    right: 10px;
+    left: 10px;
+    width: auto;
+    max-height: calc(100dvh - 150px);
+  }
+  .notif-item {
+    padding: 11px 8px;
+  }
+}
+
+/* Clients: project value reads as blue information like on other pages */
+.finance-workspace .local-main .client-metrics > .office-metric:nth-child(2) {
+  --tile: var(--tile-blue);
+  --tile-edge: var(--tile-blue-edge);
+  --tile-ink: var(--tile-blue-ink);
+}
+.finance-workspace .local-main .client-directory-head {
+  background: var(--surface-head);
+}
+.finance-workspace .local-main .client-directory-head > * {
+  color: var(--type-muted);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+/* ---------- Project rows open the project ---------- */
+.finance-workspace .local-main .local-project-record.is-clickable {
+  cursor: pointer;
+}
+.finance-workspace .local-main .local-project-record.is-clickable:hover {
+  background: #f7f6fd;
+}
+
+/* ---------- Project detail ---------- */
+.local-project-detail .project-detail-kpis {
+  gap: 10px;
+  overflow: visible;
+  border: 0;
+  background: transparent;
+}
+.local-project-detail .project-detail-kpis > article {
+  border: 1px solid var(--tile-edge, #e2e5ee);
+  border-radius: 14px;
+  background: var(--tile, #fff);
+}
+.local-project-detail .project-detail-kpis > article.tone-blue {
+  --tile: #edf3ff;
+  --tile-edge: #cbdcf8;
+  --tile-ink: #1d5fbf;
+}
+.local-project-detail .project-detail-kpis > article.tone-green {
+  --tile: #ecf8f1;
+  --tile-edge: #c9ead8;
+  --tile-ink: #126245;
+}
+.local-project-detail .project-detail-kpis > article.tone-amber {
+  --tile: #fff5e6;
+  --tile-edge: #f2dcb4;
+  --tile-ink: #8a5300;
+}
+.local-project-detail .project-detail-kpis > article.tone-red {
+  --tile: #fdeeee;
+  --tile-edge: #f4cfcd;
+  --tile-ink: #b4231f;
+}
+.local-project-detail .project-detail-kpis > article strong {
+  color: var(--tile-ink) !important;
+}
+.local-project-detail .project-detail-meter {
+  background: rgba(18, 98, 69, 0.12);
+}
+
+/* Vertical timeline */
+.project-activity {
+  margin: 16px 20px 0;
+  padding: 16px 18px 8px;
+  border: 1px solid #e2e5ee;
+  border-radius: 16px;
+  background: #fff;
+}
+.project-activity > header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+  margin-bottom: 10px;
+}
+.project-activity > header strong {
+  color: #19233b;
+  font-size: 16px;
+  font-weight: 700;
+}
+.project-activity > header span {
+  color: #4f5b70;
+  font-size: 12px;
+}
+.project-activity ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.project-activity-item {
+  position: relative;
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr);
+  gap: 12px;
+  padding-bottom: 14px;
+}
+/* the rail that joins the icons */
+.project-activity-item::before {
+  content: '';
+  position: absolute;
+  top: 30px;
+  bottom: 0;
+  left: 14px;
+  width: 2px;
+  border-radius: 2px;
+  background: #e2e5ee;
+}
+.project-activity-item:last-child::before {
+  display: none;
+}
+.project-activity-item.is-future::before {
+  background: repeating-linear-gradient(#e2e5ee 0 4px, transparent 4px 8px);
+}
+.project-activity-icon {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 2px solid #fff;
+  border-radius: 999px;
+  box-shadow: 0 0 0 1px currentColor inset;
+}
+.kind-project .project-activity-icon {
+  background: #f2f6fa;
+  color: #082d53;
+}
+.kind-invoice .project-activity-icon {
+  background: #edf3ff;
+  color: #1d5fbf;
+}
+.kind-payment .project-activity-icon,
+.kind-task.is-done .project-activity-icon {
+  background: #ecf8f1;
+  color: #126245;
+}
+.kind-task .project-activity-icon {
+  background: #fff5e6;
+  color: #8a5300;
+}
+.kind-task.is-late .project-activity-icon {
+  background: #fdeeee;
+  color: #b4231f;
+}
+.project-activity-body {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  padding-top: 4px;
+}
+.project-activity-line {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.project-activity-line strong {
+  overflow: hidden;
+  color: #19233b;
+  font-size: 14px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.is-done .project-activity-line strong {
+  color: #4f5b70;
+}
+.kind-task.is-done .project-activity-line strong {
+  text-decoration: line-through;
+}
+.project-activity-line b {
+  flex: none;
+  color: #19233b;
+  font-size: 14px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.kind-payment .project-activity-line b {
+  color: #126245;
+}
+.project-activity-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  color: #4f5b70;
+  font-size: 12px;
+}
+.project-activity-meta time {
+  font-weight: 600;
+}
+.is-late .project-activity-meta span {
+  color: #b4231f;
+  font-weight: 600;
+}
+.project-activity-meta .office-pill {
+  height: 22px !important;
+  min-height: 22px !important;
+  padding: 0 8px !important;
+  font-size: 12px;
+}
+.project-activity-today {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 14px;
+  color: #082d53;
+  font-size: 12px;
+  font-weight: 700;
+}
+.project-activity-today::before,
+.project-activity-today::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: #e6edf5;
+}
+.project-activity-today::before {
+  flex: none;
+  width: 22px;
+}
+.project-activity-note {
+  margin: 0 0 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #f5f6fa;
+  color: #4f5b70;
+  font-size: 12px;
+}
+
+@media (max-width: 720px) {
+  .local-project-detail .project-detail-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    margin: 14px 14px 0;
+  }
+  .project-activity {
+    margin: 14px 14px 0;
+    padding: 14px 14px 6px;
+  }
+  .project-activity-line {
+    flex-wrap: wrap;
+    gap: 2px 10px;
+  }
+}
+
+/* Phone: "Needs attention" reads as a list, one item per row */
+@media (max-width: 720px) {
+  .finance-workspace .local-main .dash-attention-list {
+    grid-template-columns: minmax(0, 1fr) !important;
+    gap: 8px;
+  }
+  .finance-workspace .local-main .dash-attention-list > * {
+    min-height: 0;
+  }
+}
+
+/* ---------- Icon summary tiles (Leads, To-do, Attention, Posts, Website care) ---------- */
+.finance-workspace
+  .local-main
+  :is(
+    .agent-lead-metrics,
+    .office-todo-summary,
+    .attention-summary,
+    .office-post-summary,
+    .website-care-kpis
+  )
+  > article {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 0;
+  padding: 16px 18px;
+  border-radius: 14px;
+}
+.finance-workspace
+  .local-main
+  :is(
+    .agent-lead-metrics,
+    .office-todo-summary,
+    .attention-summary,
+    .office-post-summary,
+    .website-care-kpis
+  )
+  > article
+  > :is(span:first-child, svg:first-child) {
+  box-sizing: border-box;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 1px solid var(--tile-edge, #e2e5ee);
+  border-radius: 12px;
+  background: #fff;
+  color: var(--tile-ink, #19233b);
+  box-shadow: 0 1px 2px rgba(25, 35, 59, 0.06);
+}
+.finance-workspace .local-main .attention-summary > article > svg:first-child {
+  padding: 10px;
+}
+.finance-workspace
+  .local-main
+  :is(
+    .agent-lead-metrics,
+    .office-todo-summary,
+    .attention-summary,
+    .office-post-summary,
+    .website-care-kpis
+  )
+  > article
+  :is(small) {
+  color: #4f5b70;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.finance-workspace
+  .local-main
+  :is(
+    .agent-lead-metrics,
+    .office-todo-summary,
+    .attention-summary,
+    .office-post-summary,
+    .website-care-kpis
+  )
+  > article
+  strong {
+  display: block;
+  margin-top: 2px;
+  color: var(--tile-ink, #19233b) !important;
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.15;
+}
+
+/* ---------- Attention: health cards ---------- */
+.finance-workspace .local-main .operations-health > button {
+  border-radius: 14px;
+  transition:
+    box-shadow 0.15s,
+    transform 0.15s;
+}
+.finance-workspace .local-main .operations-health > button:hover {
+  box-shadow: var(--surface-card-shadow);
+  transform: translateY(-1px);
+}
+.finance-workspace .local-main .operations-health small {
+  color: #4f5b70;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.finance-workspace .local-main .operations-health strong {
+  color: #19233b;
+  font-size: 14px;
+}
+.finance-workspace .local-main .operations-health em {
+  color: #4f5b70;
+  font-size: 12px;
+  font-style: normal;
+}
+
+/* ---------- To-do ---------- */
+.finance-workspace .local-main .office-todo-check {
+  width: 22px;
+  height: 22px;
+  border: 1.5px solid #b9c0cf;
+  border-radius: 7px;
+  background: #fff;
+  transition:
+    border-color 0.15s,
+    background 0.15s;
+}
+.finance-workspace .local-main .office-todo-check:hover {
+  border-color: #082d53;
+  background: #f2f6fa;
+}
+.finance-workspace .local-main .office-todo-priority {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 10px;
+  border: 1px solid var(--pill-gray-edge);
+  border-radius: 999px;
+  background: var(--pill-gray-bg);
+  color: var(--pill-gray-ink);
+  font-size: 12px;
+  font-weight: 600;
+}
+.finance-workspace .local-main .office-todo-priority.high {
+  border-color: var(--pill-red-edge);
+  background: var(--pill-red-bg);
+  color: var(--pill-red-ink);
+}
+.finance-workspace .local-main .office-todo-priority.medium {
+  border-color: var(--pill-amber-edge);
+  background: var(--pill-amber-bg);
+  color: var(--pill-amber-ink);
+}
+
+/* ---------- Calendar: quieter "today", clearer date ---------- */
+.finance-workspace .local-main .office-calendar-day.is-today {
+  outline: 0;
+  box-shadow: none;
+  background: #f7f6fd;
+}
+.finance-workspace .local-main .office-calendar-day.is-today .office-calendar-date-hit b {
+  display: inline-grid;
+  place-items: center;
+  min-width: 26px;
+  height: 26px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: #082d53;
+  color: #fff;
+}
+
+/* ---------- Cards lift slightly on hover ---------- */
+.finance-workspace .local-main :is(.agent-lead-card, .team-member-card, .office-team-card) {
+  transition:
+    box-shadow 0.15s,
+    transform 0.15s,
+    border-color 0.15s;
+}
+.finance-workspace .local-main :is(.agent-lead-card, .team-member-card, .office-team-card):hover {
+  border-color: #e6edf5;
+  box-shadow: 0 8px 20px rgba(25, 35, 59, 0.08);
+  transform: translateY(-1px);
+}
+@media (prefers-reduced-motion: reduce) {
+  .finance-workspace .local-main * {
+    transition: none !important;
+  }
+}
+.finance-workspace .local-main .operations-health :is(strong, em) {
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+}

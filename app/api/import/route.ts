@@ -33,7 +33,7 @@ export async function POST(request: Request) {
       throw new Error(
         error.code === '23505'
           ? 'A row was already imported. Nothing in this batch was saved.'
-          : error.message,
+          : (console.error('import_projects failed', error), 'Unable to import these rows.'),
       );
     return NextResponse.json({ count: data });
   } catch (error) {

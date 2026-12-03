@@ -24,5 +24,12 @@ export default async function LocalPage({
   } = await db.auth.getUser();
   if (!user?.email) redirect('/login');
   if (isSessionExpired(user.last_sign_in_at)) redirect('/login?error=session-expired');
+  // Only active workspace members may open the workspace.
+  const { data: profile } = await db
+    .from('profiles')
+    .select('active')
+    .eq('id', user.id)
+    .maybeSingle();
+  if (!profile?.active) redirect('/login?error=membership');
   return <LocalCloudWorkspace />;
 }
