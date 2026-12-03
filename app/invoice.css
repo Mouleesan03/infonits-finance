@@ -327,12 +327,6 @@
     grid-template-columns: 1fr;
     gap: 18px;
   }
-  .inv-items th:nth-child(2),
-  .inv-items td:nth-child(2),
-  .inv-items th:nth-child(3),
-  .inv-items td:nth-child(3) {
-    display: none;
-  }
 }
 .invoice-preview-modal .inv-items th {
   background: transparent;
@@ -355,4 +349,103 @@
 .invoice-preview-modal .inv-sheet * {
   font-feature-settings: normal;
   font-variant-numeric: normal;
+}
+
+/* Tech type: Geist for text, Geist Mono for numbers, dates and codes (same files as the PDF) */
+@font-face {
+  font-family: 'Geist Invoice';
+  src: url('/fonts/Geist-Regular.ttf') format('truetype');
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Geist Invoice';
+  src: url('/fonts/Geist-SemiBold.ttf') format('truetype');
+  font-weight: 600 700;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Geist Mono Invoice';
+  src: url('/fonts/GeistMono-Regular.ttf') format('truetype');
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Geist Mono Invoice';
+  src: url('/fonts/GeistMono-SemiBold.ttf') format('truetype');
+  font-weight: 600 700;
+  font-display: swap;
+}
+.invoice-preview-modal .inv-sheet,
+.invoice-preview-modal .inv-sheet * {
+  font-family: 'Geist Invoice', var(--font-sans), sans-serif;
+}
+.invoice-preview-modal
+  .inv-sheet
+  :is(
+    span,
+    .inv-head strong,
+    .inv-band b,
+    .inv-band-amount strong,
+    .inv-items td b,
+    .inv-index,
+    .inv-totals dd,
+    .inv-payment b,
+    .inv-bank p,
+    .inv-foot span
+  ),
+.invoice-preview-modal .inv-sheet .inv-items th {
+  font-family: 'Geist Mono Invoice', ui-monospace, monospace;
+}
+.invoice-preview-modal .inv-sheet span,
+.invoice-preview-modal .inv-items th {
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+}
+.invoice-preview-modal .inv-head > div strong {
+  font-size: 23px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+.invoice-preview-modal .inv-band-amount strong {
+  letter-spacing: -0.02em;
+}
+.invoice-preview-modal .inv-items th:first-child,
+.invoice-preview-modal .inv-items td.inv-index {
+  width: 40px;
+  color: var(--inv-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+.invoice-preview-modal .inv-items th:nth-child(2),
+.invoice-preview-modal .inv-items td:nth-child(2) {
+  padding-left: 4px;
+  text-align: left;
+}
+.invoice-preview-modal .inv-items th:last-child,
+.invoice-preview-modal .inv-items td:last-child {
+  padding-right: 6px;
+  text-align: right;
+}
+.invoice-preview-modal .inv-items tbody tr:nth-child(even) td {
+  background: #f7f9fc;
+}
+.invoice-preview-modal .inv-totals > .inv-total {
+  margin-top: 8px;
+  padding: 12px 14px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--inv-accent);
+  box-shadow: inset 4px 0 0 var(--inv-orange);
+}
+.invoice-preview-modal .inv-totals > .inv-total dt {
+  color: #c9d6e5;
+  font-family: 'Geist Mono Invoice', ui-monospace, monospace;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.invoice-preview-modal .inv-totals > .inv-total dd {
+  color: #fff;
 }

@@ -1,0 +1,61 @@
+/*
+ * Hand-written dark mode touches that the generated dark.css cannot infer.
+ */
+html[data-theme='dark'] body,
+html[data-theme='dark'] .local-app,
+html[data-theme='dark'] .finance-workspace {
+  background: var(--c-bg);
+  color: var(--c-ink);
+}
+
+/* Navy logo turns white on the dark sidebar; the orange dot stays orange. */
+html[data-theme='dark'] .local-brand img {
+  filter: brightness(0) invert(1);
+}
+
+/* Native controls (date pickers, scrollbars) follow the theme. */
+html[data-theme='dark'] :is(input, select, textarea) {
+  color-scheme: dark;
+}
+
+/* The invoice is paper: it stays white in dark mode, like a printed page. */
+html[data-theme='dark'] .invoice-preview-modal {
+  background: var(--c-surface);
+}
+html[data-theme='dark'] .invoice-preview-modal > .inv-sheet {
+  color-scheme: light;
+  border-color: transparent;
+}
+
+/* The page title bar is plain; an older gradient rule must not come back in dark. */
+html[data-theme='dark'] .finance-workspace .local-main .local-titlebar {
+  border: 0 !important;
+  background: none !important;
+  box-shadow: none !important;
+}
+
+/* Invoice paper keeps print colours even when generic table rules go dark. */
+html[data-theme='dark'] .inv-sheet,
+html[data-theme='dark'] .inv-sheet :is(td, th, tr, strong, b, p, dd, dt, h1, h2, h3) {
+  border-color: var(--inv-line, #e3e8ef);
+  color: var(--inv-ink, #0d2237);
+}
+html[data-theme='dark'] .inv-sheet :is(small, .inv-index, th) {
+  color: var(--inv-muted, #5d6a82);
+}
+html[data-theme='dark'] .inv-sheet .inv-items td {
+  background: transparent;
+}
+html[data-theme='dark'] .invoice-preview-modal .inv-items tbody tr:nth-child(even) td {
+  background: #f7f9fc;
+}
+html[data-theme='dark'] .invoice-preview-modal .inv-totals > .inv-total dt {
+  color: #c9d6e5;
+}
+html[data-theme='dark'] .invoice-preview-modal .inv-totals > .inv-total dd {
+  color: #fff;
+}
+html[data-theme='dark'] .inv-sheet .inv-items :is(td, th) {
+  border-left: 0;
+  border-right: 0;
+}

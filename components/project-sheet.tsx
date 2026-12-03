@@ -14,8 +14,7 @@ import {
   Wallet,
 } from 'lucide-react';
 import { DescriptionAssistant } from './ui/description-assistant';
-import { formatMoney } from '@/lib/format';
-import { formatWorkspaceMonth } from '@/lib/workspace-date';
+import { formatDate, formatMoney } from '@/lib/format';
 
 /** Form values for adding or editing a project. Numbers stay as text while typing. */
 export type ProjectDraft = {
@@ -31,8 +30,10 @@ export type ProjectDraft = {
   workDue: string;
   workPaid: string;
   recurring: boolean;
-  /** YYYY-MM; empty means "the month being viewed". */
-  startMonth: string;
+  /** YYYY-MM-DD; empty means the default start date. */
+  startDate: string;
+  /** YYYY-MM-DD deadline or planned finish; optional. */
+  endDate: string;
 };
 
 /** Parsed, validated values ready to save on a project row. */
@@ -49,7 +50,10 @@ export type ProjectValues = {
   workDue: number;
   workPaid: number;
   recurring: boolean;
+  /** Start date (YYYY-MM-DD). */
+  createdAt: string;
   startMonth: string;
+  endDate?: string;
 };
 
 export const emptyProjectDraft: ProjectDraft = {
@@ -65,7 +69,8 @@ export const emptyProjectDraft: ProjectDraft = {
   workDue: '',
   workPaid: '',
   recurring: false,
-  startMonth: '',
+  startDate: '',
+  endDate: '',
 };
 
 type ClientOption = { id: string; name: string; company: string };
@@ -102,7 +107,7 @@ const amount = (text: string) => (text.trim() === '' ? 0 : Number(text));
 /** Checks the draft and returns the values to save, or the first problem to show. */
 export function parseProjectDraft(
   draft: ProjectDraft,
-  defaultMonth: string,
+  defaultStartDate: string,
 ): { values: ProjectValues } | { error: string } {
   const project = draft.project.trim();
   if (!project) return { error: 'Add a project name.' };
@@ -121,6 +126,9 @@ export function parseProjectDraft(
   const exchangeRate = draft.currency === 'LKR' ? 1 : Number(draft.exchangeRate);
   if (!Number.isFinite(exchangeRate) || exchangeRate <= 0)
     return { error: 'Add the exchange rate to LKR.' };
+  const startDate = draft.startDate || defaultStartDate;
+  if (draft.endDate && draft.endDate < startDate)
+    return { error: 'The end date cannot be before the start date.' };
   return {
     values: {
       project,
@@ -131,7 +139,9 @@ export function parseProjectDraft(
       exchangeRate,
       ...numbers,
       recurring: draft.recurring,
-      startMonth: draft.startMonth || defaultMonth,
+      createdAt: startDate,
+      startMonth: startDate.slice(0, 7),
+      endDate: draft.endDate || undefined,
     },
   };
 }
@@ -143,7 +153,7 @@ export function ProjectSheet({
   clients,
   currencies,
   rates,
-  defaultMonth,
+  defaultStartDate,
   invoiceReceivedLkr = 0,
   onSubmit,
   onCancel,
@@ -154,7 +164,8 @@ export function ProjectSheet({
   clients: ClientOption[];
   currencies: string[];
   rates: Record<string, number>;
-  defaultMonth: string;
+  /** Start date used when the field is left empty (YYYY-MM-DD). */
+  defaultStartDate: string;
   /** Edit only: money already received through paid invoices, in LKR. */
   invoiceReceivedLkr?: number;
   onSubmit: (values: ProjectValues) => void;
@@ -189,7 +200,7 @@ export function ProjectSheet({
 
   function submit(event: React.FormEvent) {
     event.preventDefault();
-    const result = parseProjectDraft(draft, defaultMonth);
+    const result = parseProjectDraft(draft, defaultStartDate);
     if ('error' in result) setError(result.error);
     else onSubmit(result.values);
   }
@@ -310,18 +321,30 @@ export function ProjectSheet({
               </div>
 
               <label>
-                <span>Start month</span>
+                <span>Start date</span>
                 <input
-                  type="month"
-                  value={draft.startMonth || defaultMonth}
-                  onChange={(event) => set({ startMonth: event.target.value })}
+                  type="date"
+                  value={draft.startDate || defaultStartDate}
+                  onChange={(event) => set({ startDate: event.target.value })}
                 />
               </label>
-              <div className="ps-hint-cell">
+              <label>
+                <span>
+                  {draft.recurring ? 'End date' : 'Deadline'} <small>optional</small>
+                </span>
+                <input
+                  type="date"
+                  value={draft.endDate}
+                  min={draft.startDate || defaultStartDate}
+                  onChange={(event) => set({ endDate: event.target.value })}
+                  aria-invalid={error === 'The end date cannot be before the start date.'}
+                />
+              </label>
+              <p className="ps-hint-cell ps-wide">
                 {draft.phase.trim()
-                  ? 'Each phase is its own project with its own value, invoices and payments.'
-                  : 'Big job in stages? Add each stage as a phase with the same project name.'}
-              </div>
+                  ? 'Each phase is its own project with its own value, invoices and payments. Start and deadline show on the calendar.'
+                  : 'Start and deadline show on the calendar. Big job in stages? Add each stage as a phase with the same project name.'}
+              </p>
 
               <label className="ps-wide">
                 <span>Description</span>
@@ -480,7 +503,8 @@ export function ProjectSheet({
                 client ? client.company.trim() || client.name : 'No client',
                 draft.phase.trim(),
                 draft.recurring ? 'Monthly' : 'One-time',
-                formatWorkspaceMonth(draft.startMonth || defaultMonth),
+                formatDate(draft.startDate || defaultStartDate) +
+                  (draft.endDate ? ` → ${formatDate(draft.endDate)}` : ''),
               ]
                 .filter(Boolean)
                 .join(' · ')}

@@ -65,6 +65,13 @@ import { ConfirmDialog } from './ui/confirm-dialog';
 import { DescriptionAssistant } from './ui/description-assistant';
 import { formatWorkspaceMonth, workspaceToday as today } from '@/lib/workspace-date';
 import { projectValueAfterDiscount } from '@/lib/local-project-finance';
+import { type InvoiceLine } from '@/lib/invoice-lines';
+import {
+  CalendarBoard,
+  type CalendarItem,
+  type CalendarKind,
+  type CalendarSpan,
+} from './calendar-board';
 import {
   advanceRecurringDate,
   recurringFrequencies,
@@ -107,6 +114,9 @@ type ProjectRef = {
   workDue: number;
   workPaid: number;
   status: string;
+  createdAt?: string;
+  endDate?: string;
+  completedMonth?: string;
 };
 type OperatingExpense = {
   id: string;
@@ -124,6 +134,8 @@ type SalesDocument = {
   number: string;
   clientId: string;
   projectId: string;
+  /** Set when the invoice covers more than one project; amount is their total. */
+  items?: InvoiceLine[];
   issueDate: string;
   serviceMonth?: string;
   dueDate: string;
@@ -231,6 +243,7 @@ type WorkspaceUser = {
   access: string;
   status: 'Active' | 'Inactive';
 };
+type DraftLine = { id: string; projectId: string; description: string; amount: string };
 type CalendarEvent = {
   id: string;
   title: string;
@@ -667,6 +680,9 @@ export function LocalOfficeModule({
         items={store.events}
         documents={store.documents}
         renewals={store.renewals}
+        payments={store.payments}
+        projects={projects}
+        clients={clients}
         formOpen={formOpen}
         setFormOpen={setFormOpen}
         onChange={(items) => update('events', items)}
@@ -1134,6 +1150,7 @@ function SalesDocuments({
           : '',
       includeBankDetails: kind === 'Invoice' && (invoiceDefaults?.includeBankDetails ?? false),
       bankDetails: kind === 'Invoice' ? (invoiceDefaults?.bankDetails ?? '') : '',
+      extraLines: [] as DraftLine[],
     };
   }
 
@@ -1165,6 +1182,72 @@ function SalesDocuments({
   const names = new Map(clients.map((client) => [client.id, clientLabel(client)]));
   const clientDetails = new Map(clients.map((client) => [client.id, client]));
   const projectNames = new Map(projects.map((project) => [project.id, project.project]));
+
+  function draftFromDocument(item: SalesDocument) {
+    const [firstLine, ...otherLines] = item.items?.length ? item.items : [];
+    return {
+      clientId: item.clientId,
+      projectId: item.projectId,
+      issueDate: item.issueDate,
+      serviceMonth: item.serviceMonth ?? '',
+      dueDate: item.dueDate,
+      amount: String(firstLine ? firstLine.amount : item.amount),
+      currency: item.currency,
+      status: item.status,
+      taxRate: String(item.taxRate ?? 0),
+      discount: String(item.discount ?? 0),
+      advance: String(item.advance ?? 0),
+      description: firstLine ? firstLine.description : (item.description ?? ''),
+      notes: item.notes ?? '',
+      includeBankDetails: item.includeBankDetails ?? false,
+      bankDetails: item.bankDetails ?? '',
+      extraLines: otherLines.map((line) => ({
+        id: line.id,
+        projectId: line.projectId,
+        description: line.description,
+        amount: String(line.amount),
+      })),
+    };
+  }
+
+  function addInvoiceLine(projectId = '') {
+    const project = projects.find((item) => item.id === projectId);
+    setDraft((current) => ({
+      ...current,
+      extraLines: [
+        ...current.extraLines,
+        {
+          id: crypto.randomUUID(),
+          projectId,
+          description: project?.note ?? '',
+          amount: project ? String(Math.max(0, project.value - (project.discount ?? 0))) : '',
+        },
+      ],
+    }));
+  }
+  function updateInvoiceLine(id: string, patch: Partial<DraftLine>) {
+    setDraft((current) => ({
+      ...current,
+      extraLines: current.extraLines.map((line) => {
+        if (line.id !== id) return line;
+        const next = { ...line, ...patch };
+        if (patch.projectId !== undefined) {
+          const project = projects.find((item) => item.id === patch.projectId);
+          if (project) {
+            next.description = project.note ?? next.description;
+            next.amount = String(Math.max(0, project.value - (project.discount ?? 0)));
+          }
+        }
+        return next;
+      }),
+    }));
+  }
+  function removeInvoiceLine(id: string) {
+    setDraft((current) => ({
+      ...current,
+      extraLines: current.extraLines.filter((line) => line.id !== id),
+    }));
+  }
 
   function applyProject(projectId: string) {
     const project = projects.find((item) => item.id === projectId);
@@ -1204,23 +1287,7 @@ function SalesDocuments({
     const editItem = items.find((item) => item.id === editId);
     const viewItem = items.find((item) => item.id === viewId);
     if (editItem) {
-      setDraft({
-        clientId: editItem.clientId,
-        projectId: editItem.projectId,
-        issueDate: editItem.issueDate,
-        serviceMonth: editItem.serviceMonth ?? '',
-        dueDate: editItem.dueDate,
-        amount: String(editItem.amount),
-        currency: editItem.currency,
-        status: editItem.status,
-        taxRate: String(editItem.taxRate ?? 0),
-        discount: String(editItem.discount ?? 0),
-        advance: String(editItem.advance ?? 0),
-        description: editItem.description ?? '',
-        notes: editItem.notes ?? '',
-        includeBankDetails: editItem.includeBankDetails ?? false,
-        bankDetails: editItem.bankDetails ?? '',
-      });
+      setDraft(draftFromDocument(editItem));
       setEditingId(editItem.id);
       setFormOpen(true);
     }
@@ -1280,8 +1347,32 @@ function SalesDocuments({
 
   function submit(event: React.FormEvent) {
     event.preventDefault();
-    const amount = Number(draft.amount);
-    if (!draft.clientId || !draft.issueDate || !Number.isFinite(amount) || amount <= 0) return;
+    const firstAmount = Number(draft.amount);
+    const extraLines = draft.extraLines
+      .map((line) => ({ ...line, value: Number(line.amount) }))
+      .filter((line) => line.projectId || line.value > 0);
+    if (extraLines.some((line) => !Number.isFinite(line.value) || line.value <= 0)) return;
+    const amount = firstAmount + extraLines.reduce((sum, line) => sum + line.value, 0);
+    if (!draft.clientId || !draft.issueDate || !Number.isFinite(firstAmount) || firstAmount <= 0)
+      return;
+    const lineItems: InvoiceLine[] | undefined = extraLines.length
+      ? [
+          {
+            id: 'line-1',
+            projectId: draft.projectId,
+            title: projectNames.get(draft.projectId) ?? 'Professional services',
+            description: draft.description.trim(),
+            amount: firstAmount,
+          },
+          ...extraLines.map((line) => ({
+            id: line.id,
+            projectId: line.projectId,
+            title: projectNames.get(line.projectId) ?? 'Additional services',
+            description: line.description.trim(),
+            amount: line.value,
+          })),
+        ]
+      : undefined;
     const existing = items.find((item) => item.id === editingId);
     const nextDocument: SalesDocument = {
       ...existing,
@@ -1290,6 +1381,7 @@ function SalesDocuments({
       number: existing?.number ?? nextNumber(kind, allItems),
       clientId: draft.clientId,
       projectId: draft.projectId,
+      items: lineItems,
       issueDate: draft.issueDate,
       serviceMonth:
         kind === 'Invoice' && /^\d{4}-(0[1-9]|1[0-2])$/.test(draft.serviceMonth)
@@ -1388,23 +1480,7 @@ function SalesDocuments({
   }
 
   function editDocument(item: SalesDocument) {
-    setDraft({
-      clientId: item.clientId,
-      projectId: item.projectId,
-      issueDate: item.issueDate,
-      serviceMonth: item.serviceMonth ?? '',
-      dueDate: item.dueDate,
-      amount: String(item.amount),
-      currency: item.currency,
-      status: item.status,
-      taxRate: String(item.taxRate ?? 0),
-      discount: String(item.discount ?? 0),
-      advance: String(item.advance ?? 0),
-      description: item.description ?? '',
-      notes: item.notes ?? '',
-      includeBankDetails: item.includeBankDetails ?? false,
-      bankDetails: item.bankDetails ?? '',
-    });
+    setDraft(draftFromDocument(item));
     setEditingId(item.id);
     setFormOpen(true);
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -1885,7 +1961,11 @@ function SalesDocuments({
                   </select>
                 </label>
                 <label>
-                  <span>Amount *</span>
+                  <span>
+                    {draft.extraLines.length
+                      ? `Amount · ${projectNames.get(draft.projectId) ?? 'first line'} *`
+                      : 'Amount *'}
+                  </span>
                   <input
                     required
                     type="number"
@@ -1909,6 +1989,93 @@ function SalesDocuments({
                     onChange={(description) => setDraft({ ...draft, description })}
                   />
                 </label>
+                {kind === 'Invoice' && (
+                  <div className="wide inv-lines-editor">
+                    {draft.extraLines.map((line, index) => (
+                      <div className="inv-line-row" key={line.id}>
+                        <span className="inv-line-number">{index + 2}</span>
+                        <label>
+                          <span>Project</span>
+                          <select
+                            value={line.projectId}
+                            onChange={(event) =>
+                              updateInvoiceLine(line.id, { projectId: event.target.value })
+                            }
+                          >
+                            <option value="">Other work</option>
+                            {projects
+                              .filter(
+                                (project) =>
+                                  !draft.clientId ||
+                                  !project.clientId ||
+                                  project.clientId === draft.clientId,
+                              )
+                              .map((project) => (
+                                <option key={project.id} value={project.id}>
+                                  {project.project}
+                                </option>
+                              ))}
+                          </select>
+                        </label>
+                        <label>
+                          <span>Amount</span>
+                          <input
+                            type="number"
+                            min="0"
+                            step="0.01"
+                            value={line.amount}
+                            onChange={(event) =>
+                              updateInvoiceLine(line.id, { amount: event.target.value })
+                            }
+                          />
+                        </label>
+                        <button
+                          type="button"
+                          className="inv-line-remove"
+                          aria-label={`Remove line ${index + 2}`}
+                          onClick={() => removeInvoiceLine(line.id)}
+                        >
+                          <X size={15} />
+                        </button>
+                        <label className="inv-line-description">
+                          <span>Description</span>
+                          <input
+                            value={line.description}
+                            onChange={(event) =>
+                              updateInvoiceLine(line.id, { description: event.target.value })
+                            }
+                            placeholder="What this line covers"
+                          />
+                        </label>
+                      </div>
+                    ))}
+                    <div className="inv-lines-foot">
+                      <button
+                        type="button"
+                        className="button button-outline inv-line-add"
+                        onClick={() => addInvoiceLine()}
+                      >
+                        <Plus size={15} /> Add another project
+                      </button>
+                      {draft.extraLines.length > 0 && (
+                        <p>
+                          Subtotal ·{' '}
+                          <strong>
+                            {formatMoney(
+                              (Number(draft.amount) || 0) +
+                                draft.extraLines.reduce(
+                                  (sum, line) => sum + (Number(line.amount) || 0),
+                                  0,
+                                ),
+                              draft.currency,
+                            )}
+                          </strong>{' '}
+                          across {draft.extraLines.length + 1} lines
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                )}
               </div>
             </fieldset>
             {kind === 'Invoice' && (
@@ -2577,8 +2744,9 @@ const invoiceTheme = {
   paper: '#ffffff',
 };
 
-/** Inter for the PDF, so the download uses the same font as the preview. Loaded once. */
-let invoiceFontCache: Promise<{ regular: string; bold: string } | null> | null = null;
+/** Geist and Geist Mono for the PDF, so the download matches the preview. Loaded once. */
+type InvoiceFonts = { regular: string; bold: string; mono: string; monoBold: string };
+let invoiceFontCache: Promise<InvoiceFonts | null> | null = null;
 async function fontFileBase64(path: string) {
   const response = await fetch(path);
   if (!response.ok) throw new Error(`Font ${path} returned ${response.status}`);
@@ -2591,15 +2759,28 @@ async function fontFileBase64(path: string) {
 }
 function loadInvoiceFonts() {
   invoiceFontCache ??= Promise.all([
-    fontFileBase64('/fonts/Inter-Regular.ttf'),
-    fontFileBase64('/fonts/Inter-Bold.ttf'),
+    fontFileBase64('/fonts/Geist-Regular.ttf'),
+    fontFileBase64('/fonts/Geist-SemiBold.ttf'),
+    fontFileBase64('/fonts/GeistMono-Regular.ttf'),
+    fontFileBase64('/fonts/GeistMono-SemiBold.ttf'),
   ])
-    .then(([regular, bold]) => ({ regular, bold }))
+    .then(([regular, bold, mono, monoBold]) => ({ regular, bold, mono, monoBold }))
     .catch(() => {
       invoiceFontCache = null; // try again next time
       return null;
     });
   return invoiceFontCache;
+}
+
+/** The rows an invoice prints: one per project, or a single row for older invoices. */
+function invoiceLines(item: SalesDocument, project: string) {
+  if (item.items && item.items.length > 1)
+    return item.items.map((line) => ({
+      title: line.title || project,
+      description: line.description,
+      amount: line.amount,
+    }));
+  return [{ title: project, description: item.description ?? '', amount: item.amount }];
 }
 
 function invoiceStatusColors(status: string) {
@@ -2651,17 +2832,30 @@ export async function createInvoicePdf(
   const statusColors = invoiceStatusColors(item.status);
   const { dots, orange, orangeInk } = invoiceTheme;
   let family = 'helvetica';
-  const inter = await loadInvoiceFonts();
-  if (inter) {
-    pdf.addFileToVFS('Inter-Regular.ttf', inter.regular);
-    pdf.addFont('Inter-Regular.ttf', 'Inter', 'normal');
-    pdf.addFileToVFS('Inter-Bold.ttf', inter.bold);
-    pdf.addFont('Inter-Bold.ttf', 'Inter', 'bold');
-    family = 'Inter';
+  let monoFamily = 'courier';
+  const fonts = await loadInvoiceFonts();
+  if (fonts) {
+    pdf.addFileToVFS('Geist-Regular.ttf', fonts.regular);
+    pdf.addFont('Geist-Regular.ttf', 'Geist', 'normal');
+    pdf.addFileToVFS('Geist-SemiBold.ttf', fonts.bold);
+    pdf.addFont('Geist-SemiBold.ttf', 'Geist', 'bold');
+    pdf.addFileToVFS('GeistMono-Regular.ttf', fonts.mono);
+    pdf.addFont('GeistMono-Regular.ttf', 'GeistMono', 'normal');
+    pdf.addFileToVFS('GeistMono-SemiBold.ttf', fonts.monoBold);
+    pdf.addFont('GeistMono-SemiBold.ttf', 'GeistMono', 'bold');
+    family = 'Geist';
+    monoFamily = 'GeistMono';
   }
+  const lines = invoiceLines(item, project);
 
   function font(size: number, color = ink, bold = false) {
     pdf.setFont(family, bold ? 'bold' : 'normal');
+    pdf.setFontSize(size);
+    pdf.setTextColor(color);
+  }
+  /** Numbers, dates and codes in Geist Mono for a crisp, technical feel. */
+  function mono(size: number, color = ink, bold = false) {
+    pdf.setFont(monoFamily, bold ? 'bold' : 'normal');
     pdf.setFontSize(size);
     pdf.setTextColor(color);
   }
@@ -2671,8 +2865,8 @@ export async function createInvoicePdf(
     pdf.text(text, align === 'right' ? x - width : x, y, { charSpace: spacing });
   }
   function label(text: string, x: number, y: number, align: 'left' | 'right' = 'left') {
-    font(7, muted, true);
-    spaced(text.toUpperCase(), x, y, 0.35, align);
+    mono(6.6, muted, true);
+    spaced(text.toUpperCase(), x, y, 0.4, align);
   }
   function rule(y: number, color = line) {
     pdf.setDrawColor(color);
@@ -2697,9 +2891,9 @@ export async function createInvoicePdf(
     font(22, ink, true);
     pdf.text('infonits', left, 24);
   }
-  font(8, orangeInk, true);
-  spaced('INVOICE', right, 18, 1, 'right');
-  font(17, ink, true);
+  mono(7.5, orangeInk, true);
+  spaced('INVOICE', right, 18, 1.2, 'right');
+  mono(15, ink, true);
   pdf.text(item.number, right, 26, { align: 'right' });
 
   // Summary band: amount, dates, status
@@ -2714,7 +2908,7 @@ export async function createInvoicePdf(
   pdf.setFillColor(orange);
   pdf.roundedRect(left, bandTop + 5, 1.6, 15, 0.8, 0.8, 'F');
   label(invoiceAmountLabel(item), left + 6, bandTop + 8);
-  font(17, ink, true);
+  mono(16, ink, true);
   pdf.text(invoiceCurrency(item, total), left + 6, bandTop + 17.5);
   const facts: Array<[string, string, number]> = [
     ['Issue date', formatDate(item.issueDate), 98],
@@ -2722,7 +2916,7 @@ export async function createInvoicePdf(
   ];
   facts.forEach(([title, value, x]) => {
     label(title, x, bandTop + 8);
-    font(10, ink, true);
+    mono(9.5, ink, true);
     pdf.text(value, x, bandTop + 15.5);
   });
   label('Status', right - 6, bandTop + 8, 'right');
@@ -2738,7 +2932,7 @@ export async function createInvoicePdf(
   const columns = [left, 78, 140];
   label('From', columns[0], y);
   label('Billed to', columns[1], y);
-  label('Project', columns[2], y);
+  label(lines.length > 1 ? 'Projects' : 'Project', columns[2], y);
   const fromLines = ['Jaffna, Sri Lanka', 'hello@infonits.io'];
   const toName: string[] = pdf.splitTextToSize(
     client?.company?.trim() || invoiceClientName(client),
@@ -2747,7 +2941,10 @@ export async function createInvoicePdf(
   const toLines = invoiceRecipientLines(client).flatMap(
     (text) => pdf.splitTextToSize(text, 56) as string[],
   );
-  const projectName: string[] = pdf.splitTextToSize(project, 52);
+  const projectName: string[] = pdf.splitTextToSize(
+    lines.length > 1 ? `${lines.length} projects` : project,
+    52,
+  );
   const projectLines = item.serviceMonth
     ? [`Service period: ${formatWorkspaceMonth(item.serviceMonth)}`]
     : [];
@@ -2774,40 +2971,42 @@ export async function createInvoicePdf(
     y = 28;
   }
 
-  // Line items
-  const qtyX = 128;
-  const rateX = 158;
-  label('Description', left, y);
-  label('Qty', qtyX, y, 'right');
-  label('Rate', rateX, y, 'right');
-  label('Amount', right, y, 'right');
+  // Line items: numbered rows, mono amounts, a soft band on every other row
+  const amountX = right;
+  label('#', left, y);
+  label('Description', left + 9, y);
+  label('Amount', amountX, y, 'right');
   rule(y + 3, ink);
-  y += 10;
-  font(8.5, ink);
-  pdf.text('1', qtyX, y, { align: 'right' });
-  pdf.text(invoiceCurrency(item, item.amount), rateX, y, { align: 'right' });
-  font(9, ink, true);
-  pdf.text(invoiceCurrency(item, item.amount), right, y, { align: 'right' });
-  const titleLines: string[] = pdf.splitTextToSize(project, 92);
-  font(10, ink, true);
-  for (const text of titleLines) {
-    pdf.text(text, left, y);
-    y += 4.6;
-  }
-  const descriptionLines: string[] = pdf.splitTextToSize(
-    item.description || 'Professional services',
-    92,
-  );
-  font(8.5, muted);
-  for (const text of descriptionLines) {
-    if (y > pageBottom) {
-      nextPage();
-      font(8.5, muted);
+  y += 9;
+  lines.forEach((line, index) => {
+    const titleLines: string[] = pdf.splitTextToSize(line.title, 112);
+    const descriptionLines: string[] = line.description
+      ? pdf.splitTextToSize(line.description, 112)
+      : [];
+    const rowHeight = titleLines.length * 4.6 + descriptionLines.length * 4.1 + 5;
+    if (y + rowHeight > pageBottom) nextPage();
+    if (index % 2 === 1) {
+      pdf.setFillColor('#f7f9fc');
+      pdf.rect(left - 2, y - 5, width + 4, rowHeight + 1, 'F');
     }
-    pdf.text(text, left, y);
-    y += 4.2;
-  }
-  y += 3;
+    mono(8, muted, true);
+    pdf.text(String(index + 1).padStart(2, '0'), left, y);
+    mono(9.5, ink, true);
+    pdf.text(invoiceCurrency(item, line.amount), amountX, y, { align: 'right' });
+    font(10, ink, true);
+    let rowY = y;
+    for (const text of titleLines) {
+      pdf.text(text, left + 9, rowY);
+      rowY += 4.6;
+    }
+    font(8.5, muted);
+    for (const text of descriptionLines) {
+      pdf.text(text, left + 9, rowY);
+      rowY += 4.1;
+    }
+    y = rowY + 3;
+    if (index < lines.length - 1) rule(y - 2);
+  });
   rule(y);
   y += 10;
 
@@ -2820,20 +3019,21 @@ export async function createInvoicePdf(
     const rowY = blockTop + index * 7;
     font(9, muted);
     pdf.text(title, totalsLeft, rowY);
-    font(9, ink, true);
+    mono(9, ink, true);
     pdf.text(value, right, rowY, { align: 'right' });
   });
-  const totalTop = blockTop + summary.length * 7 - 2;
-  pdf.setDrawColor(accent);
-  pdf.setLineWidth(0.6);
-  pdf.line(totalsLeft, totalTop, right, totalTop);
-  font(10, ink, true);
-  pdf.text(invoiceAmountLabel(item), totalsLeft, totalTop + 8);
-  font(14, accent, true);
-  pdf.text(invoiceCurrency(item, total), right, totalTop + 8.5, { align: 'right' });
+  const totalTop = blockTop + summary.length * 7 - 3;
+  pdf.setFillColor(accent);
+  pdf.roundedRect(totalsLeft - 4, totalTop, right - totalsLeft + 6, 13, 2.5, 2.5, 'F');
+  pdf.setFillColor(orange);
+  pdf.roundedRect(totalsLeft - 4, totalTop + 3.5, 1.4, 6, 0.7, 0.7, 'F');
+  mono(7, '#c9d6e5', true);
+  spaced(invoiceAmountLabel(item).toUpperCase(), totalsLeft, totalTop + 7.9, 0.4, 'left');
+  mono(12.5, '#ffffff', true);
+  pdf.text(invoiceCurrency(item, total), right - 2, totalTop + 8.6, { align: 'right' });
   if (item.currency !== 'LKR') {
-    font(8, muted);
-    pdf.text(`LKR equivalent ${money(lkr(total, item.exchangeRate))}`, right, totalTop + 14, {
+    mono(7.5, muted);
+    pdf.text(`≈ ${money(lkr(total, item.exchangeRate))}`, right, totalTop + 18, {
       align: 'right',
     });
   }
@@ -2852,7 +3052,7 @@ export async function createInvoicePdf(
   y += 4;
   label('Payment reference', left, y);
   y += 5.5;
-  font(9.5, ink, true);
+  mono(9.5, ink, true);
   pdf.text(item.number, left, y);
   y = Math.max(y + 8, totalTop + 20);
   if (item.includeBankDetails && item.bankDetails) {
@@ -2862,8 +3062,8 @@ export async function createInvoicePdf(
     pdf.setFillColor('#f7f8fb');
     pdf.roundedRect(left, y, width, boxHeight, 2.5, 2.5, 'F');
     label('Bank details', left + 6, y + 7);
-    font(8.5, ink);
-    pdf.text(bankLines, left + 6, y + 12.5, { lineHeightFactor: 1.45 });
+    mono(8, ink);
+    pdf.text(bankLines, left + 6, y + 12.5, { lineHeightFactor: 1.5 });
   }
 
   // Footer on every page
@@ -2873,9 +3073,9 @@ export async function createInvoicePdf(
     rule(276);
     font(9, ink, true);
     pdf.text('Thank you for your business.', left, 282);
-    font(8, muted);
-    pdf.text('hello@infonits.io  ·  www.infonits.io', right, 282, { align: 'right' });
-    if (pages > 1) pdf.text(`Page ${page} of ${pages}`, right, 287, { align: 'right' });
+    mono(7.5, muted);
+    pdf.text('hello@infonits.io  ·  infonits.io', right, 282, { align: 'right' });
+    if (pages > 1) pdf.text(`${page} / ${pages}`, right, 287, { align: 'right' });
     brandBar(294.5);
   }
   return pdf;
@@ -2901,8 +3101,8 @@ function InvoicePreview({
   project: string;
   onClose: () => void;
 }) {
-  const subtotal = item.amount;
   const total = documentTotal(item);
+  const lines = invoiceLines(item, project);
   return (
     <div className="local-modal-layer" role="presentation" onMouseDown={onClose}>
       <section
@@ -2974,8 +3174,8 @@ function InvoicePreview({
               ))}
             </div>
             <div>
-              <span>Project</span>
-              <strong>{project}</strong>
+              <span>{lines.length > 1 ? 'Projects' : 'Project'}</span>
+              <strong>{lines.length > 1 ? `${lines.length} projects` : project}</strong>
               {item.serviceMonth ? (
                 <p>Service period: {formatWorkspaceMonth(item.serviceMonth)}</p>
               ) : null}
@@ -2984,24 +3184,24 @@ function InvoicePreview({
           <table className="inv-items">
             <thead>
               <tr>
+                <th>#</th>
                 <th>Description</th>
-                <th>Qty</th>
-                <th>Rate</th>
                 <th>Amount</th>
               </tr>
             </thead>
             <tbody>
-              <tr>
-                <td>
-                  <strong>{project}</strong>
-                  <small>{item.description || 'Professional services'}</small>
-                </td>
-                <td>1</td>
-                <td>{invoiceCurrency(item, subtotal)}</td>
-                <td>
-                  <b>{invoiceCurrency(item, subtotal)}</b>
-                </td>
-              </tr>
+              {lines.map((line, index) => (
+                <tr key={`${line.title}-${index}`}>
+                  <td className="inv-index">{String(index + 1).padStart(2, '0')}</td>
+                  <td>
+                    <strong>{line.title}</strong>
+                    {line.description ? <small>{line.description}</small> : null}
+                  </td>
+                  <td>
+                    <b>{invoiceCurrency(item, line.amount)}</b>
+                  </td>
+                </tr>
+              ))}
             </tbody>
           </table>
           <div className="inv-bottom">
@@ -5781,10 +5981,15 @@ function TodoModule({
   );
 }
 
+const projectBarColors = ['#1b5694', '#0f766e', '#7c3aed', '#c2410c', '#be185d', '#4d7c0f'];
+
 function CalendarModule({
   items,
   documents,
   renewals,
+  payments,
+  projects,
+  clients,
   formOpen,
   setFormOpen,
   onChange,
@@ -5792,100 +5997,269 @@ function CalendarModule({
   items: CalendarEvent[];
   documents: SalesDocument[];
   renewals: Renewal[];
+  payments: Payment[];
+  projects: ProjectRef[];
+  clients: ClientRef[];
   formOpen: boolean;
   setFormOpen: (v: boolean) => void;
   onChange: (v: CalendarEvent[]) => void;
 }) {
   const [month, setMonth] = useState(thisMonth());
+  const [selected, setSelected] = useState(today());
+  const [hidden, setHidden] = useState<Set<CalendarKind>>(() => new Set());
   const [eventDate, setEventDate] = useState<string | null>(null);
   const [selectedEvent, setSelectedEvent] = useState<CalendarEvent | null>(null);
-  const derived: CalendarEvent[] = [
-    ...items,
-    ...documents
-      .filter((document) => document.dueDate)
-      .map((document) => ({
+  const clientName = new Map(clients.map((client) => [client.id, clientLabel(client)]));
+  const projectById = new Map(projects.map((project) => [project.id, project]));
+  const documentById = new Map(documents.map((document) => [document.id, document]));
+  const paidByInvoice = invoicePaymentsById(payments);
+  const now = today();
+  // Show the visible grid (with spill-over days) so bars and chips near the edges stay correct.
+  const gridStart = addDays(`${month}-01`, -7);
+  const gridEnd = addDays(`${month}-01`, 42);
+  const inGrid = (date?: string) => Boolean(date && date >= gridStart && date <= gridEnd);
+  const inMonth = (date?: string) => Boolean(date && date.startsWith(month));
+
+  const spans: CalendarSpan[] = [];
+  const calendarItems: CalendarItem[] = [];
+  projects.forEach((project, index) => {
+    const start = project.createdAt?.slice(0, 10);
+    if (!start) return;
+    const color = projectBarColors[index % projectBarColors.length];
+    const subtitle = clientName.get(project.clientId) ?? '';
+    if (project.endDate && project.endDate >= start) {
+      if (start <= gridEnd && project.endDate >= gridStart)
+        spans.push({
+          id: `project-${project.id}`,
+          title: project.project,
+          subtitle: [subtitle, `${formatDate(start)} → ${formatDate(project.endDate)}`]
+            .filter(Boolean)
+            .join(' · '),
+          start,
+          end: project.endDate,
+          color,
+          ref: project,
+        });
+      if (inGrid(project.endDate) && project.status !== 'Paid')
+        calendarItems.push({
+          id: `project-end-${project.id}`,
+          date: project.endDate,
+          kind: 'project',
+          tone: 'end',
+          title: `Deadline · ${project.project}`,
+          subtitle,
+          color,
+        });
+    } else if (inGrid(start)) {
+      calendarItems.push({
+        id: `project-start-${project.id}`,
+        date: start,
+        kind: 'project',
+        tone: 'start',
+        title: `Start · ${project.project}`,
+        subtitle,
+        color,
+      });
+    }
+  });
+  for (const payment of payments) {
+    if (payment.type !== 'Income' || payment.status !== 'Paid' || !inGrid(payment.date)) continue;
+    const invoice = payment.invoiceId ? documentById.get(payment.invoiceId) : undefined;
+    const project = projectById.get(payment.projectId ?? invoice?.projectId ?? '');
+    calendarItems.push({
+      id: `payment-${payment.id}`,
+      date: payment.date,
+      kind: 'payment',
+      tone: 'paid',
+      title: `Received${invoice ? ` · ${invoice.number}` : ''}`,
+      subtitle: [clientName.get(invoice?.clientId ?? project?.clientId ?? ''), project?.project]
+        .filter(Boolean)
+        .join(' · '),
+      amount: formatCompactMoney(payment.amount, payment.currency),
+    });
+  }
+  for (const document of documents) {
+    if (!inGrid(document.dueDate)) continue;
+    const status =
+      document.kind === 'Invoice'
+        ? resolveInvoiceStatus(document, now, paidByInvoice.get(document.id) ?? 0)
+        : document.status;
+    calendarItems.push({
+      id: `doc-${document.id}`,
+      date: document.dueDate,
+      kind: 'invoice',
+      tone: status === 'Paid' ? 'paid' : status === 'Overdue' ? 'overdue' : 'due',
+      title: `${document.number}${status === 'Paid' ? ' paid' : ' due'}`,
+      subtitle: [document.kind, clientName.get(document.clientId), status]
+        .filter(Boolean)
+        .join(' · '),
+      amount: formatCompactMoney(documentTotal(document), document.currency),
+      ref: {
         id: `doc-${document.id}`,
         title: `${document.number} due`,
         date: document.dueDate,
         type: document.kind,
-      })),
-    ...renewals
-      .flatMap((renewal) => [
-        {
-          id: `domain-${renewal.id}`,
-          title: `${renewal.website} domain`,
-          date: renewal.domainDue,
+      },
+    });
+  }
+  for (const renewal of renewals) {
+    for (const [key, label, date] of [
+      ['domain', 'domain', renewal.domainDue],
+      ['hosting', 'hosting', renewal.hostingDue],
+    ] as const) {
+      if (!inGrid(date)) continue;
+      calendarItems.push({
+        id: `${key}-${renewal.id}`,
+        date,
+        kind: 'renewal',
+        tone: date < now ? 'overdue' : 'due',
+        title: `${renewal.website} ${label}`,
+        subtitle: 'Renewal',
+        ref: {
+          id: `${key}-${renewal.id}`,
+          title: `${renewal.website} ${label}`,
+          date,
           type: 'Renewal',
         },
-        {
-          id: `hosting-${renewal.id}`,
-          title: `${renewal.website} hosting`,
-          date: renewal.hostingDue,
-          type: 'Renewal',
-        },
-      ])
-      .filter((event) => event.date),
-  ].filter((event) => event.date.startsWith(month));
-  const defaultDate = month === thisMonth() ? today() : `${month}-01`;
+      });
+    }
+  }
+  for (const event of items) {
+    if (!inGrid(event.date)) continue;
+    calendarItems.push({
+      id: event.id,
+      date: event.date,
+      kind: event.type === 'Post' ? 'post' : 'event',
+      tone: event.completed ? 'done' : undefined,
+      title: event.title,
+      subtitle: [
+        event.type === 'Post' ? event.platform : event.type,
+        clientName.get(event.clientId ?? ''),
+      ]
+        .filter(Boolean)
+        .join(' · '),
+      color: event.type === 'Post' && event.clientId ? clientColor(event.clientId) : undefined,
+      ref: event,
+    });
+  }
+
+  const monthPayments = payments.filter(
+    (payment) => payment.type === 'Income' && payment.status === 'Paid' && inMonth(payment.date),
+  );
+  const receivedLkr = monthPayments.reduce(
+    (sum, payment) => sum + lkr(payment.amount, payment.exchangeRate),
+    0,
+  );
+  const dueInvoices = documents.filter((document) => {
+    if (document.kind !== 'Invoice' || !inMonth(document.dueDate)) return false;
+    return resolveInvoiceStatus(document, now, paidByInvoice.get(document.id) ?? 0) !== 'Paid';
+  });
+  const dueLkr = dueInvoices.reduce(
+    (sum, document) =>
+      sum +
+      lkr(
+        Math.max(0, documentTotal(document) - (paidByInvoice.get(document.id) ?? 0)),
+        document.exchangeRate,
+      ),
+    0,
+  );
+  const overdue = dueInvoices.filter(
+    (document) =>
+      resolveInvoiceStatus(document, now, paidByInvoice.get(document.id) ?? 0) === 'Overdue',
+  ).length;
+  const starting = projects.filter((project) => inMonth(project.createdAt)).length;
+  const deadlines = projects.filter((project) => inMonth(project.endDate)).length;
+  const summary: Array<{ label: string; value: string; tone?: 'good' | 'warn' | 'bad' }> = [
+    {
+      label: `Received · ${monthPayments.length} ${monthPayments.length === 1 ? 'payment' : 'payments'}`,
+      value: money(receivedLkr),
+      tone: 'good',
+    },
+    {
+      label: `To collect · ${dueInvoices.length} ${dueInvoices.length === 1 ? 'invoice' : 'invoices'}`,
+      value: money(dueLkr),
+      tone: dueLkr > 0 ? 'warn' : undefined,
+    },
+    ...(overdue
+      ? [{ label: 'Overdue invoices', value: String(overdue), tone: 'bad' as const }]
+      : []),
+    { label: 'Projects starting', value: String(starting) },
+    { label: 'Deadlines', value: String(deadlines) },
+  ];
 
   useEffect(() => {
-    if (formOpen && !eventDate) setEventDate(defaultDate);
-  }, [defaultDate, eventDate, formOpen]);
+    if (formOpen && !eventDate) setEventDate(selected);
+  }, [eventDate, formOpen, selected]);
+
+  const dayEvents = (date: string) =>
+    calendarItems
+      .filter(
+        (item) =>
+          item.date === date && item.ref && typeof item.ref === 'object' && 'type' in item.ref,
+      )
+      .map((item) => item.ref as CalendarEvent);
 
   return (
     <>
       <ModuleHeader
         eyebrow="SCHEDULE"
         title="Calendar"
-        subtitle="Invoices, renewals, posts and custom events in one monthly view."
+        subtitle="Projects, payments, invoices, renewals and events in one monthly view."
         action="Add event"
         onAction={() => {
-          setEventDate(defaultDate);
+          setSelectedEvent(null);
+          setEventDate(selected);
           setFormOpen(true);
         }}
-      >
-        <input
-          className="office-month"
-          type="month"
-          value={month}
-          onChange={(event) => setMonth(event.target.value)}
-          aria-label="Calendar month"
-        />
-      </ModuleHeader>
-      <section className="office-main-calendar">
-        <header>
-          <div>
-            <h2>{formatWorkspaceMonth(month)}</h2>
-            <p>Click any date to add an event.</p>
-          </div>
-          <div className="office-calendar-legend" aria-label="Calendar event types">
-            <span className="post">Posts</span>
-            <span className="invoice">Invoices</span>
-            <span className="renewal">Renewals</span>
-            <span className="task">Events</span>
-          </div>
-        </header>
-        <MonthCalendar
-          month={month}
-          events={derived}
-          onDateClick={(date) => {
-            setSelectedEvent(null);
-            setEventDate(date);
-            setFormOpen(true);
-          }}
-          onEventClick={(event) => {
-            setSelectedEvent(event);
-            setEventDate(event.date);
-            setFormOpen(true);
-          }}
-        />
-      </section>
+      />
+      <CalendarBoard
+        month={month}
+        today={now}
+        items={calendarItems}
+        spans={spans}
+        hidden={hidden}
+        selected={selected}
+        summary={summary}
+        onMonthChange={(next) => {
+          setMonth(next);
+          setSelected(next === now.slice(0, 7) ? now : `${next}-01`);
+        }}
+        onToggleKind={(kind) =>
+          setHidden((current) => {
+            const next = new Set(current);
+            if (next.has(kind)) next.delete(kind);
+            else next.add(kind);
+            return next;
+          })
+        }
+        onSelect={(date) => {
+          setSelected(date);
+          if (!date.startsWith(month)) setMonth(date.slice(0, 7));
+        }}
+        onAdd={(date) => {
+          setSelected(date);
+          setSelectedEvent(null);
+          setEventDate(date);
+          setFormOpen(true);
+        }}
+        onItemClick={(item) => {
+          setSelected(item.date);
+          const event =
+            item.ref && typeof item.ref === 'object' && 'type' in item.ref
+              ? (item.ref as CalendarEvent)
+              : null;
+          if (!event) return;
+          setSelectedEvent(event);
+          setEventDate(item.date);
+          setFormOpen(true);
+        }}
+      />
       {formOpen && eventDate && (
         <CalendarEventModal
           key={`${selectedEvent?.id ?? 'new'}-${eventDate}`}
           initialDate={eventDate}
           initialEvent={selectedEvent ?? undefined}
-          dateEvents={derived.filter((event) => event.date === eventDate)}
+          dateEvents={dayEvents(eventDate)}
           readOnly={Boolean(selectedEvent && !items.some((event) => event.id === selectedEvent.id))}
           onSelectEvent={(event) => setSelectedEvent(event)}
           onClose={() => {

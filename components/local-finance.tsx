@@ -5,6 +5,7 @@ import {
   lazy,
   startTransition,
   Suspense,
+  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -37,6 +38,10 @@ import {
   RadioTower,
   LogOut,
   Menu,
+  Moon,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Sun,
   MessagesSquare,
   Pencil,
   PieChart,
@@ -77,6 +82,12 @@ import { IdleLock, idleLockOptions, WorkspaceSettingsPage } from './workspace-se
 import { secureSignOut } from '@/lib/local-workspace-storage';
 import { FormModal } from './ui/form-modal';
 import {
+  DailyBriefing,
+  markBriefingShown,
+  shouldShowBriefing,
+  type BriefingItem,
+} from './daily-briefing';
+import {
   emptyProjectDraft,
   ProjectSheet,
   type ProjectDraft,
@@ -85,6 +96,7 @@ import {
 import { DescriptionAssistant } from './ui/description-assistant';
 import { formatWorkspaceMonth, workspaceToday as today } from '@/lib/workspace-date';
 import { advanceRecurringDate, type RecurringFrequency } from '@/lib/recurring';
+import { invoiceProjectShares, type InvoiceLine } from '@/lib/invoice-lines';
 import {
   formatCompactMoney,
   formatCompactNumber,
@@ -166,6 +178,8 @@ type LocalRow = {
   receivedLkr?: number;
   /** Optional stage label such as "Phase 1"; each phase is its own project row. */
   phase?: string;
+  /** Optional deadline or planned finish (YYYY-MM-DD), shown on the calendar. */
+  endDate?: string;
 };
 type LocalExpense = {
   id: string;
@@ -183,6 +197,7 @@ type OfficeOverview = {
     kind: 'Invoice' | 'Quotation';
     number: string;
     projectId: string;
+    items?: InvoiceLine[];
     clientId?: string;
     issueDate?: string;
     serviceMonth?: string;
@@ -480,6 +495,9 @@ export function LocalFinance() {
   const [globalSearchOpen, setGlobalSearchOpen] = useState(false);
   const [officeFormRequest, setOfficeFormRequest] = useState<OfficeSection | null>(null);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [briefingOpen, setBriefingOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [theme, setTheme] = useState<'light' | 'dark'>('light');
   const [notificationTab, setNotificationTab] = useState<'notifications' | 'today'>(
     'notifications',
   );
@@ -583,6 +601,10 @@ export function LocalFinance() {
             completedMonth: row.completedMonth,
             recurring: row.recurring ?? false,
             phase: typeof row.phase === 'string' && row.phase.trim() ? row.phase.trim() : undefined,
+            endDate:
+              typeof row.endDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(row.endDate)
+                ? row.endDate
+                : undefined,
           }))
           .filter(
             (row) =>
@@ -817,33 +839,39 @@ export function LocalFinance() {
       { total: number; lastReceiptMonth: string; byServiceMonth: Map<string, number> }
     >();
     for (const invoice of officeOverview.documents) {
-      if (invoice.kind !== 'Invoice' || !invoice.projectId) continue;
+      if (invoice.kind !== 'Invoice') continue;
+      const shares = invoiceProjectShares(invoice);
+      if (!shares.length) continue;
       const linked = linkedPayments.get(invoice.id) ?? [];
       const invoiceMonth = (invoice.issueDate || invoice.dueDate).slice(0, 7);
-      const received = linked.length
+      const invoiceReceived = linked.length
         ? linked.reduce((sum, payment) => sum + localValue(payment.amount, payment.exchangeRate), 0)
         : invoice.status === 'Paid'
           ? localValue(invoiceTotal(invoice), invoice.exchangeRate)
           : 0;
-      if (!received) continue;
-      const receipts = values.get(invoice.projectId) ?? {
-        total: 0,
-        lastReceiptMonth: '',
-        byServiceMonth: new Map<string, number>(),
-      };
-      receipts.total += received;
+      if (!invoiceReceived) continue;
       const latestDate = linked.reduce(
         (latest, payment) => (payment.date > latest ? payment.date : latest),
         '',
       );
       const receiptMonth = latestDate.slice(0, 7) || invoiceMonth;
-      if (receiptMonth > receipts.lastReceiptMonth) receipts.lastReceiptMonth = receiptMonth;
       const serviceMonth = invoice.serviceMonth || invoiceMonth;
-      receipts.byServiceMonth.set(
-        serviceMonth,
-        (receipts.byServiceMonth.get(serviceMonth) ?? 0) + received,
-      );
-      values.set(invoice.projectId, receipts);
+      // A multi-project invoice credits each project with its share of what was paid.
+      for (const [projectId, share] of shares) {
+        const received = invoiceReceived * share;
+        const receipts = values.get(projectId) ?? {
+          total: 0,
+          lastReceiptMonth: '',
+          byServiceMonth: new Map<string, number>(),
+        };
+        receipts.total += received;
+        if (receiptMonth > receipts.lastReceiptMonth) receipts.lastReceiptMonth = receiptMonth;
+        receipts.byServiceMonth.set(
+          serviceMonth,
+          (receipts.byServiceMonth.get(serviceMonth) ?? 0) + received,
+        );
+        values.set(projectId, receipts);
+      }
     }
     return values;
   }, [officeOverview.documents, officeOverview.payments]);
@@ -1107,6 +1135,109 @@ export function LocalFinance() {
       // Storage can be unavailable (private mode); the read state then lasts for this visit only.
     }
   };
+  useEffect(() => {
+    try {
+      // Restoring saved display choices after mount keeps server and client markup the same.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setSidebarCollapsed(localStorage.getItem('infonits-sidebar-collapsed') === '1');
+    } catch {
+      // Storage unavailable: start expanded.
+    }
+    setTheme(document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light');
+  }, []);
+  const toggleSidebar = useCallback(() => {
+    setSidebarCollapsed((current) => {
+      try {
+        localStorage.setItem('infonits-sidebar-collapsed', current ? '0' : '1');
+      } catch {
+        // Storage unavailable: the choice lasts for this visit.
+      }
+      return !current;
+    });
+  }, []);
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'b') {
+        event.preventDefault();
+        toggleSidebar();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [toggleSidebar]);
+  // Collapsed sidebar shows icons only, so give each link a hover label.
+  useEffect(() => {
+    document.querySelectorAll<HTMLButtonElement>('.local-nav button').forEach((button) => {
+      const label = button.querySelector('span')?.textContent ?? '';
+      if (sidebarCollapsed) button.title = label;
+      else button.removeAttribute('title');
+    });
+  }, [sidebarCollapsed, section]);
+  function toggleTheme() {
+    const next = theme === 'dark' ? 'light' : 'dark';
+    setTheme(next);
+    document.documentElement.dataset.theme = next;
+    try {
+      localStorage.setItem('infonits-theme', next);
+    } catch {
+      // Storage unavailable: the theme lasts for this visit.
+    }
+  }
+
+  const briefingItems = useMemo((): BriefingItem[] => {
+    const seen = new Set<string>();
+    const fromNotifications = [...todayNotifications, ...notifications]
+      .filter((item) => {
+        // "today-invoice-1" and "invoice-1" are the same invoice; keep the first one.
+        const key = item.id.replace(/^today-/, '');
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      })
+      .map((item) => ({
+        id: item.id,
+        icon: notificationIcons[item.kind],
+        tone: item.tone,
+        title: item.title,
+        detail: item.detail,
+        when: item.when,
+        onOpen: () => {
+          setBriefingOpen(false);
+          changeSection(item.section);
+        },
+      }));
+    const soon = new Date(`${today()}T00:00:00`);
+    soon.setDate(soon.getDate() + 7);
+    const soonDate = soon.toISOString().slice(0, 10);
+    const deadlines = effectiveRows
+      .filter(
+        (row) => row.endDate && row.endDate <= soonDate && row.status !== 'Paid' && !row.recurring,
+      )
+      .map((row) => ({
+        id: `deadline-${row.id}`,
+        icon: BriefcaseBusiness,
+        tone: (row.endDate! < today() ? 'urgent' : 'warning') as BriefingItem['tone'],
+        title: `${projectLabel(row)} deadline`,
+        detail: clients.find((client) => client.id === row.clientId)?.name ?? 'Project',
+        when: relativeDueLabel(row.endDate!),
+        onOpen: () => {
+          setBriefingOpen(false);
+          changeSection('projects');
+          setSelectedProjectId(row.id);
+        },
+      }));
+    return [...deadlines, ...fromNotifications].slice(0, 12);
+    // changeSection is stable enough for this list; it only switches the page.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [clients, effectiveRows, notifications, todayNotifications]);
+
+  useEffect(() => {
+    if (!loaded || !briefingItems.length || !shouldShowBriefing(today())) return;
+    markBriefingShown(today());
+    const timer = window.setTimeout(() => setBriefingOpen(true), 600);
+    return () => window.clearTimeout(timer);
+  }, [briefingItems.length, loaded]);
+
   const globalSearchItems = useMemo(
     () => [
       ...clients.map((client) => ({
@@ -1188,7 +1319,6 @@ export function LocalFinance() {
         id: crypto.randomUUID(),
         ...values,
         status: 'Waiting',
-        createdAt: today(),
       },
       ...current,
     ]);
@@ -1379,7 +1509,7 @@ export function LocalFinance() {
   if (!loaded) return <div className="local-app finance-workspace" aria-busy="true" />;
 
   return (
-    <div className="local-app finance-workspace">
+    <div className={`local-app finance-workspace${sidebarCollapsed ? ' sidebar-collapsed' : ''}`}>
       {menuOpen && (
         <button
           className="local-overlay"
@@ -1535,6 +1665,17 @@ export function LocalFinance() {
             </button>
           </SidebarGroup>
         </nav>
+        <button
+          type="button"
+          className="local-sidebar-collapse"
+          onClick={toggleSidebar}
+          aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+          aria-keyshortcuts="Control+b Meta+b"
+          title={sidebarCollapsed ? 'Expand sidebar (⌘B)' : 'Collapse sidebar (⌘B)'}
+        >
+          {sidebarCollapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}
+          <span>Collapse</span>
+        </button>
       </aside>
 
       <div className="local-content">
@@ -1558,6 +1699,21 @@ export function LocalFinance() {
             >
               <Search size={17} /> <span>Search workspace</span>
               <kbd aria-hidden="true">⌘ K</kbd>
+            </button>
+            <button
+              type="button"
+              className={`local-theme-toggle is-${theme}`}
+              role="switch"
+              aria-checked={theme === 'dark'}
+              aria-label="Dark mode"
+              title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+              onClick={toggleTheme}
+            >
+              <span className="local-theme-track" aria-hidden="true">
+                <Sun size={13} />
+                <Moon size={13} />
+                <i />
+              </span>
             </button>
             <div className="local-notification-wrap" ref={notificationRef}>
               <button
@@ -1807,7 +1963,7 @@ export function LocalFinance() {
                       clients={clients}
                       currencies={currencies}
                       rates={fxRates}
-                      defaultMonth={month}
+                      defaultStartDate={month === today().slice(0, 7) ? today() : `${month}-01`}
                       onSubmit={addProject}
                       onCancel={() => setProjectFormOpen(false)}
                     />
@@ -2112,6 +2268,43 @@ export function LocalFinance() {
           onNextPhase={startNextPhase}
         />
       ) : null}
+      {briefingOpen && (
+        <DailyBriefing
+          dateLabel={new Intl.DateTimeFormat('en', {
+            weekday: 'long',
+            day: 'numeric',
+            month: 'long',
+          }).format(new Date(`${today()}T00:00:00`))}
+          stats={[
+            {
+              label: 'Overdue invoices',
+              value: notifications.filter((n) => n.kind === 'invoice' && n.tone === 'urgent')
+                .length,
+              tone: 'urgent',
+            },
+            {
+              label: 'Invoices due soon',
+              value: notifications.filter((n) => n.kind === 'invoice' && n.tone !== 'urgent')
+                .length,
+              tone: 'warning',
+            },
+            {
+              label: 'Tasks today',
+              value: todayNotifications.filter((n) => n.kind === 'task').length,
+            },
+            {
+              label: 'Renewals',
+              value: notifications.filter((n) => n.kind === 'renewal').length,
+            },
+          ]}
+          items={briefingItems}
+          onClose={() => setBriefingOpen(false)}
+          onOpenAll={() => {
+            setBriefingOpen(false);
+            setNotificationsOpen(true);
+          }}
+        />
+      )}
     </div>
   );
 }
@@ -3374,7 +3567,8 @@ function projectDraftFromRow(row: LocalRow): ProjectDraft {
     workDue: text(row.workDue),
     workPaid: text(row.workPaid),
     recurring: row.recurring,
-    startMonth: row.startMonth,
+    startDate: row.createdAt,
+    endDate: row.endDate ?? '',
   };
 }
 
@@ -3410,7 +3604,7 @@ function ProjectEditDialog({
         clients={clients}
         currencies={currencies}
         rates={rates}
-        defaultMonth={row.startMonth}
+        defaultStartDate={row.createdAt}
         invoiceReceivedLkr={received > advanceLkr + 0.5 ? received : 0}
         onSubmit={onSave}
         onCancel={onClose}
