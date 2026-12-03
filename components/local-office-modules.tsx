@@ -9,6 +9,13 @@ import {
 } from './quotation-studio';
 import { TodoBoard } from './todo-board';
 import { TeamBoard } from './team-board';
+import {
+  ReportsBoard,
+  type ReportExpected,
+  type ReportInvoice,
+  type ReportMoney,
+  type ReportQuote,
+} from './reports-board';
 import { SocialBoard, emptySocial, type SocialStore } from './social-board';
 import {
   FinanceBoard,
@@ -30,7 +37,6 @@ import {
   Archive,
   CalendarDays,
   Camera,
-  ChartNoAxesColumnIncreasing,
   Check,
   CheckCircle2,
   CircleDollarSign,
@@ -46,7 +52,6 @@ import {
   MoreVertical,
   Music2,
   Pencil,
-  PieChart,
   PlugZap,
   Plus,
   Printer,
@@ -729,11 +734,9 @@ export function LocalOfficeModule({
       documents={store.documents}
       payments={store.payments}
       operatingExpenses={expenses}
-      posts={store.posts}
       projects={projects}
       clients={clients}
       recurringInvoices={store.recurringInvoices}
-      activityLog={store.activityLog}
     />
   );
 }
@@ -5713,364 +5716,114 @@ function ReportsModule({
   documents,
   payments,
   operatingExpenses,
-  posts,
   projects,
   clients,
   recurringInvoices,
-  activityLog,
 }: {
   documents: SalesDocument[];
   payments: Payment[];
   operatingExpenses: OperatingExpense[];
-  posts: PostPlan[];
   projects: ProjectRef[];
   clients: ClientRef[];
   recurringInvoices: RecurringInvoice[];
-  activityLog: OfficeActivity[];
 }) {
-  const paidInvoices = payments
-    .filter((x) => x.type === 'Income' && x.status === 'Paid' && x.invoiceId)
-    .reduce((s, x) => s + lkr(x.amount, x.exchangeRate), 0);
-  const income = payments
-    .filter((x) => x.type === 'Income' && x.status === 'Paid' && !x.invoiceId)
-    .reduce((s, x) => s + lkr(x.amount, x.exchangeRate), 0);
-  const manualExpenses = payments
-    .filter((x) => x.type === 'Expense' && x.status === 'Paid')
-    .reduce((s, x) => s + lkr(x.amount, x.exchangeRate), 0);
-  const projectValue = projects.reduce(
-    (s, x) => s + lkr(projectValueAfterDiscount(x), x.exchangeRate),
-    0,
-  );
-  const projectCost = projects.reduce((s, x) => s + lkr(x.workDue + x.workPaid, x.exchangeRate), 0);
-  const operatingExpenseTotal = operatingExpenses.reduce(
-    (sum, item) => sum + lkr(item.amount, item.exchangeRate),
-    0,
-  );
-  const expenses = manualExpenses + operatingExpenseTotal + projectCost;
-  const required = posts.reduce((s, x) => s + x.required, 0);
-  const posted = posts.reduce((s, x) => s + x.posted, 0);
-  const monthStarts = Array.from({ length: 3 }, (_, index) => {
-    const value = new Date(`${thisMonth()}-01T00:00:00Z`);
-    value.setUTCMonth(value.getUTCMonth() + index);
-    return value.toISOString().slice(0, 7);
-  });
-  const forecast = monthStarts.map((month) => {
-    const invoiceIncome = documents
+  const now = today();
+  const projectClient = new Map(projects.map((project) => [project.id, project.clientId]));
+  const documentClient = new Map(documents.map((item) => [item.id, item.clientId]));
+  const money: ReportMoney[] = [
+    ...payments
       .filter(
-        (item) =>
-          item.kind === 'Invoice' && item.status !== 'Paid' && item.dueDate.startsWith(month),
+        (payment) =>
+          payment.status === 'Paid' && (payment.type === 'Income' || payment.type === 'Expense'),
       )
-      .reduce(
-        (sum, item) =>
-          sum +
-          lkr(
-            Math.max(0, documentTotal(item) - paidForInvoice(item.id, payments)),
-            item.exchangeRate,
-          ),
-        0,
-      );
-    const recurringIncome = recurringInvoices
-      .filter((item) => item.active && item.nextRun.startsWith(month))
-      .reduce((sum, item) => sum + lkr(item.amount, item.exchangeRate), 0);
-    return { month, income: invoiceIncome + recurringIncome };
-  });
-  const clientProfitability = clients
-    .map((client) => {
-      const clientProjects = projects.filter((project) => project.clientId === client.id);
-      const value = clientProjects.reduce(
-        (sum, project) => sum + lkr(projectValueAfterDiscount(project), project.exchangeRate),
-        0,
-      );
-      const cost = clientProjects.reduce(
-        (sum, project) => sum + lkr(project.workDue + project.workPaid, project.exchangeRate),
-        0,
-      );
-      const received = payments
-        .filter(
-          (payment) =>
-            payment.status === 'Paid' &&
-            payment.invoiceId &&
-            clientProjects.some((project) => project.id === payment.projectId),
-        )
-        .reduce((sum, payment) => sum + lkr(payment.amount, payment.exchangeRate), 0);
-      return { id: client.id, label: clientLabel(client), value, received, profit: value - cost };
-    })
-    .filter((item) => item.value > 0)
-    .toSorted((left, right) => right.profit - left.profit)
-    .slice(0, 5);
-  const cashTrend = Array.from({ length: 6 }, (_, index) => {
-    const date = new Date(`${thisMonth()}-01T00:00:00Z`);
-    date.setUTCMonth(date.getUTCMonth() - (5 - index));
-    const month = date.toISOString().slice(0, 7);
-    const monthPayments = payments.filter(
-      (payment) => payment.status === 'Paid' && payment.date.startsWith(month),
-    );
-    return {
-      month,
-      label: date.toLocaleDateString('en', { month: 'short', timeZone: 'UTC' }),
-      income: monthPayments
-        .filter((payment) => payment.type === 'Income')
-        .reduce((sum, payment) => sum + lkr(payment.amount, payment.exchangeRate), 0),
-      expenses:
-        monthPayments
-          .filter((payment) => payment.type === 'Expense')
-          .reduce((sum, payment) => sum + lkr(payment.amount, payment.exchangeRate), 0) +
-        operatingExpenses
-          .filter((item) => item.date.startsWith(month))
-          .reduce((sum, item) => sum + lkr(item.amount, item.exchangeRate), 0) +
-        (month === thisMonth() ? projectCost : 0),
-    };
-  });
-  const cashTrendMax = Math.max(1, ...cashTrend.flatMap((item) => [item.income, item.expenses]));
-  const paidCash = paidInvoices + income;
-  const cashMixTotal = Math.max(1, paidCash + expenses);
-  const paidCashShare = Math.round((paidCash / cashMixTotal) * 100);
-  function download() {
-    const rows = [
-      ['Metric', 'Value'],
-      ['Paid invoice income', paidInvoices],
-      ['Other paid income', income],
-      ['Paid expenses', expenses],
-      ['Project value', projectValue],
-      ['Project profit', projectValue - projectCost],
-      ['Clients', clients.length],
-      ['Required posts', required],
-      ['Posted posts', posted],
-    ];
-    const csv = rows.map((r) => r.map((x) => `"${x}"`).join(',')).join('\n');
-    const url = URL.createObjectURL(new Blob(['\uFEFF', csv], { type: 'text/csv' }));
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `infonits-report-${today()}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
-  }
+      .filter((payment) => payment.category !== OPENING_BALANCE_CATEGORY)
+      .map((payment) => ({
+        date: payment.date,
+        type: payment.type === 'Income' ? ('in' as const) : ('out' as const),
+        amount: lkr(payment.amount, payment.exchangeRate),
+        category: payment.category || (payment.type === 'Income' ? 'Income' : 'Other'),
+        clientId:
+          (payment.invoiceId && documentClient.get(payment.invoiceId)) ||
+          (payment.projectId && projectClient.get(payment.projectId)) ||
+          undefined,
+      })),
+    ...operatingExpenses.map((item) => ({
+      date: item.date,
+      type: 'out' as const,
+      amount: lkr(item.amount, item.exchangeRate),
+      category: item.category || 'Running costs',
+    })),
+    // Work paid to the team counts against the month the project started.
+    ...projects
+      .filter((project) => project.workPaid > 0)
+      .map((project) => ({
+        date: project.createdAt?.slice(0, 10) || now,
+        type: 'out' as const,
+        amount: lkr(project.workPaid, project.exchangeRate),
+        category: 'Team & freelancers',
+        clientId: project.clientId,
+      })),
+  ];
+  const invoices: ReportInvoice[] = documents
+    .filter((item) => item.kind === 'Invoice')
+    .map((item) => ({
+      id: item.id,
+      number: item.number,
+      clientId: item.clientId,
+      issueDate: item.issueDate,
+      dueDate: invoiceDueDate(item),
+      total: lkr(documentTotal(item), item.exchangeRate),
+      paid: lkr(paidForInvoice(item.id, payments), item.exchangeRate),
+    }));
+  const quotes: ReportQuote[] = documents
+    .filter((item) => item.kind === 'Quotation')
+    .map((item) => ({
+      clientId: item.clientId,
+      issueDate: item.issueDate,
+      status: item.status,
+      total: lkr(item.amount, item.exchangeRate),
+    }));
+  const horizon = addDays(now, 92);
+  const expected: ReportExpected[] = [
+    ...invoices
+      .filter((item) => item.total - item.paid > 0.5)
+      .map((item) => ({
+        date: item.dueDate,
+        amount: item.total - item.paid,
+        source: 'invoice' as const,
+      })),
+    ...recurringInvoices
+      .filter((item) => item.active)
+      .flatMap((item) => {
+        const runs: ReportExpected[] = [];
+        let date = item.nextRun;
+        for (let guard = 0; date <= horizon && guard < 30; guard += 1) {
+          runs.push({ date, amount: lkr(item.amount, item.exchangeRate), source: 'recurring' });
+          date = advanceRecurringDate(date, item.frequency);
+        }
+        return runs;
+      }),
+  ];
   return (
     <>
       <ModuleHeader
         eyebrow="INSIGHTS"
         title="Reports"
-        subtitle="A simple live summary built from this browser workspace."
-      >
-        <button className="button button-outline" onClick={download}>
-          <Download size={16} />
-          Download CSV
-        </button>
-        <button className="button button-primary" onClick={() => window.print()}>
-          <Printer size={16} />
-          Print report
-        </button>
-      </ModuleHeader>
-      <section className="office-metrics">
-        <Metric label="Paid income" value={paidInvoices + income} tone="green" />
-        <Metric label="Paid expenses" value={expenses} tone="red" />
-        <Metric label="Net balance" value={paidInvoices + income - expenses} tone="blue" />
-        <Metric label="Project profit" value={projectValue - projectCost} tone="amber" />
-      </section>
-      <section className="office-report-visuals" aria-label="Financial charts">
-        <article className="report-chart-card">
-          <header>
-            <span className="report-chart-icon">
-              <ChartNoAxesColumnIncreasing size={19} />
-            </span>
-            <div>
-              <h2>Six-month cash movement</h2>
-              <p>Paid income and expenses by month</p>
-            </div>
-            <div className="report-chart-legend" aria-label="Chart legend">
-              <span className="income">Income</span>
-              <span className="expense">Expenses</span>
-            </div>
-          </header>
-          <div className="report-bar-chart">
-            {cashTrend.map((item) => (
-              <div className="report-bar-group" key={item.month}>
-                <div className="report-bars">
-                  <i
-                    className="income"
-                    style={{
-                      height: `${Math.max(item.income ? 8 : 2, (item.income / cashTrendMax) * 100)}%`,
-                    }}
-                    title={`${item.label} income: ${money(item.income)}`}
-                  />
-                  <i
-                    className="expense"
-                    style={{
-                      height: `${Math.max(item.expenses ? 8 : 2, (item.expenses / cashTrendMax) * 100)}%`,
-                    }}
-                    title={`${item.label} expenses: ${money(item.expenses)}`}
-                  />
-                </div>
-                <span>{item.label}</span>
-              </div>
-            ))}
-          </div>
-        </article>
-        <article className="report-chart-card report-donut-card">
-          <header>
-            <span className="report-chart-icon violet">
-              <PieChart size={19} />
-            </span>
-            <div>
-              <h2>Cash mix</h2>
-              <p>Paid inflow compared with outflow</p>
-            </div>
-          </header>
-          <div className="report-donut-body">
-            <div
-              className="report-donut"
-              style={{
-                background: `conic-gradient(#2377de 0 ${paidCashShare}%, #f07c67 ${paidCashShare}% 100%)`,
-              }}
-              role="img"
-              aria-label={`${paidCashShare}% income and ${100 - paidCashShare}% expenses`}
-            >
-              <span>
-                <strong>{paidCashShare}%</strong>
-                <small>income</small>
-              </span>
-            </div>
-            <div className="report-donut-values">
-              <div>
-                <span>
-                  <i className="income" /> Paid income
-                </span>
-                <strong>{compactMoney(paidCash)}</strong>
-              </div>
-              <div>
-                <span>
-                  <i className="expense" /> Paid expenses
-                </span>
-                <strong>{compactMoney(expenses)}</strong>
-              </div>
-            </div>
-          </div>
-        </article>
-      </section>
-      <section className="office-report-grid">
-        <ReportCard
-          title="Sales summary"
-          lines={[
-            [
-              `Paid · ${documents.filter((x) => x.kind === 'Invoice').length} invoices`,
-              paidInvoices,
-            ],
-            [
-              `${documents.filter((x) => x.kind === 'Quotation').length} quotations`,
-              documents
-                .filter((x) => x.kind === 'Quotation')
-                .reduce((s, x) => s + lkr(x.amount, x.exchangeRate), 0),
-            ],
-            [`Project value · ${clients.length} clients`, projectValue],
-          ]}
-        />
-        <ReportCard
-          title="Project summary"
-          lines={[
-            [`${projects.length} projects`, projectValue],
-            ['Work cost', projectCost],
-            ['Estimated profit', projectValue - projectCost],
-          ]}
-        />
-        <ReportCard
-          title="Post tracker"
-          lines={[
-            [`${posts.length} client plans`, required, 'count'],
-            ['Posted', posted, 'count'],
-            ['Remaining', Math.max(0, required - posted), 'count'],
-          ]}
-        />
-        <article className="office-report-card report-forecast-card">
-          <h2>90-day cash forecast</h2>
-          <p className="report-card-intro">
-            Expected from open invoices and active recurring schedules.
-          </p>
-          {forecast.map((item) => (
-            <div key={item.month}>
-              <span>{formatWorkspaceMonth(item.month)}</span>
-              <strong>{money(item.income)}</strong>
-            </div>
-          ))}
-        </article>
-        <article className="office-report-card report-client-card">
-          <h2>Client profitability</h2>
-          <p className="report-card-intro">
-            Project value after recorded work costs, with cash received.
-          </p>
-          {clientProfitability.length ? (
-            clientProfitability.map((item) => (
-              <div key={item.id}>
-                <span>
-                  <b>{item.label}</b>
-                  <small>{money(item.received)} received</small>
-                </span>
-                <strong>{money(item.profit)}</strong>
-              </div>
-            ))
-          ) : (
-            <p>No project value recorded yet.</p>
-          )}
-        </article>
-        <article className="office-report-card report-activity-card">
-          <h2>Sales audit activity</h2>
-          <p className="report-card-intro">Recent invoice, quotation and automation changes.</p>
-          {activityLog.length ? (
-            activityLog.slice(0, 6).map((item) => (
-              <div key={item.id}>
-                <span>
-                  <b>
-                    {item.action} · {item.entity}
-                  </b>
-                  <small>{formatDateTime(item.occurredAt)}</small>
-                </span>
-                <strong>{item.label}</strong>
-              </div>
-            ))
-          ) : (
-            <p>New sales changes will be recorded here.</p>
-          )}
-        </article>
-      </section>
+        subtitle="How the business is doing: money, clients and what is still to come."
+      />
+      <ReportsBoard
+        today={now}
+        money={money}
+        invoices={invoices}
+        quotes={quotes}
+        projects={projects.map((project) => ({
+          clientId: project.clientId,
+          value: lkr(projectValueAfterDiscount(project), project.exchangeRate),
+          cost: lkr(project.workDue + project.workPaid, project.exchangeRate),
+        }))}
+        clients={clients.map((client) => ({ id: client.id, label: clientLabel(client) }))}
+        expected={expected}
+      />
     </>
-  );
-}
-
-function Metric({
-  label,
-  value,
-  tone = '',
-  raw = false,
-}: {
-  label: string;
-  value: number;
-  tone?: string;
-  raw?: boolean;
-}) {
-  return (
-    <article className={`office-metric ${tone}`}>
-      <span>{label}</span>
-      <strong title={raw ? formatNumber(value) : money(value)}>
-        {raw ? formatNumber(value) : compactMoney(value)}
-      </strong>
-    </article>
-  );
-}
-function ReportCard({
-  title,
-  lines,
-}: {
-  title: string;
-  lines: Array<[label: string, value: number, kind?: 'money' | 'count']>;
-}) {
-  return (
-    <article className="office-report-card">
-      <h2>{title}</h2>
-      {lines.map(([label, value, kind = 'money']) => (
-        <div key={label}>
-          <span>{label}</span>
-          <strong>{kind === 'count' ? formatNumber(value) : money(value)}</strong>
-        </div>
-      ))}
-    </article>
   );
 }
