@@ -3,7 +3,7 @@ Contributors: infonits
 Tags: monitoring, health, maintenance
 Requires at least: 6.0
 Requires PHP: 7.4
-Stable tag: 2.0.0
+Stable tag: 2.1.0
 License: GPLv2 or later
 
 Health reports for Infonits Website Care, plus plugin and theme updates you approve from Website Care.
@@ -16,6 +16,12 @@ Health reports for Infonits Website Care, plus plugin and theme updates you appr
 4. Paste it and click Connect & send test.
 
 == Changelog ==
+
+= 2.1.0 =
+* Update lock: stops automatic updates and blocks updating, installing and deleting plugins and themes in wp-admin. Turned on and off from Website Care.
+* Change log of plugin, theme, core, user, key setting and published content changes.
+* PHP errors: fatal errors are caught even with debugging off, and the last errors in the error log are summarised.
+* WooCommerce: last order time, orders waiting to ship, and daily order and revenue totals for 30 days.
 
 = 2.0.0 =
 * Reports every 15 minutes instead of hourly.
@@ -36,4 +42,4 @@ Health reports for Infonits Website Care, plus plugin and theme updates you appr
 
 == Data sent ==
 
-Site name, WordPress, PHP and database versions, available core update, installed plugins and themes with versions, available updates and auto-update state, HTTPS state, debug state, plugin version and site URL. Posts, users, passwords and database content are never sent.
+Site name, WordPress, PHP and database versions, available core update, installed plugins and themes with versions, available updates and auto-update state, HTTPS state, debug state, update lock state, plugin version and site URL. A change log (what changed, with the WordPress user name that changed it, and titles of published or trashed posts, pages and products), the number of failed logins in 24 hours, PHP error messages with file and line, and for WooCommerce stores daily order counts and revenue totals. Passwords, post content, customer details and database content are never sent.

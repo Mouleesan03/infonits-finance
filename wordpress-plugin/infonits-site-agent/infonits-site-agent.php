@@ -1,8 +1,8 @@
 <?php
 /**
  * Plugin Name: Infonits Site Agent
- * Description: Connects this website to Infonits Website Care: health and update reports, plus plugin and theme updates you approve from Website Care.
- * Version: 2.0.0
+ * Description: Connects this website to Infonits Website Care: health, updates, change log, PHP errors and store summary, plus plugin and theme updates you approve from Website Care.
+ * Version: 2.1.0
  * Requires at least: 5.8
  * Requires PHP: 7.4
  * Author: Infonits
@@ -13,7 +13,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-define('INFONITS_SITE_AGENT_VERSION', '2.0.0');
+define('INFONITS_SITE_AGENT_VERSION', '2.1.0');
 define('INFONITS_SITE_AGENT_CRON', 'infonits_site_agent_hourly');
 define('INFONITS_SITE_AGENT_SCHEDULE', 'infonits_fifteen_minutes');
 
@@ -54,7 +54,7 @@ function infonits_site_agent_deactivate() {
 register_deactivation_hook(__FILE__, 'infonits_site_agent_deactivate');
 
 /* -------------------------------------------------------------------------
- * Health report. Never includes posts, users, passwords or database content.
+ * Health report. Never includes passwords, customer details or database content.
  * ---------------------------------------------------------------------- */
 
 function infonits_site_agent_load_admin_includes() {
@@ -142,8 +142,14 @@ function infonits_site_agent_health() {
         'debugEnabled' => defined('WP_DEBUG') && WP_DEBUG,
         'httpsEnabled' => is_ssl() || strpos(home_url('/'), 'https://') === 0,
         'remoteUpdates' => infonits_site_agent_remote_allowed(),
+        'updateLock' => infonits_site_agent_locked(),
+        'failedLogins' => infonits_site_agent_failed_logins(),
+        'errorLogFound' => infonits_site_agent_log_path() !== '',
         'plugins' => infonits_site_agent_plugins(),
         'themes' => infonits_site_agent_themes(),
+        'activity' => array_slice((array) get_option('infonits_site_agent_activity', array()), -40),
+        'errors' => infonits_site_agent_errors(),
+        'shop' => infonits_site_agent_shop(),
     );
 }
 
@@ -157,6 +163,340 @@ function infonits_site_agent_token() {
 
 function infonits_site_agent_remote_allowed() {
     return get_option('infonits_site_agent_remote_updates', '1') === '1';
+}
+
+function infonits_site_agent_locked() {
+    return get_option('infonits_site_agent_update_lock', '0') === '1';
+}
+
+/* -------------------------------------------------------------------------
+ * Update lock. While on, WordPress makes no automatic updates and wp-admin
+ * cannot update, install or delete plugins and themes. Updates started from
+ * Website Care still run.
+ * ---------------------------------------------------------------------- */
+
+function infonits_site_agent_auto_update_filter($update) {
+    return infonits_site_agent_locked() ? false : $update;
+}
+add_filter('auto_update_plugin', 'infonits_site_agent_auto_update_filter', 100);
+add_filter('auto_update_theme', 'infonits_site_agent_auto_update_filter', 100);
+add_filter('auto_update_core', 'infonits_site_agent_auto_update_filter', 100);
+
+add_filter('file_mod_allowed', function ($allowed, $context) {
+    if (
+        infonits_site_agent_locked() &&
+        !defined('INFONITS_SITE_AGENT_RUNNING') &&
+        in_array($context, array('capability_update_core', 'automatic_updater'), true)
+    ) {
+        return false;
+    }
+    return $allowed;
+}, 100, 2);
+
+/* -------------------------------------------------------------------------
+ * Change log: plugins, themes, core, users, key settings and published content.
+ * ---------------------------------------------------------------------- */
+
+function infonits_site_agent_log($type, $text) {
+    if (defined('INFONITS_SITE_AGENT_RUNNING')) {
+        $by = 'Website Care';
+    } else {
+        $user = function_exists('wp_get_current_user') ? wp_get_current_user() : null;
+        $by = $user && $user->exists() ? $user->user_login : (wp_doing_cron() ? 'WP-Cron' : 'System');
+    }
+    $log = (array) get_option('infonits_site_agent_activity', array());
+    $log[] = array(
+        'id' => substr(md5(uniqid('', true)), 0, 16),
+        'at' => gmdate('c'),
+        'type' => substr($type, 0, 40),
+        'text' => substr(wp_strip_all_tags((string) $text), 0, 200),
+        'user' => substr((string) $by, 0, 60),
+    );
+    update_option('infonits_site_agent_activity', array_slice($log, -100), false);
+}
+
+function infonits_site_agent_plugin_name($file) {
+    infonits_site_agent_load_admin_includes();
+    $plugins = get_plugins();
+    return isset($plugins[$file]['Name']) ? $plugins[$file]['Name'] : $file;
+}
+
+add_action('activated_plugin', function ($file) {
+    infonits_site_agent_log('plugin', 'Activated plugin ' . infonits_site_agent_plugin_name($file));
+});
+add_action('deactivated_plugin', function ($file) {
+    infonits_site_agent_log('plugin', 'Deactivated plugin ' . infonits_site_agent_plugin_name($file));
+});
+add_action('delete_plugin', function ($file) {
+    infonits_site_agent_log('plugin', 'Deleted plugin ' . infonits_site_agent_plugin_name($file));
+});
+add_action('delete_theme', function ($slug) {
+    infonits_site_agent_log('theme', 'Deleted theme ' . wp_get_theme($slug)->get('Name'));
+});
+add_action('switch_theme', function ($new_name, $new_theme = null, $old_theme = null) {
+    $old = $old_theme instanceof WP_Theme ? $old_theme->get('Name') . ' to ' : '';
+    infonits_site_agent_log('theme', 'Switched theme ' . ($old !== '' ? 'from ' . $old : 'to ') . $new_name);
+}, 10, 3);
+
+add_action('upgrader_process_complete', function ($upgrader, $extra) {
+    if (!is_array($extra) || empty($extra['type'])) {
+        return;
+    }
+    $verb = isset($extra['action']) && $extra['action'] === 'install' ? 'Installed' : 'Updated';
+    if ($extra['type'] === 'plugin') {
+        $files = !empty($extra['plugins']) ? (array) $extra['plugins'] : (!empty($extra['plugin']) ? array($extra['plugin']) : array());
+        if (empty($files) && $verb === 'Installed' && !empty($upgrader->new_plugin_data['Name'])) {
+            infonits_site_agent_log('plugin', 'Installed plugin ' . $upgrader->new_plugin_data['Name']);
+            return;
+        }
+        wp_clean_plugins_cache(false);
+        infonits_site_agent_load_admin_includes();
+        $plugins = get_plugins();
+        foreach ($files as $file) {
+            $name = isset($plugins[$file]['Name']) ? $plugins[$file]['Name'] : $file;
+            $version = isset($plugins[$file]['Version']) ? ' to ' . $plugins[$file]['Version'] : '';
+            infonits_site_agent_log('plugin', $verb . ' plugin ' . $name . $version);
+        }
+    } elseif ($extra['type'] === 'theme') {
+        $slugs = !empty($extra['themes']) ? (array) $extra['themes'] : (!empty($extra['theme']) ? array($extra['theme']) : array());
+        if (empty($slugs) && $verb === 'Installed' && !empty($upgrader->new_theme_data['Name'])) {
+            infonits_site_agent_log('theme', 'Installed theme ' . $upgrader->new_theme_data['Name']);
+            return;
+        }
+        foreach ($slugs as $slug) {
+            infonits_site_agent_log('theme', $verb . ' theme ' . wp_get_theme($slug)->get('Name'));
+        }
+    } elseif ($extra['type'] === 'core') {
+        $wp_version = '';
+        include ABSPATH . WPINC . '/version.php';
+        infonits_site_agent_log('core', 'Updated WordPress to ' . $wp_version);
+    }
+}, 10, 2);
+
+add_action('user_register', function ($user_id) {
+    $user = get_userdata($user_id);
+    if ($user) {
+        infonits_site_agent_log('user', 'New user ' . $user->user_login . ' (' . implode(', ', $user->roles) . ')');
+    }
+});
+add_action('delete_user', function ($user_id) {
+    $user = get_userdata($user_id);
+    if ($user) {
+        infonits_site_agent_log('user', 'Deleted user ' . $user->user_login);
+    }
+});
+add_action('set_user_role', function ($user_id, $role, $old_roles) {
+    if (empty($old_roles)) {
+        return; // New users are logged by user_register.
+    }
+    $user = get_userdata($user_id);
+    if ($user) {
+        infonits_site_agent_log('user', 'Changed ' . $user->user_login . ' from ' . implode(', ', $old_roles) . ' to ' . $role);
+    }
+}, 10, 3);
+add_action('wp_login', function ($login, $user) {
+    if ($user instanceof WP_User && user_can($user, 'manage_options')) {
+        infonits_site_agent_log('login', 'Administrator ' . $login . ' signed in');
+    }
+}, 10, 2);
+add_action('wp_login_failed', function () {
+    $cutoff = time() - DAY_IN_SECONDS;
+    $times = array_filter((array) get_option('infonits_site_agent_failed_logins', array()), function ($time) use ($cutoff) {
+        return (int) $time > $cutoff;
+    });
+    $times[] = time();
+    update_option('infonits_site_agent_failed_logins', array_slice(array_values($times), -500), false);
+});
+
+add_action('updated_option', function ($option, $old, $value) {
+    $watched = array(
+        'siteurl' => 'WordPress address',
+        'home' => 'Site address',
+        'blogname' => 'Site title',
+        'admin_email' => 'Administration email',
+        'users_can_register' => 'Anyone can register',
+        'default_role' => 'New user default role',
+        'blog_public' => 'Search engine visibility',
+        'permalink_structure' => 'Permalinks',
+        'woocommerce_currency' => 'Store currency',
+    );
+    if (isset($watched[$option])) {
+        infonits_site_agent_log('setting', 'Changed setting: ' . $watched[$option]);
+    }
+}, 10, 3);
+
+add_action('transition_post_status', function ($new, $old, $post) {
+    if (!in_array($post->post_type, array('post', 'page', 'product'), true) || $new === $old) {
+        return;
+    }
+    $label = $post->post_type === 'product' ? 'product' : $post->post_type;
+    if ($new === 'publish') {
+        infonits_site_agent_log('content', 'Published ' . $label . ': ' . get_the_title($post));
+    } elseif ($new === 'trash') {
+        infonits_site_agent_log('content', 'Trashed ' . $label . ': ' . get_the_title($post));
+    }
+}, 10, 3);
+
+function infonits_site_agent_failed_logins() {
+    $cutoff = time() - DAY_IN_SECONDS;
+    return count(array_filter((array) get_option('infonits_site_agent_failed_logins', array()), function ($time) use ($cutoff) {
+        return (int) $time > $cutoff;
+    }));
+}
+
+/* -------------------------------------------------------------------------
+ * PHP errors: fatal errors caught on shutdown, plus the tail of the error log.
+ * ---------------------------------------------------------------------- */
+
+function infonits_site_agent_error_entry($level, $message, $file, $line, $time) {
+    $root = wp_normalize_path(ABSPATH);
+    $message = (string) $message;
+    $cut = strpos($message, 'Stack trace');
+    if ($cut !== false) {
+        $message = substr($message, 0, $cut);
+    }
+    $message = trim(preg_replace('/\s+in\s+\S+(?: on line |:)\d+\s*$/', '', trim($message)));
+    $message = str_replace($root, '', wp_normalize_path($message));
+    $file = str_replace($root, '', wp_normalize_path((string) $file));
+    return array(
+        'id' => substr(md5($level . $file . $line . $message), 0, 16),
+        'level' => $level,
+        'message' => substr($message, 0, 300),
+        'file' => substr($file, 0, 200),
+        'line' => (int) $line,
+        'count' => 1,
+        'lastAt' => gmdate('c', (int) $time),
+    );
+}
+
+function infonits_site_agent_catch_fatal() {
+    $error = error_get_last();
+    $fatal = array(E_ERROR, E_PARSE, E_CORE_ERROR, E_COMPILE_ERROR, E_USER_ERROR, E_RECOVERABLE_ERROR);
+    if (!$error || !in_array($error['type'], $fatal, true) || !function_exists('get_option')) {
+        return;
+    }
+    $entry = infonits_site_agent_error_entry('Fatal', $error['message'], $error['file'], $error['line'], time());
+    $stored = (array) get_option('infonits_site_agent_errors', array());
+    if (isset($stored[$entry['id']])) {
+        $stored[$entry['id']]['count']++;
+        $stored[$entry['id']]['lastAt'] = $entry['lastAt'];
+    } else {
+        $stored[$entry['id']] = $entry;
+    }
+    uasort($stored, function ($a, $b) {
+        return strcmp($b['lastAt'], $a['lastAt']);
+    });
+    update_option('infonits_site_agent_errors', array_slice($stored, 0, 30, true), false);
+}
+register_shutdown_function('infonits_site_agent_catch_fatal');
+
+function infonits_site_agent_log_path() {
+    $ini = (string) ini_get('error_log');
+    if ($ini !== '' && $ini !== 'syslog' && @is_readable($ini)) {
+        return $ini;
+    }
+    $default = WP_CONTENT_DIR . '/debug.log';
+    return @is_readable($default) ? $default : '';
+}
+
+function infonits_site_agent_errors() {
+    $map = (array) get_option('infonits_site_agent_errors', array());
+    $cleared = (int) get_option('infonits_site_agent_errors_cleared', 0);
+    $path = infonits_site_agent_log_path();
+    if ($path !== '') {
+        $size = (int) @filesize($path);
+        $handle = $size > 0 ? @fopen($path, 'rb') : false;
+        if ($handle) {
+            fseek($handle, max(0, $size - 65536));
+            $chunk = (string) fread($handle, 65536);
+            fclose($handle);
+            foreach (explode("\n", $chunk) as $line) {
+                if (!preg_match('/^\[([^\]]+)\]\s+PHP (Fatal error|Parse error|Recoverable fatal error|Warning):\s+(.*)$/', trim($line), $match)) {
+                    continue;
+                }
+                $time = strtotime($match[1]);
+                if (!$time || $time < $cleared) {
+                    continue;
+                }
+                $file = '';
+                $number = 0;
+                if (preg_match('/ in (\S+?)(?: on line |:)(\d+)/', $match[3], $where)) {
+                    $file = $where[1];
+                    $number = (int) $where[2];
+                }
+                $level = $match[2] === 'Warning' ? 'Warning' : 'Fatal';
+                $entry = infonits_site_agent_error_entry($level, $match[3], $file, $number, $time);
+                if (isset($map[$entry['id']])) {
+                    $map[$entry['id']]['count']++;
+                    if ($entry['lastAt'] > $map[$entry['id']]['lastAt']) {
+                        $map[$entry['id']]['lastAt'] = $entry['lastAt'];
+                    }
+                } else {
+                    $map[$entry['id']] = $entry;
+                }
+            }
+        }
+    }
+    $list = array_values($map);
+    usort($list, function ($a, $b) {
+        return strcmp($b['lastAt'], $a['lastAt']);
+    });
+    return array_slice($list, 0, 25);
+}
+
+/* -------------------------------------------------------------------------
+ * WooCommerce summary: last order, orders and revenue per day for 30 days.
+ * Totals only, never customer details.
+ * ---------------------------------------------------------------------- */
+
+function infonits_site_agent_shop() {
+    if (!function_exists('wc_get_orders') || !function_exists('get_woocommerce_currency')) {
+        return null;
+    }
+    $cached = get_transient('infonits_site_agent_shop');
+    if (is_array($cached)) {
+        return $cached;
+    }
+    $days = array();
+    for ($i = 29; $i >= 0; $i--) {
+        $date = wp_date('Y-m-d', time() - $i * DAY_IN_SECONDS);
+        $days[$date] = array('date' => $date, 'orders' => 0, 'revenue' => 0.0);
+    }
+    $start = strtotime(array_key_first($days) . ' 00:00:00 ' . wp_timezone_string());
+    $orders = wc_get_orders(array(
+        'type' => 'shop_order',
+        'limit' => 500,
+        'status' => array('processing', 'completed', 'on-hold'),
+        'date_created' => '>=' . ($start ? $start : time() - 30 * DAY_IN_SECONDS),
+    ));
+    foreach ((array) $orders as $order) {
+        $created = $order->get_date_created();
+        if (!$created) {
+            continue;
+        }
+        $key = wp_date('Y-m-d', $created->getTimestamp());
+        if (isset($days[$key])) {
+            $days[$key]['orders']++;
+            $days[$key]['revenue'] += (float) $order->get_total() - (float) $order->get_total_refunded();
+        }
+    }
+    foreach ($days as $key => $day) {
+        $days[$key]['revenue'] = round($day['revenue'], 2);
+    }
+    $last = wc_get_orders(array('type' => 'shop_order', 'limit' => 1, 'orderby' => 'date', 'order' => 'DESC'));
+    $last_at = '';
+    if (!empty($last) && $last[0]->get_date_created()) {
+        $last_at = gmdate('c', $last[0]->get_date_created()->getTimestamp());
+    }
+    $shop = array(
+        'currency' => substr((string) get_woocommerce_currency(), 0, 10),
+        'lastOrderAt' => $last_at,
+        'processing' => function_exists('wc_orders_count') ? (int) wc_orders_count('processing') : 0,
+        'truncated' => count((array) $orders) >= 500,
+        'daily' => array_values($days),
+    );
+    set_transient('infonits_site_agent_shop', $shop, 10 * MINUTE_IN_SECONDS);
+    return $shop;
 }
 
 /* -------------------------------------------------------------------------
@@ -260,7 +600,19 @@ function infonits_site_agent_run_command($type, $target) {
     if (function_exists('set_time_limit')) {
         @set_time_limit(300);
     }
+    if (!defined('INFONITS_SITE_AGENT_RUNNING')) {
+        define('INFONITS_SITE_AGENT_RUNNING', true);
+    }
     switch ($type) {
+        case 'lock_updates':
+        case 'unlock_updates':
+            update_option('infonits_site_agent_update_lock', $type === 'lock_updates' ? '1' : '0', false);
+            infonits_site_agent_log('setting', $type === 'lock_updates' ? 'Update lock turned on' : 'Update lock turned off');
+            return array('ok' => true, 'message' => $type === 'lock_updates' ? 'Updates are locked.' : 'Updates are unlocked.');
+        case 'clear_errors':
+            delete_option('infonits_site_agent_errors');
+            update_option('infonits_site_agent_errors_cleared', time(), false);
+            return array('ok' => true, 'message' => 'Error list cleared.');
         case 'update_plugin':
             return infonits_site_agent_update_plugin($target);
         case 'update_all_plugins':
@@ -481,7 +833,7 @@ function infonits_site_agent_settings_page() {
     ?>
     <div class="wrap">
         <h1>Infonits Site Agent</h1>
-        <p>Reports WordPress, PHP, plugin and theme versions and available updates to Infonits Website Care every 15 minutes. It never sends posts, users, passwords or database content.</p>
+        <p>Reports WordPress, PHP, plugin and theme versions, available updates, a change log, PHP errors and (for WooCommerce) daily order totals to Infonits Website Care every 15 minutes. It never sends passwords, customer details or database content.</p>
         <?php if ($status === 'sent') : ?>
             <div class="notice notice-success is-dismissible"><p>Connected. Health report sent.</p></div>
         <?php elseif ($status === 'disconnected') : ?>
@@ -495,6 +847,7 @@ function infonits_site_agent_settings_page() {
                 <tr><td><strong>Status</strong></td><td><?php echo $connected ? 'Connected' : 'Not connected'; ?></td></tr>
                 <tr><td><strong>Last report</strong></td><td><?php echo esc_html($last_sent !== '' ? $last_sent . ' (UTC)' : 'Not sent yet'); ?></td></tr>
                 <tr><td><strong>Remote updates</strong></td><td><?php echo infonits_site_agent_remote_allowed() ? 'Allowed' : 'Off'; ?></td></tr>
+                <tr><td><strong>Update lock</strong></td><td><?php echo infonits_site_agent_locked() ? 'On: automatic and wp-admin updates are stopped' : 'Off'; ?></td></tr>
                 <?php if ($error !== '') : ?>
                     <tr><td><strong>Last error</strong></td><td><?php echo esc_html($error); ?></td></tr>
                 <?php endif; ?>
@@ -513,7 +866,7 @@ function infonits_site_agent_settings_page() {
             <p>
                 <label>
                     <input type="checkbox" name="infonits_site_agent_remote_updates" value="1" <?php checked(infonits_site_agent_remote_allowed()); ?>>
-                    Allow Website Care to update plugins and themes and change auto-updates
+                    Allow Website Care to update plugins and themes, change auto-updates and lock updates
                 </label>
             </p>
             <details>

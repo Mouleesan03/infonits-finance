@@ -1302,3 +1302,311 @@
     justify-self: start;
   }
 }
+
+/* Update lock */
+.care-lock-chip {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  padding: 4px 9px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--care-violet) 13%, transparent);
+  color: var(--care-violet);
+  font-size: 12px;
+  font-weight: 600;
+}
+.care-lock-card {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  padding: 14px 16px;
+  border: 1px solid var(--c-line);
+  border-radius: 16px;
+}
+.care-lock-card.is-on {
+  border-color: color-mix(in srgb, var(--care-violet) 45%, transparent);
+  background: color-mix(in srgb, var(--care-violet) 7%, transparent);
+}
+.care-lock-card > div {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+}
+.care-lock-card b {
+  color: var(--c-ink);
+  font-size: 14px;
+}
+.care-lock-card small {
+  color: var(--c-muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.care-lock-card .button {
+  display: inline-flex;
+  flex: none;
+  gap: 6px;
+  align-items: center;
+}
+.care-lock-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+  background: var(--c-hover);
+  color: var(--c-muted);
+}
+.care-lock-card.is-on .care-lock-icon {
+  background: color-mix(in srgb, var(--care-violet) 16%, transparent);
+  color: var(--care-violet);
+}
+
+/* Store row on the site card */
+.care-shop-row {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  width: 100%;
+  padding: 9px 12px;
+  border: 1px solid var(--c-line);
+  border-radius: 12px;
+  background: none;
+  color: var(--care-blue);
+  text-align: left;
+  cursor: pointer;
+}
+.care-shop-row:hover {
+  background: var(--c-hover);
+}
+.care-shop-row.is-quiet {
+  border-color: color-mix(in srgb, var(--care-amber) 45%, transparent);
+  color: #d97706;
+}
+.care-shop-row > span:nth-child(2) {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+.care-shop-row b {
+  color: var(--c-ink);
+  font-size: 13px;
+}
+.care-shop-row small {
+  overflow: hidden;
+  color: var(--c-muted);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.care-spark {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  align-items: flex-end;
+  width: 70px;
+  height: 26px;
+}
+.care-spark i {
+  flex: 1;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--care-blue) 70%, transparent);
+}
+
+/* Small segmented filters inside blocks */
+.care-filters-small {
+  padding: 2px;
+  border-radius: 10px;
+}
+.care-filters-small button {
+  padding: 5px 10px;
+  font-size: 12px;
+}
+
+/* PHP errors */
+.care-errors,
+.care-activity {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.care-errors li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: start;
+  padding: 10px 2px;
+}
+.care-errors li + li,
+.care-activity li + li {
+  border-top: 1px solid var(--c-line);
+}
+.care-level {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--care-amber) 16%, transparent);
+  color: #d97706;
+  font-size: 11px;
+  font-weight: 700;
+}
+.care-errors .is-fatal .care-level {
+  background: color-mix(in srgb, var(--care-red) 13%, transparent);
+  color: var(--care-red);
+}
+.care-errors li > div:nth-child(2) {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.care-errors b {
+  color: var(--c-ink);
+  font-size: 13px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.care-errors small {
+  color: var(--c-muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+.care-error-meta {
+  display: grid;
+  justify-items: end;
+}
+.care-error-meta b {
+  font-size: 13px;
+}
+.care-error-meta small {
+  font-family: inherit;
+  white-space: nowrap;
+}
+
+/* Change log */
+.care-activity li {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 9px 2px;
+}
+.care-activity li > div {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+.care-activity b {
+  color: var(--c-ink);
+  font-size: 13px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.care-activity small,
+.care-activity time {
+  color: var(--c-muted);
+  font-size: 11px;
+}
+.care-activity time {
+  flex: none;
+}
+.care-activity-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  background: var(--c-hover);
+  color: var(--c-muted);
+}
+.care-activity-icon.is-plugin,
+.care-activity-icon.is-theme,
+.care-activity-icon.is-core {
+  background: color-mix(in srgb, var(--care-blue) 13%, transparent);
+  color: var(--care-blue);
+}
+.care-activity-icon.is-user,
+.care-activity-icon.is-login {
+  background: color-mix(in srgb, var(--care-violet) 13%, transparent);
+  color: var(--care-violet);
+}
+.care-activity-icon.is-content {
+  background: color-mix(in srgb, var(--care-green) 13%, transparent);
+  color: var(--care-green);
+}
+
+/* Store chart */
+.care-chart-title {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+.care-chart-title > span {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  font-size: 12px;
+  font-weight: 600;
+}
+.care-chart-title .is-up {
+  color: var(--care-green);
+}
+.care-chart-title .is-down {
+  color: var(--care-red);
+}
+.care-chart {
+  display: grid;
+  gap: 6px;
+}
+.care-chart-max {
+  color: var(--c-muted);
+  font-size: 11px;
+}
+.care-chart-bars {
+  display: flex;
+  gap: 3px;
+  align-items: flex-end;
+  height: 150px;
+  padding-top: 4px;
+  border-top: 1px dashed var(--c-line);
+  border-bottom: 1px solid var(--c-line);
+}
+.care-chart-col {
+  display: flex;
+  flex: 1;
+  align-items: flex-end;
+  height: 100%;
+}
+.care-chart-col i {
+  width: 100%;
+  border-radius: 4px 4px 0 0;
+  background: color-mix(in srgb, var(--care-blue) 35%, transparent);
+  transition: height 0.2s;
+}
+.care-chart-col i.is-recent {
+  background: var(--care-blue);
+}
+.care-chart-col:hover i {
+  background: var(--care-violet);
+}
+.care-chart-axis {
+  display: flex;
+  justify-content: space-between;
+  color: var(--c-muted);
+  font-size: 11px;
+}
+
+@media (max-width: 760px) {
+  .care-lock-card {
+    flex-wrap: wrap;
+  }
+  .care-lock-card > div {
+    flex-basis: calc(100% - 52px);
+  }
+  .care-chart-bars {
+    gap: 2px;
+    height: 120px;
+  }
+}

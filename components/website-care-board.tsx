@@ -11,17 +11,26 @@ import {
   Copy,
   Download,
   ExternalLink,
+  FileText,
   Globe2,
   Loader2,
+  LogIn,
   Lock,
   LockOpen,
+  Palette,
   Pencil,
   PlugZap,
+  Puzzle,
   RefreshCw,
   Search,
   Server,
+  Settings2,
   ShieldCheck,
+  ShoppingBag,
   Trash2,
+  TrendingDown,
+  TrendingUp,
+  UserRound,
   Wifi,
   WifiOff,
 } from 'lucide-react';
@@ -52,6 +61,23 @@ export type CareCommand = {
   sentAt?: string;
   finishedAt?: string;
   message?: string;
+};
+export type CareActivity = { id: string; at: string; type: string; text: string; user: string };
+export type CareError = {
+  id: string;
+  level: string;
+  message: string;
+  file: string;
+  line: number;
+  count: number;
+  lastAt: string;
+};
+export type CareShop = {
+  currency: string;
+  lastOrderAt: string;
+  processing: number;
+  truncated: boolean;
+  daily: { date: string; orders: number; revenue: number }[];
 };
 export type CareSite = {
   id: string;
@@ -85,6 +111,12 @@ export type CareSite = {
   debugEnabled?: boolean;
   httpsEnabled?: boolean;
   remoteUpdates?: boolean;
+  updateLock?: boolean;
+  failedLogins?: number;
+  errorLogFound?: boolean;
+  agentActivity?: CareActivity[];
+  agentErrors?: CareError[];
+  shop?: CareShop | null;
   agentPlugins?: CarePlugin[];
   agentThemes?: CareTheme[];
   agentCommands?: CareCommand[];
@@ -128,7 +160,7 @@ const blankDraft: Draft = {
   hostingDue: '',
 };
 
-type Tab = 'overview' | 'plugins' | 'renewals' | 'connect' | 'edit';
+type Tab = 'overview' | 'plugins' | 'activity' | 'store' | 'renewals' | 'connect' | 'edit';
 type Filter = 'all' | 'issues' | 'updates' | 'renewals' | 'unlinked';
 
 const DAY = 86_400_000;
@@ -197,6 +229,50 @@ const renewalText = (days: number | null) =>
         ? 'Today'
         : `${days}d`;
 
+// Version 2.1 of the agent adds the update lock, change log, PHP errors and store summary.
+const agentAtLeast = (site: CareSite, wanted: string) => {
+  const have = (site.agentVersion ?? '0').split('.').map(Number);
+  const want = wanted.split('.').map(Number);
+  for (let index = 0; index < want.length; index += 1) {
+    if ((have[index] ?? 0) !== want[index]) return (have[index] ?? 0) > want[index];
+  }
+  return true;
+};
+const fatalsToday = (site: CareSite) =>
+  (site.agentErrors ?? []).filter(
+    (error) => error.level === 'Fatal' && Date.now() - Date.parse(error.lastAt) < DAY,
+  ).length;
+const sum = (values: number[]) => values.reduce((total, value) => total + value, 0);
+function shopStats(shop: CareShop) {
+  const orders = sum(shop.daily.map((day) => day.orders));
+  const revenue = sum(shop.daily.map((day) => day.revenue));
+  const last7 = sum(shop.daily.slice(-7).map((day) => day.orders));
+  const previous7 = sum(shop.daily.slice(-14, -7).map((day) => day.orders));
+  const sinceDays = shop.lastOrderAt ? (Date.now() - Date.parse(shop.lastOrderAt)) / DAY : null;
+  // Quiet compared with the store's usual pace: worth checking that checkout works.
+  const quiet =
+    sinceDays !== null && orders > 0 && ((orders / 30 >= 1 && sinceDays >= 2) || sinceDays >= 7);
+  return { orders, revenue, last7, previous7, sinceDays, quiet };
+}
+const money = (value: number, currency: string) => {
+  try {
+    return new Intl.NumberFormat('en', {
+      style: 'currency',
+      currency,
+      notation: value >= 100_000 ? 'compact' : 'standard',
+      maximumFractionDigits: value >= 100_000 ? 1 : 0,
+    }).format(value);
+  } catch {
+    return `${currency} ${Math.round(value).toLocaleString('en')}`;
+  }
+};
+const dayLabel = (date: string) =>
+  new Date(`${date}T00:00:00Z`).toLocaleDateString('en-GB', {
+    day: 'numeric',
+    month: 'short',
+    timeZone: 'UTC',
+  });
+
 type Alert = { siteId: string; tone: 'bad' | 'warn'; text: string; tab: Tab };
 
 function alertsFor(site: CareSite): Alert[] {
@@ -253,6 +329,31 @@ function alertsFor(site: CareSite): Alert[] {
     });
   if (site.agentConnected && site.debugEnabled)
     list.push({ siteId: site.id, tone: 'warn', text: `${name} has WP_DEBUG on`, tab: 'overview' });
+  const fatals = fatalsToday(site);
+  if (fatals)
+    list.push({
+      siteId: site.id,
+      tone: 'bad',
+      text: `${name} has ${fatals} PHP fatal error${fatals === 1 ? '' : 's'} today`,
+      tab: 'activity',
+    });
+  if ((site.failedLogins ?? 0) >= 20)
+    list.push({
+      siteId: site.id,
+      tone: 'warn',
+      text: `${name} had ${site.failedLogins} failed logins in 24 h`,
+      tab: 'activity',
+    });
+  if (site.shop) {
+    const stats = shopStats(site.shop);
+    if (stats.quiet && stats.sinceDays !== null)
+      list.push({
+        siteId: site.id,
+        tone: 'warn',
+        text: `${name} has had no orders for ${Math.floor(stats.sinceDays)} days`,
+        tab: 'store',
+      });
+  }
   return list;
 }
 
@@ -730,7 +831,14 @@ function SiteCard({
               : 'Up to date'
             : 'No agent'}
         </button>
+        {site.updateLock && (
+          <span className="care-lock-chip" title="Updates are locked">
+            <Lock size={12} /> Locked
+          </span>
+        )}
       </div>
+
+      {site.shop && <ShopRow shop={site.shop} onOpen={() => onOpen('store')} />}
 
       <div className="care-renewal-chips">
         {renewals.map((item) => (
@@ -814,9 +922,13 @@ function SiteDrawer({
     );
   const canControl = Boolean(site.agentConnected && site.remoteUpdates !== false);
   const pluginUpdates = plugins.filter((plugin) => plugin.newVersion).length;
+  const lockPending = waiting(undefined, 'lock_updates') ?? waiting(undefined, 'unlock_updates');
+  const canLock = canControl && agentAtLeast(site, '2.1.0');
   const tabs: { key: Tab; label: string; badge?: number }[] = [
     { key: 'overview', label: 'Overview' },
     { key: 'plugins', label: 'Plugins & themes', badge: updatesOf(site) || undefined },
+    { key: 'activity', label: 'Activity', badge: site.agentErrors?.length || undefined },
+    ...(site.shop ? [{ key: 'store' as const, label: 'Store' }] : []),
     { key: 'renewals', label: 'Renewals' },
     { key: 'connect', label: 'Agent' },
     { key: 'edit', label: 'Details' },
@@ -967,6 +1079,44 @@ function SiteDrawer({
               </p>
             ) : (
               <>
+                <div className={`care-lock-card ${site.updateLock ? 'is-on' : ''}`}>
+                  <span className="care-lock-icon">
+                    {site.updateLock ? <Lock size={18} /> : <LockOpen size={18} />}
+                  </span>
+                  <div>
+                    <b>Update lock {site.updateLock ? 'is on' : 'is off'}</b>
+                    <small>
+                      {!agentAtLeast(site, '2.1.0')
+                        ? 'Update the agent plugin on this website to 2.1 to use the update lock.'
+                        : site.updateLock
+                          ? 'No automatic updates, and nobody can update, install or delete plugins or themes in wp-admin. Updates you start here still run.'
+                          : 'Lock to stop every automatic plugin, theme and WordPress update and block those changes in wp-admin.'}
+                    </small>
+                  </div>
+                  {lockPending ? (
+                    <span className="care-queued">
+                      <Loader2 size={13} className="care-spin" />{' '}
+                      {lockPending.status === 'sent' ? 'Applying' : 'Queued'}
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      className={
+                        site.updateLock ? 'button button-outline' : 'button button-primary'
+                      }
+                      disabled={!canLock}
+                      onClick={() =>
+                        onQueue(
+                          site.updateLock ? 'unlock_updates' : 'lock_updates',
+                          site.updateLock ? 'Unlock updates' : 'Lock all updates',
+                        )
+                      }
+                    >
+                      {site.updateLock ? <LockOpen size={14} /> : <Lock size={14} />}
+                      {site.updateLock ? 'Unlock' : 'Lock updates'}
+                    </button>
+                  )}
+                </div>
                 <div className="care-plugin-head">
                   <div>
                     <strong>{plugins.length} plugins</strong>
@@ -1127,6 +1277,30 @@ function SiteDrawer({
           </div>
         )}
 
+        {tab === 'activity' && (
+          <div className="care-pane">
+            {!site.agentConnected ? (
+              <ConnectPrompt onConnect={() => setTab('connect')} />
+            ) : !agentAtLeast(site, '2.1.0') ? (
+              <p className="care-warning">
+                Update the agent plugin on this website to 2.1 to see the change log and PHP errors.
+              </p>
+            ) : (
+              <ActivityPane
+                site={site}
+                canClear={canControl && !waiting(undefined, 'clear_errors')}
+                onClear={() => onQueue('clear_errors', 'Clear PHP error list')}
+              />
+            )}
+          </div>
+        )}
+
+        {tab === 'store' && site.shop && (
+          <div className="care-pane">
+            <StorePane shop={site.shop} />
+          </div>
+        )}
+
         {tab === 'renewals' && (
           <div className="care-pane">
             <div className="care-renewal-grid">
@@ -1279,6 +1453,301 @@ function SiteDrawer({
         )}
       </div>
     </FormModal>
+  );
+}
+
+function ShopRow({ shop, onOpen }: { shop: CareShop; onOpen: () => void }) {
+  const stats = shopStats(shop);
+  const peak = Math.max(1, ...shop.daily.map((day) => day.orders));
+  return (
+    <button
+      type="button"
+      className={`care-shop-row ${stats.quiet ? 'is-quiet' : ''}`}
+      onClick={onOpen}
+    >
+      <ShoppingBag size={15} />
+      <span>
+        <b>{shop.lastOrderAt ? `Last order ${ago(shop.lastOrderAt)}` : 'No orders yet'}</b>
+        <small>
+          {stats.orders} orders · {money(stats.revenue, shop.currency)} · 30 days
+        </small>
+      </span>
+      <span className="care-spark" aria-hidden="true">
+        {shop.daily.slice(-14).map((day) => (
+          <i key={day.date} style={{ height: `${Math.max(8, (day.orders / peak) * 100)}%` }} />
+        ))}
+      </span>
+    </button>
+  );
+}
+
+const activityGroups: { key: string; label: string; types: string[] }[] = [
+  { key: 'all', label: 'All', types: [] },
+  { key: 'updates', label: 'Plugins & themes', types: ['plugin', 'theme', 'core'] },
+  { key: 'people', label: 'Users & logins', types: ['user', 'login'] },
+  { key: 'content', label: 'Content', types: ['content'] },
+  { key: 'settings', label: 'Settings', types: ['setting'] },
+];
+function activityIcon(type: string) {
+  if (type === 'plugin') return <Puzzle size={14} />;
+  if (type === 'theme') return <Palette size={14} />;
+  if (type === 'core') return <RefreshCw size={14} />;
+  if (type === 'user') return <UserRound size={14} />;
+  if (type === 'login') return <LogIn size={14} />;
+  if (type === 'content') return <FileText size={14} />;
+  return <Settings2 size={14} />;
+}
+
+function ActivityPane({
+  site,
+  canClear,
+  onClear,
+}: {
+  site: CareSite;
+  canClear: boolean;
+  onClear: () => void;
+}) {
+  const [group, setGroup] = useState('all');
+  const errors = site.agentErrors ?? [];
+  const fatals = fatalsToday(site);
+  const failed = site.failedLogins ?? 0;
+  const types = activityGroups.find((item) => item.key === group)?.types ?? [];
+  const activity = (site.agentActivity ?? [])
+    .toReversed()
+    .filter((entry) => !types.length || types.includes(entry.type));
+  return (
+    <>
+      <div className="care-health">
+        <HealthItem
+          label="PHP errors"
+          value={String(errors.length)}
+          tone={errors.length ? 'warn' : 'good'}
+        />
+        <HealthItem label="Fatal today" value={String(fatals)} tone={fatals ? 'bad' : 'good'} />
+        <HealthItem
+          label="Failed logins · 24 h"
+          value={String(failed)}
+          tone={failed >= 20 ? 'warn' : 'good'}
+          note={failed >= 20 ? 'Possible password guessing' : undefined}
+        />
+        <HealthItem label="Changes logged" value={String(site.agentActivity?.length ?? 0)} />
+      </div>
+
+      <section className="care-block">
+        <header>
+          <h3>PHP errors</h3>
+          {errors.length > 0 && (
+            <button
+              type="button"
+              className="button button-outline"
+              disabled={!canClear}
+              onClick={onClear}
+            >
+              <Trash2 size={14} /> Clear list
+            </button>
+          )}
+        </header>
+        {errors.length ? (
+          <ul className="care-errors">
+            {errors.map((error) => (
+              <li key={error.id} className={`is-${error.level.toLowerCase()}`}>
+                <span className="care-level">{error.level}</span>
+                <div>
+                  <b>{error.message}</b>
+                  {error.file && (
+                    <small>
+                      {error.file}
+                      {error.line ? `:${error.line}` : ''}
+                    </small>
+                  )}
+                </div>
+                <div className="care-error-meta">
+                  <b>{error.count}×</b>
+                  <small>{ago(error.lastAt)}</small>
+                </div>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="care-allgood">
+            <CheckCircle2 size={16} /> No PHP errors recorded.
+          </p>
+        )}
+        {!site.errorLogFound && (
+          <p className="care-hint">
+            The WordPress error log is off on this website, so only fatal errors are caught. To see
+            warnings too, add WP_DEBUG_LOG true and WP_DEBUG_DISPLAY false to wp-config.php.
+          </p>
+        )}
+      </section>
+
+      <section className="care-block">
+        <header>
+          <h3>Change log</h3>
+          <div
+            className="care-filters care-filters-small"
+            role="tablist"
+            aria-label="Filter changes"
+          >
+            {activityGroups.map((item) => (
+              <button
+                key={item.key}
+                type="button"
+                role="tab"
+                aria-selected={group === item.key}
+                className={group === item.key ? 'active' : ''}
+                onClick={() => setGroup(item.key)}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+        </header>
+        {activity.length ? (
+          <ul className="care-activity">
+            {activity.map((entry) => (
+              <li key={entry.id}>
+                <span className={`care-activity-icon is-${entry.type}`}>
+                  {activityIcon(entry.type)}
+                </span>
+                <div>
+                  <b>{entry.text}</b>
+                  <small>
+                    {entry.user} ·{' '}
+                    {new Date(entry.at).toLocaleString('en-GB', {
+                      day: 'numeric',
+                      month: 'short',
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    })}
+                  </small>
+                </div>
+                <time>{ago(entry.at)}</time>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="care-hint">
+            {group === 'all'
+              ? 'No changes recorded yet. Plugin, theme, user, setting and content changes appear here.'
+              : 'No changes of this kind yet.'}
+          </p>
+        )}
+      </section>
+    </>
+  );
+}
+
+function StorePane({ shop }: { shop: CareShop }) {
+  const [metric, setMetric] = useState<'orders' | 'revenue'>('orders');
+  const stats = shopStats(shop);
+  const values = shop.daily.map((day) => (metric === 'orders' ? day.orders : day.revenue));
+  const peak = Math.max(1, ...values);
+  const change =
+    stats.previous7 > 0
+      ? Math.round(((stats.last7 - stats.previous7) / stats.previous7) * 100)
+      : null;
+  const label = (value: number) =>
+    metric === 'orders' ? String(value) : money(value, shop.currency);
+  return (
+    <>
+      {stats.quiet && stats.sinceDays !== null && (
+        <p className="care-warning">
+          No orders for {Math.floor(stats.sinceDays)} days, which is unusual for this store. Check
+          that checkout and payments are working.
+        </p>
+      )}
+      <div className="care-health">
+        <HealthItem
+          label="Last order"
+          value={shop.lastOrderAt ? ago(shop.lastOrderAt) : 'None yet'}
+          tone={stats.quiet ? 'warn' : shop.lastOrderAt ? 'good' : undefined}
+          note={
+            shop.lastOrderAt
+              ? new Date(shop.lastOrderAt).toLocaleString('en-GB', {
+                  day: 'numeric',
+                  month: 'short',
+                  hour: '2-digit',
+                  minute: '2-digit',
+                })
+              : undefined
+          }
+        />
+        <HealthItem
+          label="Orders · 30 days"
+          value={String(stats.orders)}
+          note={`${(stats.orders / 30).toFixed(1)} a day`}
+        />
+        <HealthItem
+          label="Revenue · 30 days"
+          value={money(stats.revenue, shop.currency)}
+          note="After refunds"
+        />
+        <HealthItem
+          label="Waiting to ship"
+          value={String(shop.processing)}
+          tone={shop.processing ? 'warn' : 'good'}
+          note="Processing orders"
+        />
+      </div>
+      <section className="care-block">
+        <header>
+          <div className="care-chart-title">
+            <h3>Last 30 days</h3>
+            {change !== null && (
+              <span className={change >= 0 ? 'is-up' : 'is-down'}>
+                {change >= 0 ? <TrendingUp size={13} /> : <TrendingDown size={13} />}
+                {change >= 0 ? '+' : ''}
+                {change}% orders this week vs last
+              </span>
+            )}
+          </div>
+          <div className="care-filters care-filters-small" role="tablist" aria-label="Chart metric">
+            {(['orders', 'revenue'] as const).map((key) => (
+              <button
+                key={key}
+                type="button"
+                role="tab"
+                aria-selected={metric === key}
+                className={metric === key ? 'active' : ''}
+                onClick={() => setMetric(key)}
+              >
+                {key === 'orders' ? 'Orders' : 'Revenue'}
+              </button>
+            ))}
+          </div>
+        </header>
+        <div className="care-chart">
+          <span className="care-chart-max">{label(peak)}</span>
+          <div className="care-chart-bars">
+            {shop.daily.map((day, index) => (
+              <div
+                key={day.date}
+                className="care-chart-col"
+                title={`${dayLabel(day.date)}: ${day.orders} orders · ${money(day.revenue, shop.currency)}`}
+              >
+                <i
+                  className={index >= shop.daily.length - 7 ? 'is-recent' : ''}
+                  style={{
+                    height: `${values[index] ? Math.max(4, (values[index] / peak) * 100) : 0}%`,
+                  }}
+                />
+              </div>
+            ))}
+          </div>
+          <div className="care-chart-axis">
+            <span>{dayLabel(shop.daily[0]?.date ?? '')}</span>
+            <span>{dayLabel(shop.daily[15]?.date ?? '')}</span>
+            <span>Today</span>
+          </div>
+        </div>
+        <p className="care-hint">
+          Paid orders (processing, completed and on hold), counted in the store&apos;s time zone.
+          Totals only, no customer details.
+          {shop.truncated ? ' Busy store: only the latest 500 orders are counted.' : ''}
+        </p>
+      </section>
+    </>
   );
 }
 

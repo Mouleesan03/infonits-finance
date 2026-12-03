@@ -21,6 +21,53 @@ const schema = z.object({
     debugEnabled: z.boolean(),
     httpsEnabled: z.boolean(),
     remoteUpdates: z.boolean().optional(),
+    updateLock: z.boolean().optional(),
+    failedLogins: z.number().int().min(0).max(100000).optional(),
+    errorLogFound: z.boolean().optional(),
+    activity: z
+      .array(
+        z.object({
+          id: z.string().max(40),
+          at: z.string().max(40),
+          type: z.string().max(40),
+          text: z.string().max(200),
+          user: z.string().max(60),
+        }),
+      )
+      .max(50)
+      .optional(),
+    errors: z
+      .array(
+        z.object({
+          id: z.string().max(40),
+          level: z.string().max(20),
+          message: z.string().max(300),
+          file: z.string().max(200),
+          line: z.number().int().min(0),
+          count: z.number().int().min(0),
+          lastAt: z.string().max(40),
+        }),
+      )
+      .max(30)
+      .optional(),
+    shop: z
+      .object({
+        currency: z.string().max(10),
+        lastOrderAt: z.string().max(40),
+        processing: z.number().int().min(0),
+        truncated: z.boolean(),
+        daily: z
+          .array(
+            z.object({
+              date: z.string().max(10),
+              orders: z.number().int().min(0),
+              revenue: z.number(),
+            }),
+          )
+          .max(31),
+      })
+      .nullable()
+      .optional(),
     plugins: z
       .array(
         z.object({
@@ -74,7 +121,7 @@ export async function POST(request: Request) {
     const now = new Date().toISOString();
     const results = new Map((payload.results ?? []).map((result) => [result.id, result]));
     let outgoing: { id: string; type: string; target?: string }[] = [];
-    const { plugins, themes, ...health } = payload.health;
+    const { plugins, themes, activity, errors, shop, ...health } = payload.health;
 
     await updateWorkspaceWebsite(
       identity.userId,
@@ -105,6 +152,14 @@ export async function POST(request: Request) {
           .filter((command) => command.status === 'sent' && command.sentAt === now)
           .slice(0, 10)
           .map(({ id, type, target }) => ({ id, type, target }));
+        // The site resends its recent log each time; keep one copy of each entry.
+        const known = Array.isArray(site.agentActivity)
+          ? (site.agentActivity as { id: string; at: string }[])
+          : [];
+        const ids = new Set(known.map((entry) => entry.id));
+        const merged = [...known, ...(activity ?? []).filter((entry) => !ids.has(entry.id))]
+          .toSorted((a, b) => a.at.localeCompare(b.at))
+          .slice(-100);
         return {
           agentTokenVersion: identity.tokenVersion,
           agentConnected: true,
@@ -113,6 +168,9 @@ export async function POST(request: Request) {
           ...health,
           ...(plugins ? { agentPlugins: plugins } : {}),
           ...(themes ? { agentThemes: themes } : {}),
+          ...(activity ? { agentActivity: merged } : {}),
+          ...(errors ? { agentErrors: errors } : {}),
+          ...(shop !== undefined ? { shop } : {}),
           agentCommands: commands.slice(-40),
         };
       },

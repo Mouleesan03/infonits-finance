@@ -6,13 +6,24 @@ const shiftDays = (reference: Date, days: number) => {
   return isoDate(date);
 };
 
-export const mobilePreviewSeedVersion = '2026-12-04-v5';
+export const mobilePreviewSeedVersion = '2026-12-04-v6';
 
 export function buildMobilePreviewData(reference = new Date()) {
   const month = isoDate(reference).slice(0, 7);
   // Hours relative to the reference time, as an ISO timestamp.
   const previewIso = (hours: number) =>
     new Date(reference.getTime() + hours * 3_600_000).toISOString();
+  // Thirty days of store totals ending today.
+  const previewShop = () =>
+    Array.from({ length: 30 }, (_, index) => {
+      const orders =
+        [3, 5, 2, 4, 6, 8, 7][index % 7] + (index > 22 ? 2 : 0) - (index % 5 === 0 ? 2 : 0);
+      return {
+        date: shiftDays(reference, index - 29),
+        orders,
+        revenue: orders * (8200 + ((index * 1310) % 5400)),
+      };
+    });
   // One check every 15 minutes; listed indexes failed.
   const previewUptime = (count: number, down: number[]) =>
     Array.from({ length: count }, (_, index) => ({
@@ -362,7 +373,65 @@ export function buildMobilePreviewData(reference = new Date()) {
           monitorResponseMs: 412,
           agentConnected: true,
           agentLastSeen: previewIso(-0.2),
-          agentVersion: '2.0.0',
+          agentVersion: '2.1.0',
+          updateLock: true,
+          failedLogins: 4,
+          errorLogFound: true,
+          agentActivity: [
+            {
+              id: 'preview-act-1',
+              at: previewIso(-50),
+              type: 'login',
+              text: 'Administrator kavindi signed in',
+              user: 'kavindi',
+            },
+            {
+              id: 'preview-act-2',
+              at: previewIso(-49),
+              type: 'content',
+              text: 'Published product: Linen Shirt – Sand',
+              user: 'kavindi',
+            },
+            {
+              id: 'preview-act-3',
+              at: previewIso(-30),
+              type: 'plugin',
+              text: 'Activated plugin Yoast SEO',
+              user: 'kavindi',
+            },
+            {
+              id: 'preview-act-4',
+              at: previewIso(-1.1),
+              type: 'plugin',
+              text: 'Updated plugin Wordfence Security to 8.0.1',
+              user: 'Website Care',
+            },
+            {
+              id: 'preview-act-5',
+              at: previewIso(-0.9),
+              type: 'setting',
+              text: 'Update lock turned on',
+              user: 'Website Care',
+            },
+          ],
+          agentErrors: [
+            {
+              id: 'preview-err-1',
+              level: 'Warning',
+              message: 'Undefined array key "variation_id"',
+              file: 'wp-content/themes/astra-child/functions.php',
+              line: 142,
+              count: 18,
+              lastAt: previewIso(-5),
+            },
+          ],
+          shop: {
+            currency: 'LKR',
+            lastOrderAt: previewIso(-1.6),
+            processing: 3,
+            truncated: false,
+            daily: previewShop(),
+          },
           siteName: 'Nexplate Studio',
           wordpressVersion: '6.8.3',
           coreUpdate: '',
@@ -459,7 +528,44 @@ export function buildMobilePreviewData(reference = new Date()) {
           monitorResponseMs: 1890,
           agentConnected: true,
           agentLastSeen: previewIso(-3),
-          agentVersion: '2.0.0',
+          agentVersion: '2.1.0',
+          updateLock: false,
+          failedLogins: 37,
+          errorLogFound: false,
+          agentActivity: [
+            {
+              id: 'preview-act-6',
+              at: previewIso(-26),
+              type: 'user',
+              text: 'New user seo-agency (editor)',
+              user: 'nadia',
+            },
+            {
+              id: 'preview-act-7',
+              at: previewIso(-4),
+              type: 'plugin',
+              text: 'Installed plugin Slider Revolution',
+              user: 'nadia',
+            },
+            {
+              id: 'preview-act-8',
+              at: previewIso(-3.5),
+              type: 'theme',
+              text: 'Updated theme Divi to 4.27.1',
+              user: 'WP-Cron',
+            },
+          ],
+          agentErrors: [
+            {
+              id: 'preview-err-2',
+              level: 'Fatal',
+              message: 'Uncaught Error: Call to undefined function et_core_is_fb_enabled()',
+              file: 'wp-content/plugins/revslider/includes/output.class.php',
+              line: 88,
+              count: 6,
+              lastAt: previewIso(-3.2),
+            },
+          ],
           siteName: 'Alpine & Co.',
           wordpressVersion: '6.6.2',
           coreUpdate: '6.8.3',
