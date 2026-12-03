@@ -1964,7 +1964,11 @@ export function LocalFinance() {
               <WorkspaceSettingsPage
                 preferences={preferences}
                 onChange={setPreferences}
-                counts={{ clients: clients.length, projects: rows.length, expenses: expenses.length }}
+                counts={{
+                  clients: clients.length,
+                  projects: rows.length,
+                  expenses: expenses.length,
+                }}
                 preview={mobilePreview}
                 theme={theme}
                 onThemeChange={(next) => next !== theme && toggleTheme()}
@@ -3210,6 +3214,27 @@ function MonthStepper({ month, onChange }: { month: string; onChange: (month: st
   );
 }
 
+/** Rows per dashboard panel: more on taller screens, so the page never needs to scroll. */
+function useDashboardRows() {
+  const [rows, setRows] = useState(3);
+  useEffect(() => {
+    const fit = () =>
+      setRows(
+        window.innerHeight >= 1080
+          ? 6
+          : window.innerHeight >= 960
+            ? 5
+            : window.innerHeight >= 880
+              ? 4
+              : 3,
+      );
+    fit();
+    window.addEventListener('resize', fit);
+    return () => window.removeEventListener('resize', fit);
+  }, []);
+  return rows;
+}
+
 function Dashboard({
   totals,
   activeProjectTotals,
@@ -3242,6 +3267,9 @@ function Dashboard({
   onSection: (section: Section) => void;
   onInvoiceView: (id: string) => void;
 }) {
+  const [collectPage, setCollectPage] = useState(0);
+  const [projectPage, setProjectPage] = useState(0);
+  const dashRows = useDashboardRows();
   const now = new Date(`${today()}T00:00:00`).getTime();
   const day = 86_400_000;
   const totalOutcome = totals.work + totals.expenses;
@@ -3371,6 +3399,13 @@ function Dashboard({
     .toSorted((left, right) =>
       (left.item.dueDate || '9999').localeCompare(right.item.dueDate || '9999'),
     );
+  // A few rows per panel with a pager, so the dashboard fits one screen.
+  const PROJECT_ROWS = dashRows;
+  const COLLECT_ROWS = Math.max(2, dashRows - 1);
+  const collectPages = Math.max(1, Math.ceil(collectList.length / COLLECT_ROWS));
+  const safeCollectPage = Math.min(collectPage, collectPages - 1);
+  const projectPages = Math.max(1, Math.ceil(activeProjects.length / PROJECT_ROWS));
+  const safeProjectPage = Math.min(projectPage, projectPages - 1);
 
   const attentionCount = glance.reduce(
     (sum, item) => sum + (item.tone === 'clear' ? 0 : item.count),
@@ -3527,9 +3562,18 @@ function Dashboard({
               <h2>Money to collect</h2>
               <p>Unpaid invoice balances</p>
             </div>
-            <button className="dash-link" onClick={() => onSection('invoices')}>
-              Invoices <ArrowUpRight size={14} />
-            </button>
+            <div className="dash-panel-tools">
+              <Pagination
+                compact
+                page={safeCollectPage}
+                pageCount={collectPages}
+                onPageChange={setCollectPage}
+                label="Unpaid invoice pages"
+              />
+              <button className="dash-link" onClick={() => onSection('invoices')}>
+                Invoices <ArrowUpRight size={14} />
+              </button>
+            </div>
           </header>
           <div className="dash-collect-total">
             <strong title={money(outstandingTotal)}>{compactMoney(outstandingTotal)}</strong>
@@ -3564,24 +3608,29 @@ function Dashboard({
           )}
           {collectList.length ? (
             <ul className="dash-collect-list">
-              {collectList.slice(0, 3).map(({ item, balance, overdue }) => (
-                <li key={item.id}>
-                  <button onClick={() => onInvoiceView(item.id)}>
-                    <span>
-                      <strong>{item.number}</strong>
-                      <small>
-                        {(item.clientId && clientNames.get(item.clientId)) || 'Unknown client'}
-                      </small>
-                    </span>
-                    <span className="dash-collect-amount">
-                      <b title={money(balance)}>{compactMoney(balance)}</b>
-                      <small className={overdue ? 'is-overdue' : 'is-upcoming'}>
-                        {dueLabel(item.dueDate, overdue)}
-                      </small>
-                    </span>
-                  </button>
-                </li>
-              ))}
+              {collectList
+                .slice(
+                  safeCollectPage * COLLECT_ROWS,
+                  safeCollectPage * COLLECT_ROWS + COLLECT_ROWS,
+                )
+                .map(({ item, balance, overdue }) => (
+                  <li key={item.id}>
+                    <button onClick={() => onInvoiceView(item.id)}>
+                      <span>
+                        <strong>{item.number}</strong>
+                        <small>
+                          {(item.clientId && clientNames.get(item.clientId)) || 'Unknown client'}
+                        </small>
+                      </span>
+                      <span className="dash-collect-amount">
+                        <b title={money(balance)}>{compactMoney(balance)}</b>
+                        <small className={overdue ? 'is-overdue' : 'is-upcoming'}>
+                          {dueLabel(item.dueDate, overdue)}
+                        </small>
+                      </span>
+                    </button>
+                  </li>
+                ))}
             </ul>
           ) : (
             <p className="dash-empty">
@@ -3595,9 +3644,18 @@ function Dashboard({
               <h2>Active projects</h2>
               <p>How much of each project is collected · {formatWorkspaceMonth(month)}</p>
             </div>
-            <button className="dash-link" onClick={() => onSection('projects')}>
-              View all <ArrowUpRight size={14} />
-            </button>
+            <div className="dash-panel-tools">
+              <Pagination
+                compact
+                page={safeProjectPage}
+                pageCount={projectPages}
+                onPageChange={setProjectPage}
+                label="Active project pages"
+              />
+              <button className="dash-link" onClick={() => onSection('projects')}>
+                View all <ArrowUpRight size={14} />
+              </button>
+            </div>
           </header>
           {activeProjects.length ? (
             <div className="dash-project-table" role="table" aria-label="Active projects">
@@ -3608,59 +3666,66 @@ function Dashboard({
                 <span role="columnheader">To collect</span>
                 <span role="columnheader">Status</span>
               </div>
-              {activeProjects.slice(0, 5).map((row) => {
-                const rate = row.exchangeRate || 1;
-                const valueLkr = projectValueAfterDiscount(row) * rate;
-                const receivedLkr = row.receivedLkr ?? localValue(row.advance, rate);
-                const toCollectLkr = Math.max(0, valueLkr - receivedLkr);
-                const share = valueLkr
-                  ? Math.min(100, Math.round((receivedLkr / valueLkr) * 100))
-                  : 0;
-                return (
-                  <button
-                    key={row.id}
-                    className="dash-project-row"
-                    role="row"
-                    onClick={() => onProjectView(row.id)}
-                  >
-                    <span role="cell" className="dash-project-name">
-                      <strong>{row.project}</strong>
-                      <small>{clientNames.get(row.clientId) ?? 'No client'}</small>
-                    </span>
-                    <span role="cell" className="dash-money">
-                      <b title={money(valueLkr)}>
-                        {compactCurrency(valueLkr / rate, row.currency)}
-                      </b>
-                      {row.currency !== 'LKR' && <small>{compactMoney(valueLkr)}</small>}
-                    </span>
-                    <span role="cell" className="dash-progress-cell">
-                      <span className="dash-progress-text">
-                        <b title={money(receivedLkr)}>
-                          {compactCurrency(receivedLkr / rate, row.currency)}
+              {activeProjects
+                .slice(
+                  safeProjectPage * PROJECT_ROWS,
+                  safeProjectPage * PROJECT_ROWS + PROJECT_ROWS,
+                )
+                .map((row) => {
+                  const rate = row.exchangeRate || 1;
+                  const valueLkr = projectValueAfterDiscount(row) * rate;
+                  const receivedLkr = row.receivedLkr ?? localValue(row.advance, rate);
+                  const toCollectLkr = Math.max(0, valueLkr - receivedLkr);
+                  const share = valueLkr
+                    ? Math.min(100, Math.round((receivedLkr / valueLkr) * 100))
+                    : 0;
+                  return (
+                    <button
+                      key={row.id}
+                      className="dash-project-row"
+                      role="row"
+                      onClick={() => onProjectView(row.id)}
+                    >
+                      <span role="cell" className="dash-project-name">
+                        <strong>{row.project}</strong>
+                        <small>{clientNames.get(row.clientId) ?? 'No client'}</small>
+                      </span>
+                      <span role="cell" className="dash-money">
+                        <b title={money(valueLkr)}>
+                          {compactCurrency(valueLkr / rate, row.currency)}
                         </b>
-                        <small>{share}%</small>
+                        {row.currency !== 'LKR' && <small>{compactMoney(valueLkr)}</small>}
                       </span>
-                      <span className="dash-progress" aria-hidden="true">
-                        <i style={{ width: `${share}%` }} />
+                      <span role="cell" className="dash-progress-cell">
+                        <span className="dash-progress-text">
+                          <b title={money(receivedLkr)}>
+                            {compactCurrency(receivedLkr / rate, row.currency)}
+                          </b>
+                          <small>{share}%</small>
+                        </span>
+                        <span className="dash-progress" aria-hidden="true">
+                          <i style={{ width: `${share}%` }} />
+                        </span>
                       </span>
-                    </span>
-                    <span role="cell" className="dash-money">
-                      <b
-                        className={toCollectLkr ? 'is-due' : 'is-done'}
-                        title={money(toCollectLkr)}
-                      >
-                        {toCollectLkr ? compactCurrency(toCollectLkr / rate, row.currency) : 'Done'}
-                      </b>
-                      {row.currency !== 'LKR' && toCollectLkr > 0 && (
-                        <small>{compactMoney(toCollectLkr)}</small>
-                      )}
-                    </span>
-                    <span role="cell">
-                      <em className={`dash-status ${row.status.toLowerCase()}`}>{row.status}</em>
-                    </span>
-                  </button>
-                );
-              })}
+                      <span role="cell" className="dash-money">
+                        <b
+                          className={toCollectLkr ? 'is-due' : 'is-done'}
+                          title={money(toCollectLkr)}
+                        >
+                          {toCollectLkr
+                            ? compactCurrency(toCollectLkr / rate, row.currency)
+                            : 'Done'}
+                        </b>
+                        {row.currency !== 'LKR' && toCollectLkr > 0 && (
+                          <small>{compactMoney(toCollectLkr)}</small>
+                        )}
+                      </span>
+                      <span role="cell">
+                        <em className={`dash-status ${row.status.toLowerCase()}`}>{row.status}</em>
+                      </span>
+                    </button>
+                  );
+                })}
             </div>
           ) : (
             <p className="dash-empty">No active projects for this month.</p>
@@ -4137,7 +4202,9 @@ function ClientList({
     }),
   );
   const normalizedQuery = clientQuery.trim().toLowerCase();
-  const countries = [...new Set(clients.map((client) => client.country).filter(Boolean))].toSorted();
+  const countries = [
+    ...new Set(clients.map((client) => client.country).filter(Boolean)),
+  ].toSorted();
   const statsOf = (id: string) => clientStats.get(id) ?? { projects: 0, value: 0, toCollect: 0 };
   const titleOf = (client: LocalClient) => client.company.trim() || client.name;
   const visibleClients = clients
@@ -4182,7 +4249,14 @@ function ClientList({
       onClick={() => {
         setSort((current) => ({
           key,
-          dir: current.key === key ? (current.dir === 1 ? -1 : 1) : key === 'name' || key === 'follow' ? 1 : -1,
+          dir:
+            current.key === key
+              ? current.dir === 1
+                ? -1
+                : 1
+              : key === 'name' || key === 'follow'
+                ? 1
+                : -1,
         }));
         setPage(0);
       }}
@@ -4569,7 +4643,9 @@ function ClientList({
                 {(() => {
                   const stats = statsOf(selected.id);
                   const collected = Math.max(0, stats.value - stats.toCollect);
-                  const share = stats.value ? Math.min(100, Math.round((collected / stats.value) * 100)) : 0;
+                  const share = stats.value
+                    ? Math.min(100, Math.round((collected / stats.value) * 100))
+                    : 0;
                   return (
                     <div className="client-workspace-summary">
                       <span>
@@ -4599,7 +4675,9 @@ function ClientList({
                       </span>
                       <span>
                         <small>Invoiced</small>
-                        <strong title={money(selectedBilled)}>{compactMoney(selectedBilled)}</strong>
+                        <strong title={money(selectedBilled)}>
+                          {compactMoney(selectedBilled)}
+                        </strong>
                         <em>
                           {selectedDocuments.filter((item) => item.kind === 'Invoice').length}{' '}
                           invoices · {compactMoney(selectedReceived)} paid
@@ -4668,7 +4746,10 @@ function ClientList({
                       </div>
                       {selectedRows.length ? (
                         selectedRows.map((row) => {
-                          const value = localValue(projectValueAfterDiscount(row), row.exchangeRate);
+                          const value = localValue(
+                            projectValueAfterDiscount(row),
+                            row.exchangeRate,
+                          );
                           const open = projectToCollect(row).lkr;
                           const share = value
                             ? Math.min(100, Math.round(((value - open) / value) * 100))
@@ -4678,7 +4759,9 @@ function ClientList({
                               <span>
                                 <b>{row.project}</b>
                                 <small>
-                                  <em className={`client-project-status is-${row.status.toLowerCase().replace(/\s+/g, '-')}`}>
+                                  <em
+                                    className={`client-project-status is-${row.status.toLowerCase().replace(/\s+/g, '-')}`}
+                                  >
                                     {row.status}
                                   </em>
                                   {share}% collected
@@ -4689,7 +4772,9 @@ function ClientList({
                               </span>
                               <strong>
                                 {compactCurrency(row.value, row.currency)}
-                                <small>{compactMoney(localValue(row.value, row.exchangeRate))}</small>
+                                <small>
+                                  {compactMoney(localValue(row.value, row.exchangeRate))}
+                                </small>
                               </strong>
                             </button>
                           );

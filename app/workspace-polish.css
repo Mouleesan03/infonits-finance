@@ -905,3 +905,78 @@ html[data-theme='dark'] .finance-workspace .dash-attention > header span.is-clea
   background: rgb(74 222 128 / 16%);
   color: #86efac;
 }
+
+/* ---------- Projects sheet: fits the window, no sideways scroll ---------- */
+@media (min-width: 1121px) {
+  .finance-workspace .local-main .local-project-ledger {
+    --sheet-cols: 36px minmax(150px, 1.6fr) repeat(4, minmax(96px, 0.75fr)) 116px 80px;
+  }
+  .finance-workspace .local-main .local-project-ledger > * {
+    min-width: 760px;
+  }
+  /* Four row actions sit in a tidy 2 × 2 block. */
+  .local-app.finance-workspace .local-main .local-project-record > .local-card-actions {
+    display: grid !important;
+    grid-template-columns: repeat(2, 28px);
+    align-content: center;
+    justify-content: center;
+    gap: 4px;
+    padding-inline: 6px !important;
+  }
+  .local-app.finance-workspace
+    .local-main
+    .local-project-record
+    > .local-card-actions
+    > :is(button, a)[aria-label] {
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+  }
+  .local-app.finance-workspace .local-main .local-project-record > .local-card-actions svg {
+    width: 14px;
+    height: 14px;
+  }
+  .finance-workspace .local-main .local-project-record > .local-project-status {
+    padding-inline: 6px !important;
+  }
+  .finance-workspace .local-main .local-project-record > .local-project-status select,
+  .finance-workspace .local-main .local-project-record > .local-project-status > * {
+    max-width: 100%;
+  }
+}
+
+/* ---------- Compact pager for dashboard panels ---------- */
+.finance-workspace .dash-panel-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ui-pagination.is-compact {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+}
+.ui-pagination.is-compact > span {
+  margin-right: 4px;
+  color: #737373;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.ui-pagination.is-compact .ui-pagination-step {
+  width: 30px;
+  height: 30px;
+  justify-content: center;
+  padding: 0;
+  border-radius: 8px;
+}
+html[data-theme='dark'] .ui-pagination.is-compact > span {
+  color: #a3a3a3;
+}
+@media (min-width: 821px) {
+  .finance-workspace .local-main:has(> .local-dashboard-page),
+  .finance-workspace .local-main:has(.local-dashboard-page) {
+    padding-bottom: 12px;
+  }
+}

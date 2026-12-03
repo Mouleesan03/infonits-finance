@@ -372,3 +372,29 @@ html[data-theme='dark'] .finance-workspace .team-actions .team-toggle:not(.is-on
     border-color: #2e2e2e;
   }
 }
+
+/* Long names and pills never push past the card edge. */
+.finance-workspace .team-card {
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  overflow: hidden;
+}
+.finance-workspace .team-card > * {
+  min-width: 0;
+}
+.finance-workspace .team-card header > div {
+  min-width: 0;
+}
+.finance-workspace .team-employment {
+  max-width: 45%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.finance-workspace .team-card footer {
+  flex-wrap: nowrap;
+}
+.finance-workspace .team-contact,
+.finance-workspace .team-actions {
+  flex: none;
+}
