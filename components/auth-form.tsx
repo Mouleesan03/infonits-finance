@@ -171,115 +171,51 @@ export function AuthForm({
       : 'Use your email and 6-digit PIN to open your workspace.';
 
   return (
-    <div className="auth-page auth-page-v2">
-      <aside className="auth-story">
-        <Link className="auth-brand" href="/" aria-label="Infonits Finance home">
-          <img src="/infonits-white-logo.png" alt="infonits" width={154} height={36} />
-          <span>FINANCE</span>
-        </Link>
-        <div className="auth-story-copy">
-          <span className="eyebrow">YOUR PRIVATE FINANCE WORKSPACE</span>
-          <h1>
-            Quick access.
-            <br />
-            Clear numbers.
-            <br />
-            <span>Less friction.</span>
-          </h1>
-          <p>Projects, payments, invoices and profit in one secure workspace.</p>
-          <div className="auth-benefits">
-            <span>
-              <KeyRound size={17} /> Simple 6-digit PIN
-            </span>
-            <span>
-              <ShieldCheck size={17} /> Protected cloud session
-            </span>
-            <span>
-              <CheckCircle2 size={17} /> Works smoothly on mobile
-            </span>
+    <div className="auth-glass-page">
+      <main className="auth-glass-card">
+        <img
+          className="auth-glass-logo"
+          src="/infonits-logo.png"
+          alt="Infonits"
+          width={128}
+          height={30}
+        />
+        <h1>{title}</h1>
+        <p className="auth-glass-lead">{description}</p>
+
+        {!configured && (
+          <div className="notice">
+            <ShieldCheck size={18} />
+            <span>Connect Supabase to enable secure sign-in.</span>
           </div>
-        </div>
-        <span className="auth-footer">Infonits Finance · Private workspace</span>
-      </aside>
+        )}
 
-      <main className="auth-main">
-        <div className="auth-box auth-box-v2">
-          <span className="auth-lock">
-            <KeyRound size={23} />
-          </span>
-          <span className="auth-kicker">SECURE SIGN IN</span>
-          <h2>{title}</h2>
-          <p>{description}</p>
-
-          {!configured && (
-            <div className="notice">
-              <ShieldCheck size={18} />
-              <span>Connect Supabase to enable secure sign-in.</span>
-            </div>
-          )}
-
-          <form onSubmit={submit}>
-            {step === 'login' && (
-              <>
-                <label className="field auth-icon-field">
-                  <span>Email address</span>
-                  <span className="auth-input-wrap">
-                    <Mail size={17} aria-hidden="true" />
-                    <input
-                      type="email"
-                      autoComplete="email"
-                      value={email}
-                      onChange={(event) => setEmail(event.target.value)}
-                      placeholder="you@infonits.io"
-                      required
-                    />
-                  </span>
-                </label>
-                <label className="field auth-icon-field">
-                  <span>6-digit PIN</span>
-                  <span className="auth-input-wrap">
-                    <KeyRound size={17} aria-hidden="true" />
-                    <input
-                      type={showCredential ? 'text' : 'password'}
-                      inputMode="numeric"
-                      autoComplete="current-password"
-                      pattern="[0-9]{6}"
-                      maxLength={6}
-                      value={credential}
-                      onChange={(event) =>
-                        setCredential(event.target.value.replace(/\D/g, '').slice(0, 6))
-                      }
-                      placeholder="••••••"
-                      required
-                    />
-                    <button
-                      className="auth-reveal"
-                      type="button"
-                      aria-label={showCredential ? 'Hide credential' : 'Show credential'}
-                      onClick={() => setShowCredential((value) => !value)}
-                    >
-                      {showCredential ? <EyeOff size={17} /> : <Eye size={17} />}
-                    </button>
-                  </span>
-                </label>
-                <div className="auth-login-options">
-                  <button type="button" onClick={() => void sendPinLink()} disabled={busy}>
-                    Set or reset PIN
-                  </button>
-                </div>
-              </>
-            )}
-
-            {step === 'complete' && (
-              <div className="auth-pin-grid">
-                <label className="field">
-                  <span>New 6-digit PIN</span>
+        <form onSubmit={submit}>
+          {step === 'login' && (
+            <>
+              <label className="field auth-icon-field">
+                <span>Email address</span>
+                <span className="auth-input-wrap">
+                  <Mail size={17} aria-hidden="true" />
                   <input
-                    type="password"
+                    type="email"
+                    autoComplete="email"
+                    value={email}
+                    onChange={(event) => setEmail(event.target.value)}
+                    placeholder="you@infonits.io"
+                    required
+                  />
+                </span>
+              </label>
+              <label className="field auth-icon-field">
+                <span>6-digit PIN</span>
+                <span className="auth-input-wrap">
+                  <KeyRound size={17} aria-hidden="true" />
+                  <input
+                    type={showCredential ? 'text' : 'password'}
                     inputMode="numeric"
-                    autoComplete="new-password"
+                    autoComplete="current-password"
                     pattern="[0-9]{6}"
-                    minLength={6}
                     maxLength={6}
                     value={credential}
                     onChange={(event) =>
@@ -288,68 +224,101 @@ export function AuthForm({
                     placeholder="••••••"
                     required
                   />
-                </label>
-                <label className="field">
-                  <span>Confirm PIN</span>
-                  <input
-                    type="password"
-                    inputMode="numeric"
-                    autoComplete="new-password"
-                    pattern="[0-9]{6}"
-                    minLength={6}
-                    maxLength={6}
-                    value={confirmPin}
-                    onChange={(event) =>
-                      setConfirmPin(event.target.value.replace(/\D/g, '').slice(0, 6))
-                    }
-                    placeholder="••••••"
-                    required
-                  />
-                </label>
+                  <button
+                    className="auth-reveal"
+                    type="button"
+                    aria-label={showCredential ? 'Hide credential' : 'Show credential'}
+                    onClick={() => setShowCredential((value) => !value)}
+                  >
+                    {showCredential ? <EyeOff size={17} /> : <Eye size={17} />}
+                  </button>
+                </span>
+              </label>
+              <div className="auth-login-options">
+                <button type="button" onClick={() => void sendPinLink()} disabled={busy}>
+                  Set or reset PIN
+                </button>
               </div>
-            )}
-
-            {notice && (
-              <p className="auth-success" role="status">
-                <CheckCircle2 size={17} />
-                {notice}
-              </p>
-            )}
-            {error && (
-              <p className="error-message" role="alert">
-                {error}
-              </p>
-            )}
-
-            <Button className="auth-submit" type="submit" disabled={busy || !configured}>
-              {busy ? <LoaderCircle size={17} className="spin" /> : null}
-              {step === 'login' ? 'Open workspace' : 'Save PIN & continue'}
-              <ArrowRight size={16} />
-            </Button>
-          </form>
-
-          <p className="auth-security-note">
-            <ShieldCheck size={15} /> Your PIN is handled by Supabase authentication and never
-            stored in this app.
-          </p>
-
-          {sessionReady && (
-            <button
-              className="text-link"
-              onClick={async () => {
-                await browserClient().auth.signOut();
-                setStep('login');
-                setSessionReady(false);
-              }}
-            >
-              Sign out and use another account
-            </button>
+            </>
           )}
-          <Link className="auth-site" href="https://infonits.io/" target="_blank" rel="noreferrer">
-            infonits.io <ArrowUpRight size={13} />
-          </Link>
-        </div>
+
+          {step === 'complete' && (
+            <div className="auth-pin-grid">
+              <label className="field">
+                <span>New 6-digit PIN</span>
+                <input
+                  type="password"
+                  inputMode="numeric"
+                  autoComplete="new-password"
+                  pattern="[0-9]{6}"
+                  minLength={6}
+                  maxLength={6}
+                  value={credential}
+                  onChange={(event) =>
+                    setCredential(event.target.value.replace(/\D/g, '').slice(0, 6))
+                  }
+                  placeholder="••••••"
+                  required
+                />
+              </label>
+              <label className="field">
+                <span>Confirm PIN</span>
+                <input
+                  type="password"
+                  inputMode="numeric"
+                  autoComplete="new-password"
+                  pattern="[0-9]{6}"
+                  minLength={6}
+                  maxLength={6}
+                  value={confirmPin}
+                  onChange={(event) =>
+                    setConfirmPin(event.target.value.replace(/\D/g, '').slice(0, 6))
+                  }
+                  placeholder="••••••"
+                  required
+                />
+              </label>
+            </div>
+          )}
+
+          {notice && (
+            <p className="auth-success" role="status">
+              <CheckCircle2 size={17} />
+              {notice}
+            </p>
+          )}
+          {error && (
+            <p className="error-message" role="alert">
+              {error}
+            </p>
+          )}
+
+          <Button className="auth-submit" type="submit" disabled={busy || !configured}>
+            {busy ? <LoaderCircle size={17} className="spin" /> : null}
+            {step === 'login' ? 'Open workspace' : 'Save PIN & continue'}
+            <ArrowRight size={16} />
+          </Button>
+        </form>
+
+        {sessionReady && (
+          <button
+            className="text-link"
+            onClick={async () => {
+              await browserClient().auth.signOut();
+              setStep('login');
+              setSessionReady(false);
+            }}
+          >
+            Sign out and use another account
+          </button>
+        )}
       </main>
+      <footer className="auth-glass-footer">
+        <ShieldCheck size={13} /> Private workspace · Session ends after 2 hours
+        <Link href="https://infonits.io/" target="_blank" rel="noreferrer">
+          infonits.io <ArrowUpRight size={12} />
+        </Link>
+      </footer>
     </div>
   );
 }

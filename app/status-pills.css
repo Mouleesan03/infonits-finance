@@ -1,0 +1,220 @@
+/*
+ * One status pill for the whole app.
+ * Every status (dropdown or read-only) uses the same shape, type and colour,
+ * so "Paid" looks the same on the dashboard, projects, invoices, payments,
+ * team and leads. Loaded last so it wins over the older per-page rules.
+ */
+:root {
+  --pill-green-bg: #e8f6ef;
+  --pill-green-edge: #bfe5d1;
+  --pill-green-ink: #126245;
+  --pill-amber-bg: #fff4e2;
+  --pill-amber-edge: #f3d9ad;
+  --pill-amber-ink: #8a5300;
+  --pill-blue-bg: #eaf2ff;
+  --pill-blue-edge: #c4d9fb;
+  --pill-blue-ink: #1d5fbf;
+  --pill-violet-bg: #f0edfc;
+  --pill-violet-edge: #d6cff6;
+  --pill-violet-ink: #5041b6;
+  --pill-red-bg: #fdecec;
+  --pill-red-edge: #f5c6c4;
+  --pill-red-ink: #b4231f;
+  --pill-gray-bg: #f1f3f7;
+  --pill-gray-edge: #dde1ea;
+  --pill-gray-ink: #4b5873;
+}
+
+/* The base sheets size every status dropdown from these variables */
+:root,
+.local-app {
+  --ui-status-height: 30px;
+  --ui-status-control-width: 112px;
+  --ui-font-status: 12px;
+}
+@media (max-width: 720px) {
+  :root,
+  .local-app {
+    --ui-status-height: 32px;
+    --ui-status-control-width: 112px;
+    --ui-font-status: 12.5px;
+  }
+}
+
+/* ---------- Shape ---------- */
+.local-app
+  :is(.ui-status-select, .dash-status, .local-detail-status, .office-status-button, .office-pill) {
+  --pill-bg: var(--pill-gray-bg);
+  --pill-edge: var(--pill-gray-edge);
+  --pill-ink: var(--pill-gray-ink);
+  display: inline-flex;
+  box-sizing: border-box;
+  align-items: center;
+  gap: 6px;
+  width: auto;
+  min-width: 0;
+  max-width: 100%;
+  height: 26px;
+  min-height: 26px;
+  margin: 0;
+  padding: 0 10px;
+  border: 1px solid var(--pill-edge);
+  border-radius: 999px;
+  background: var(--pill-bg);
+  box-shadow: none;
+  color: var(--pill-ink);
+  font-size: 12px;
+  font-style: normal;
+  font-weight: 600;
+  letter-spacing: 0;
+  line-height: 1;
+  text-transform: none;
+  white-space: nowrap;
+}
+
+/* Dropdown variant: a little taller and shows the chevron */
+.local-app .ui-status-select {
+  position: relative;
+  height: 30px;
+  min-height: 30px;
+  padding: 0 8px 0 12px;
+  cursor: pointer;
+  transition:
+    filter 0.15s,
+    box-shadow 0.15s;
+}
+.local-app .ui-status-select:hover {
+  filter: brightness(0.97);
+}
+.local-app .ui-status-select:focus-within {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--pill-ink) 22%, transparent);
+}
+.local-app .ui-status-select .ui-status-label {
+  overflow: hidden;
+  padding: 2px 0;
+  color: inherit;
+  font: inherit;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+}
+.local-app .ui-status-select .ui-status-chevron {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin-left: auto;
+  color: inherit;
+  opacity: 0.75;
+}
+.local-app .ui-status-select .ui-status-native {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.local-app .ui-status-select[data-disabled='true'] {
+  cursor: default;
+  opacity: 0.6;
+}
+
+/* Every status dropdown outside a form has the same fixed width */
+.local-app .ui-status-select:not(label > .ui-status-select) {
+  flex: none;
+  width: var(--ui-status-control-width);
+  min-width: var(--ui-status-control-width);
+}
+/* Inside forms the dropdown fills its field like any other input */
+.local-app label > .ui-status-select {
+  width: 100%;
+  height: 40px;
+  min-height: 40px;
+  border-radius: 10px;
+}
+
+/* ---------- Colour by status ---------- */
+.local-app
+  :is(.paid, .accepted, .active, .qualified, .closed, .done, .completed, .live, .income):is(
+    .ui-status-select,
+    .dash-status,
+    .local-detail-status,
+    .office-status-button,
+    .office-pill
+  ) {
+  --pill-bg: var(--pill-green-bg);
+  --pill-edge: var(--pill-green-edge);
+  --pill-ink: var(--pill-green-ink);
+}
+.local-app
+  :is(.waiting, .draft, .new):is(
+    .ui-status-select,
+    .dash-status,
+    .local-detail-status,
+    .office-status-button,
+    .office-pill
+  ) {
+  --pill-bg: var(--pill-amber-bg);
+  --pill-edge: var(--pill-amber-edge);
+  --pill-ink: var(--pill-amber-ink);
+}
+.local-app
+  :is(.pending, .sent, .contacted):is(
+    .ui-status-select,
+    .dash-status,
+    .local-detail-status,
+    .office-status-button,
+    .office-pill
+  ) {
+  --pill-bg: var(--pill-blue-bg);
+  --pill-edge: var(--pill-blue-edge);
+  --pill-ink: var(--pill-blue-ink);
+}
+.local-app
+  :is(.partial):is(
+    .ui-status-select,
+    .dash-status,
+    .local-detail-status,
+    .office-status-button,
+    .office-pill
+  ) {
+  --pill-bg: var(--pill-violet-bg);
+  --pill-edge: var(--pill-violet-edge);
+  --pill-ink: var(--pill-violet-ink);
+}
+.local-app
+  :is(.overdue, .declined, .expense):is(
+    .ui-status-select,
+    .dash-status,
+    .local-detail-status,
+    .office-status-button,
+    .office-pill
+  ) {
+  --pill-bg: var(--pill-red-bg);
+  --pill-edge: var(--pill-red-edge);
+  --pill-ink: var(--pill-red-ink);
+}
+.local-app
+  :is(.inactive):is(
+    .ui-status-select,
+    .dash-status,
+    .local-detail-status,
+    .office-status-button,
+    .office-pill
+  ) {
+  --pill-bg: var(--pill-gray-bg);
+  --pill-edge: var(--pill-gray-edge);
+  --pill-ink: var(--pill-gray-ink);
+}
+
+/* ---------- Mobile ---------- */
+@media (max-width: 720px) {
+  .local-app .ui-status-select {
+    height: 32px;
+    min-height: 32px;
+    font-size: 12.5px;
+  }
+  .local-app label > .ui-status-select {
+    height: 42px;
+    min-height: 42px;
+  }
+}

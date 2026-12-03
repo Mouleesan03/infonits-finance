@@ -1,6 +1,9 @@
 import type { Metadata, Viewport } from 'next';
 import { Poppins } from 'next/font/google';
 import './globals.css';
+import './finance-workspace.css';
+import './glass-ui.css';
+import './status-pills.css';
 import { DeploymentRefresh } from '@/components/deployment-refresh';
 
 const poppins = Poppins({

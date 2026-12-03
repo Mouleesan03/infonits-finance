@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   projectBalance,
+  projectToCollect,
   projectCompletionMonth,
   projectValueAfterDiscount,
   resolveProjectPaymentStatus,
@@ -53,6 +54,7 @@ describe('local project finance', () => {
       received: 95_000,
       work: 30_000,
       balance: 170_000,
+      toCollect: 200_000,
     });
   });
 
@@ -73,5 +75,21 @@ describe('local project finance', () => {
     expect(projectCompletionMonth(oneOff)).toBe('2026-10');
     expect(projectCompletionMonth({ ...oneOff, status: 'Waiting' })).toBeUndefined();
     expect(projectCompletionMonth({ ...oneOff, recurring: true }, '2026-11')).toBeUndefined();
+  });
+});
+
+describe('projectToCollect', () => {
+  it('is value after discount minus received, never below zero', () => {
+    const base = {
+      value: 1000,
+      discount: 100,
+      exchangeRate: 2,
+      advance: 0,
+      workDue: 0,
+      workPaid: 0,
+    };
+    expect(projectToCollect({ ...base, receivedLkr: 600 })).toEqual({ original: 600, lkr: 1200 });
+    expect(projectToCollect({ ...base, advance: 400 })).toEqual({ original: 500, lkr: 1000 });
+    expect(projectToCollect({ ...base, receivedLkr: 5000 })).toEqual({ original: 0, lkr: 0 });
   });
 });
