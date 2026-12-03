@@ -84,40 +84,38 @@
 /* Top row */
 .fin-top {
   display: grid;
-  grid-template-columns: minmax(300px, 1.5fr) repeat(3, minmax(0, 1fr));
+  grid-template-columns: minmax(280px, 1fr) minmax(0, 2fr);
   gap: 12px;
 }
 .fin-holding {
   display: grid;
-  gap: 12px;
-  padding: 18px;
+  align-content: space-between;
+  gap: 10px;
+  padding: 14px 16px;
   border: 0;
   background:
-    radial-gradient(circle at 100% 0%, rgb(255 96 54 / 0.35), transparent 45%),
+    radial-gradient(circle at 100% 0%, rgb(255 96 54 / 0.3), transparent 50%),
     linear-gradient(135deg, #082d53, #0d3d6e);
   color: #fff;
 }
 .fin-holding header {
   display: flex;
-  gap: 10px;
+  gap: 8px;
   align-items: center;
-}
-.fin-holding .fin-icon {
-  background: rgb(255 255 255 / 0.14);
-  color: #fff;
-}
-.fin-holding header span:not(.fin-icon) {
-  display: block;
   font-size: 13px;
   font-weight: 650;
 }
-.fin-holding header small {
-  color: rgb(255 255 255 / 0.65);
-  font-size: 12px;
+.fin-holding .fin-icon {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: rgb(255 255 255 / 0.14);
+  color: #fff;
 }
 .fin-holding > strong {
-  font-size: 30px;
+  font-size: 28px;
   font-weight: 750;
+  line-height: 1.1;
   letter-spacing: -0.02em;
   font-variant-numeric: tabular-nums;
 }
@@ -125,23 +123,26 @@
   color: #ffb4a3 !important;
 }
 .fin-holding dl {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
   margin: 0;
 }
 .fin-holding dl div {
-  padding: 8px 10px;
-  border-radius: 10px;
-  background: rgb(255 255 255 / 0.08);
+  display: inline-flex;
+  gap: 6px;
+  align-items: baseline;
+  padding: 4px 10px;
+  border-radius: 99px;
+  background: rgb(255 255 255 / 0.1);
 }
 .fin-holding dt {
-  color: rgb(255 255 255 / 0.65);
+  color: rgb(255 255 255 / 0.7);
   font-size: 11.5px;
 }
 .fin-holding dd {
-  margin: 2px 0 0;
-  font-size: 14px;
+  margin: 0;
+  font-size: 12.5px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
@@ -150,19 +151,20 @@
 }
 .fin-opening {
   display: inline-flex;
-  justify-self: start;
-  gap: 6px;
+  gap: 5px;
   align-items: center;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: rgb(255 255 255 / 0.8);
-  font-size: 12px;
-  text-decoration: underline;
-  text-underline-offset: 3px;
+  margin-left: auto;
+  padding: 4px 9px;
+  border: 1px solid rgb(255 255 255 / 0.22);
+  border-radius: 99px;
+  background: transparent;
+  color: rgb(255 255 255 / 0.85);
+  font-size: 11.5px;
+  font-weight: 600;
   cursor: pointer;
 }
 .fin-opening:hover {
+  background: rgb(255 255 255 / 0.12);
   color: #fff;
 }
 .fin-opening-form {
@@ -172,7 +174,7 @@
 .fin-opening-form input {
   flex: 1;
   min-width: 0;
-  height: 34px !important;
+  height: 32px !important;
   min-height: 0 !important;
   border: 1px solid rgb(255 255 255 / 0.25) !important;
   background: rgb(255 255 255 / 0.1) !important;
@@ -182,7 +184,7 @@
   color: rgb(255 255 255 / 0.55);
 }
 .fin-opening-form .button {
-  height: 34px;
+  height: 32px;
   padding: 0 12px;
 }
 .fin-opening-form .button-primary {
@@ -196,21 +198,104 @@
   color: #fff !important;
 }
 
+.fin-kpis {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border: 1px solid var(--c-line);
+  border-radius: 18px;
+  background: var(--c-surface);
+  overflow: hidden;
+}
 .fin-kpi {
   display: grid;
-  align-content: space-between;
-  gap: 10px;
-  padding: 16px;
+  align-content: start;
+  gap: 8px;
+  min-width: 0;
+  padding: 14px 16px 10px;
+}
+.fin-kpi + .fin-kpi {
+  border-left: 1px solid var(--c-line);
 }
 .fin-kpi header {
   display: flex;
-  gap: 10px;
+  gap: 8px;
   align-items: center;
   color: var(--c-muted);
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 600;
+  white-space: nowrap;
+}
+.fin-kpi .fin-icon {
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
 }
 .fin-kpi header .fin-badge {
+  margin-left: auto;
+}
+.fin-kpi strong {
+  overflow: hidden;
+  color: var(--c-ink);
+  font-size: 22px;
+  font-weight: 750;
+  line-height: 1.15;
+  letter-spacing: -0.01em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.fin-kpi.is-in .fin-icon {
+  background: color-mix(in srgb, var(--c-good) 14%, transparent);
+  color: var(--c-good);
+}
+.fin-kpi.is-out .fin-icon {
+  background: color-mix(in srgb, var(--c-bad) 12%, transparent);
+  color: var(--c-bad);
+}
+.fin-kpi.is-gain .fin-icon {
+  background: color-mix(in srgb, var(--c-good) 14%, transparent);
+  color: var(--c-good);
+}
+.fin-kpi.is-gain strong {
+  color: var(--c-good);
+}
+.fin-kpi.is-loss .fin-icon {
+  background: color-mix(in srgb, var(--c-bad) 12%, transparent);
+  color: var(--c-bad);
+}
+.fin-kpi.is-loss strong {
+  color: var(--c-bad);
+}
+.fin-flow {
+  display: grid;
+  grid-column: 1 / -1;
+  gap: 6px;
+  padding: 10px 16px 12px;
+  border-top: 1px solid var(--c-line);
+}
+.fin-flow-bar {
+  display: flex;
+  gap: 2px;
+  height: 6px;
+  border-radius: 99px;
+  background: var(--c-surface-2);
+  overflow: hidden;
+}
+.fin-flow-bar b {
+  flex-basis: 0;
+  min-width: 0;
+}
+.fin-flow-bar .is-in {
+  background: var(--c-good);
+}
+.fin-flow-bar .is-out {
+  background: var(--c-bad);
+}
+.fin-flow small {
+  color: var(--c-muted);
+  font-size: 11.5px;
+}
+.fin-badge {
   margin-left: auto;
 }
 .fin-kpi strong {
@@ -759,10 +844,7 @@
 
 @media (max-width: 1180px) {
   .fin-top {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-  .fin-holding {
-    grid-column: 1 / -1;
+    grid-template-columns: minmax(0, 1fr);
   }
   .fin-grid {
     grid-template-columns: 1fr;
@@ -777,28 +859,32 @@
     flex: 1;
     white-space: nowrap;
   }
-  .fin-top {
-    grid-template-columns: 1fr 1fr;
-  }
-  .fin-kpi:last-child {
-    grid-column: 1 / -1;
+  .fin-kpi {
+    padding: 12px 10px 8px;
   }
   .fin-kpi header {
     flex-wrap: wrap;
+    gap: 4px 6px;
+    font-size: 11.5px;
+  }
+  .fin-kpi header .fin-badge {
+    margin-left: 0;
+  }
+  .fin-kpi .fin-icon {
+    display: none;
   }
   .fin-kpi strong {
-    font-size: 20px;
+    font-size: 15px;
+    letter-spacing: -0.02em;
+    text-overflow: clip;
+  }
+  .fin-flow {
+    padding: 8px 10px 10px;
   }
   .fin-ledger-tools,
   .fin-tabs {
     width: 100%;
     overflow-x: auto;
-  }
-  .fin-holding dl {
-    grid-template-columns: 1fr 1fr;
-  }
-  .fin-holding dl div:first-child {
-    grid-column: 1 / -1;
   }
   .fin-upcoming-cols {
     grid-template-columns: 1fr;

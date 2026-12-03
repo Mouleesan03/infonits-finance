@@ -303,12 +303,17 @@ export function FinanceBoard({
         <article className="fin-holding">
           <header>
             <span className="fin-icon">
-              <Wallet size={18} />
+              <Wallet size={16} />
             </span>
-            <div>
-              <span>Cash in hand</span>
-              <small>Everything received minus everything paid</small>
-            </div>
+            <span title="Everything received minus everything paid">Cash in hand</span>
+            {openingDraft === null && (
+              <button type="button" className="fin-opening" onClick={() => setOpeningDraft('')}>
+                <Banknote size={13} />
+                {holding.opening
+                  ? `Start ${formatCompactMoney(holding.opening)}`
+                  : 'Set starting balance'}
+              </button>
+            )}
           </header>
           <strong
             className={holding.cash < 0 ? 'is-negative' : ''}
@@ -316,29 +321,27 @@ export function FinanceBoard({
           >
             {formatMoney(holding.cash)}
           </strong>
-          <dl>
-            <div>
-              <dt>Expected after dues</dt>
-              <dd className={afterDues < 0 ? 'is-negative' : ''}>
-                {formatCompactMoney(afterDues)}
-              </dd>
-            </div>
-            <div>
-              <dt>Savings & gold</dt>
-              <dd>{formatCompactMoney(holding.saved)}</dd>
-            </div>
-            <div>
-              <dt>Loans</dt>
-              <dd>{formatCompactMoney(holding.loans)}</dd>
-            </div>
-          </dl>
           {openingDraft === null ? (
-            <button type="button" className="fin-opening" onClick={() => setOpeningDraft('')}>
-              <Banknote size={14} />
-              {holding.opening
-                ? `Starting balance ${formatCompactMoney(holding.opening)} · change`
-                : 'Set your starting bank balance for an exact figure'}
-            </button>
+            <dl>
+              <div>
+                <dt>After dues</dt>
+                <dd className={afterDues < 0 ? 'is-negative' : ''}>
+                  {formatCompactMoney(afterDues)}
+                </dd>
+              </div>
+              {holding.saved > 0 && (
+                <div>
+                  <dt>Savings & gold</dt>
+                  <dd>{formatCompactMoney(holding.saved)}</dd>
+                </div>
+              )}
+              {holding.loans > 0 && (
+                <div>
+                  <dt>Loans</dt>
+                  <dd>{formatCompactMoney(holding.loans)}</dd>
+                </div>
+              )}
+            </dl>
           ) : (
             <form className="fin-opening-form" onSubmit={saveOpening}>
               <input
@@ -347,7 +350,7 @@ export function FinanceBoard({
                 min="0"
                 step="0.01"
                 value={openingDraft}
-                placeholder="Bank + cash before you started tracking"
+                placeholder="Bank + cash before tracking"
                 aria-label="Starting balance in LKR"
                 onChange={(event) => setOpeningDraft(event.target.value)}
               />
@@ -365,45 +368,72 @@ export function FinanceBoard({
           )}
         </article>
 
-        <article className="fin-kpi is-in">
-          <header>
-            <span className="fin-icon">
-              <ArrowDownLeft size={17} />
-            </span>
-            <span>Money in</span>
-            {previous && (
-              <ChangeBadge value={change(current.moneyIn, previous.moneyIn)} goodWhenUp />
-            )}
-          </header>
-          <strong title={formatMoney(current.moneyIn)}>
-            {formatCompactMoney(current.moneyIn)}
-          </strong>
-          <small>{periodLabels[period]} · paid only</small>
-        </article>
-        <article className="fin-kpi is-out">
-          <header>
-            <span className="fin-icon">
-              <ArrowUpRight size={17} />
-            </span>
-            <span>Money out</span>
-            {previous && (
-              <ChangeBadge value={change(current.moneyOut, previous.moneyOut)} goodWhenUp={false} />
-            )}
-          </header>
-          <strong title={formatMoney(current.moneyOut)}>
-            {formatCompactMoney(current.moneyOut)}
-          </strong>
-          <small>{periodLabels[period]} · paid only</small>
-        </article>
-        <article className={`fin-kpi ${current.net < 0 ? 'is-loss' : 'is-gain'}`}>
-          <header>
-            <span className="fin-icon">
-              {current.net < 0 ? <TrendingDown size={17} /> : <TrendingUp size={17} />}
-            </span>
-            <span>{current.net < 0 ? 'Net loss' : 'Net profit'}</span>
-          </header>
-          <strong title={formatMoney(current.net)}>{formatCompactMoney(current.net)}</strong>
-          <small>Money in − money out</small>
+        <article className="fin-kpis" aria-label={`${periodLabels[period]} summary`}>
+          <div className="fin-kpi is-in">
+            <header>
+              <span className="fin-icon">
+                <ArrowDownLeft size={15} />
+              </span>
+              <span>Money in</span>
+              {previous && (
+                <ChangeBadge value={change(current.moneyIn, previous.moneyIn)} goodWhenUp />
+              )}
+            </header>
+            <strong title={formatMoney(current.moneyIn)}>
+              {formatCompactMoney(current.moneyIn)}
+            </strong>
+          </div>
+          <div className="fin-kpi is-out">
+            <header>
+              <span className="fin-icon">
+                <ArrowUpRight size={15} />
+              </span>
+              <span>Money out</span>
+              {previous && (
+                <ChangeBadge
+                  value={change(current.moneyOut, previous.moneyOut)}
+                  goodWhenUp={false}
+                />
+              )}
+            </header>
+            <strong title={formatMoney(current.moneyOut)}>
+              {formatCompactMoney(current.moneyOut)}
+            </strong>
+          </div>
+          <div className={`fin-kpi ${current.net < 0 ? 'is-loss' : 'is-gain'}`}>
+            <header>
+              <span className="fin-icon">
+                {current.net < 0 ? <TrendingDown size={15} /> : <TrendingUp size={15} />}
+              </span>
+              <span>{current.net < 0 ? 'Net loss' : 'Net profit'}</span>
+            </header>
+            <strong title={formatMoney(current.net)}>{formatCompactMoney(current.net)}</strong>
+          </div>
+          <footer className="fin-flow">
+            <div
+              className="fin-flow-bar"
+              role="img"
+              aria-label={`Money in ${formatCompactMoney(current.moneyIn)}, money out ${formatCompactMoney(current.moneyOut)}`}
+            >
+              <b
+                className="is-in"
+                style={{
+                  flexGrow: current.moneyIn,
+                }}
+              />
+              <b
+                className="is-out"
+                style={{
+                  flexGrow: current.moneyOut,
+                }}
+              />
+            </div>
+            <small>
+              {periodLabels[period]} · paid money only
+              {current.moneyIn > 0 &&
+                ` · ${Math.round((current.moneyOut / Math.max(1, current.moneyIn)) * 100)}% of income spent`}
+            </small>
+          </footer>
         </article>
       </section>
 
