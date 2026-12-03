@@ -3,6 +3,7 @@ import 'server-only';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { isIP } from 'node:net';
 import { lookup } from 'node:dns/promises';
+import { connect as tlsConnect } from 'node:tls';
 
 export type WebsiteCheck = {
   status: 'Online' | 'Issue' | 'Offline';
@@ -196,4 +197,102 @@ export function verifyAgentToken(token: string) {
     siteId: decoded.siteId,
     tokenVersion: decoded.tokenVersion,
   };
+}
+
+/** Reads the HTTPS certificate expiry date (YYYY-MM-DD), or '' when it cannot be read. */
+export async function checkSslExpiry(
+  value: string,
+): Promise<{ expires: string; issuer: string; error: string }> {
+  try {
+    const url = await validatePublicWebsiteUrl(value);
+    const host = url.hostname.replace(/^\[|\]$/g, '');
+    const certificate = await new Promise<{ valid_to?: string; issuer?: Record<string, string> }>(
+      (resolve, reject) => {
+        const socket = tlsConnect(
+          { host, port: 443, servername: isIP(host) ? undefined : host, rejectUnauthorized: false },
+          () => {
+            const cert = socket.getPeerCertificate();
+            socket.end();
+            resolve(cert as { valid_to?: string; issuer?: Record<string, string> });
+          },
+        );
+        socket.setTimeout(10_000, () => {
+          socket.destroy();
+          reject(new Error('SSL check timed out.'));
+        });
+        socket.on('error', reject);
+      },
+    );
+    const expires = certificate.valid_to ? new Date(certificate.valid_to) : null;
+    if (!expires || Number.isNaN(expires.getTime())) throw new Error('No certificate found.');
+    return {
+      expires: expires.toISOString().slice(0, 10),
+      issuer: String(certificate.issuer?.O ?? certificate.issuer?.CN ?? '').slice(0, 80),
+      error: '',
+    };
+  } catch (error) {
+    return {
+      expires: '',
+      issuer: '',
+      error: error instanceof Error ? error.message : 'SSL check failed.',
+    };
+  }
+}
+
+/** Registered domain for a URL, e.g. shop.example.co.uk -> example.co.uk (common two-part suffixes). */
+export function registeredDomain(value: string) {
+  const host = new URL(value).hostname.toLowerCase().replace(/^www\./, '');
+  const parts = host.split('.');
+  const twoPart = /^(co|com|net|org|gov|edu|ac|ltd|plc|sch)\.[a-z]{2}$/;
+  const tail = parts.slice(-2).join('.');
+  return parts.length > 2 && twoPart.test(tail) ? parts.slice(-3).join('.') : tail;
+}
+
+/**
+ * Looks up the domain expiry date through RDAP, the registries' public lookup service.
+ * Most generic domains (.com, .net, .org, .io…) answer; some country domains (like .lk) do not.
+ */
+export async function checkDomainExpiry(
+  value: string,
+): Promise<{ domain: string; expires: string; registrar: string; error: string }> {
+  let domain = '';
+  try {
+    domain = registeredDomain(value);
+    if (!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(domain)) throw new Error('Not a domain name.');
+    const response = await fetch(`https://rdap.org/domain/${domain}`, {
+      cache: 'no-store',
+      redirect: 'follow',
+      signal: AbortSignal.timeout(12_000),
+      headers: { accept: 'application/rdap+json', 'user-agent': 'Infonits-Website-Monitor/1.0' },
+    });
+    if (!response.ok)
+      throw new Error(
+        response.status === 404
+          ? 'This domain extension has no public expiry lookup.'
+          : `Lookup returned HTTP ${response.status}.`,
+      );
+    const data = (await response.json()) as {
+      events?: { eventAction?: string; eventDate?: string }[];
+      entities?: { roles?: string[]; vcardArray?: [string, [string, unknown, string, string][]] }[];
+    };
+    const event = data.events?.find((item) => item.eventAction === 'expiration');
+    const expires = event?.eventDate ? new Date(event.eventDate) : null;
+    if (!expires || Number.isNaN(expires.getTime()))
+      throw new Error('No expiry date published for this domain.');
+    const registrar = data.entities?.find((item) => item.roles?.includes('registrar'));
+    const name = registrar?.vcardArray?.[1]?.find((field) => field[0] === 'fn')?.[3] ?? '';
+    return {
+      domain,
+      expires: expires.toISOString().slice(0, 10),
+      registrar: String(name).slice(0, 80),
+      error: '',
+    };
+  } catch (error) {
+    return {
+      domain,
+      expires: '',
+      registrar: '',
+      error: error instanceof Error ? error.message : 'Domain lookup failed.',
+    };
+  }
 }

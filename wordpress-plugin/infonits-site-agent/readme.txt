@@ -3,10 +3,10 @@ Contributors: infonits
 Tags: monitoring, health, maintenance
 Requires at least: 6.0
 Requires PHP: 7.4
-Stable tag: 1.2.1
+Stable tag: 2.0.0
 License: GPLv2 or later
 
-Read-only WordPress health reporting for Infonits Website Care.
+Health reports for Infonits Website Care, plus plugin and theme updates you approve from Website Care.
 
 == Installation ==
 
@@ -16,6 +16,12 @@ Read-only WordPress health reporting for Infonits Website Care.
 4. Paste it and click Connect & send test.
 
 == Changelog ==
+
+= 2.0.0 =
+* Reports every 15 minutes instead of hourly.
+* Sends the plugin and theme list with versions, available updates and auto-update state.
+* Runs plugin and theme updates and auto-update changes queued in Website Care. Each request runs once and the result is reported back.
+* New "Allow Website Care to update plugins and themes" setting (on by default) and a Disconnect button.
 
 = 1.2.1 =
 * Fixed browser validation blocking connection-code setup when optional manual fields are empty.
@@ -30,4 +36,4 @@ Read-only WordPress health reporting for Infonits Website Care.
 
 == Data sent ==
 
-WordPress version, PHP version, active theme name/version, available plugin/theme update counts, HTTPS state, debug state, plugin version and site URL. Posts, users, passwords and database content are never sent.
+Site name, WordPress, PHP and database versions, available core update, installed plugins and themes with versions, available updates and auto-update state, HTTPS state, debug state, plugin version and site URL. Posts, users, passwords and database content are never sent.

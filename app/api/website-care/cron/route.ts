@@ -1,6 +1,11 @@
 import { timingSafeEqual } from 'node:crypto';
-import { checkWebsite } from '@/lib/website-monitor';
-import { serviceDatabase, websitesFromWorkspace } from '@/lib/website-workspace';
+import { checkDomainExpiry, checkSslExpiry, checkWebsite } from '@/lib/website-monitor';
+import { serviceDatabase, websitesFromWorkspace, withUptime } from '@/lib/website-workspace';
+
+// Uptime is checked on every run (call this route every 5–15 minutes from a scheduler);
+// SSL and domain expiry are looked up once a day.
+const UPTIME_EVERY_MS = 4 * 60 * 1000;
+const EXPIRY_EVERY_MS = 20 * 60 * 60 * 1000;
 
 export const runtime = 'nodejs';
 export const maxDuration = 300;
@@ -41,11 +46,21 @@ export async function GET(request: Request) {
             if (typeof site.websiteUrl !== 'string' || !site.websiteUrl.trim()) return site;
             const lastChecked =
               typeof site.lastChecked === 'string' ? Date.parse(site.lastChecked) : Number.NaN;
-            if (Number.isFinite(lastChecked) && Date.now() - lastChecked < 20 * 60 * 60 * 1000) {
+            if (Number.isFinite(lastChecked) && Date.now() - lastChecked < UPTIME_EVERY_MS) {
               return site;
             }
             checked += 1;
-            const result = await checkWebsite(site.websiteUrl);
+            const url = site.websiteUrl.trim();
+            const result = await checkWebsite(url);
+            const lastExpiry =
+              typeof site.expiryCheckedAt === 'string'
+                ? Date.parse(site.expiryCheckedAt)
+                : Number.NaN;
+            const expiryDue =
+              !Number.isFinite(lastExpiry) || Date.now() - lastExpiry > EXPIRY_EVERY_MS;
+            const [ssl, domain] = expiryDue
+              ? await Promise.all([checkSslExpiry(url), checkDomainExpiry(url)])
+              : [null, null];
             return {
               ...site,
               siteStatus: result.status,
@@ -54,6 +69,24 @@ export async function GET(request: Request) {
               monitorResponseMs: result.responseMs,
               monitorFinalUrl: result.finalUrl,
               monitorError: result.error,
+              uptimeLog: withUptime(site, {
+                id: result.checkedAt,
+                status: result.status,
+                ms: result.responseMs,
+              }),
+              ...(result.status === 'Online' ? {} : { lastDownAt: result.checkedAt }),
+              ...(ssl && domain
+                ? {
+                    expiryCheckedAt: result.checkedAt,
+                    sslExpires: ssl.expires || site.sslExpires,
+                    sslIssuer: ssl.issuer || site.sslIssuer,
+                    domainExpires: domain.expires,
+                    domainRegistrar: domain.registrar || site.domainRegistrar,
+                    domainLookupError: domain.error,
+                    // A published registry date is more reliable than a typed one.
+                    ...(domain.expires ? { domainDue: domain.expires } : {}),
+                  }
+                : {}),
             };
           }),
         );

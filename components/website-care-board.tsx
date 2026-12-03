@@ -1,0 +1,1490 @@
+'use client';
+
+import { useState } from 'react';
+import {
+  AlertTriangle,
+  ArrowUpCircle,
+  Bug,
+  CalendarClock,
+  Check,
+  CheckCircle2,
+  Copy,
+  Download,
+  ExternalLink,
+  Globe2,
+  Loader2,
+  Lock,
+  LockOpen,
+  Pencil,
+  PlugZap,
+  RefreshCw,
+  Search,
+  Server,
+  ShieldCheck,
+  Trash2,
+  Wifi,
+  WifiOff,
+} from 'lucide-react';
+import { FormModal } from './ui/form-modal';
+
+export type CarePlugin = {
+  file: string;
+  name: string;
+  version: string;
+  newVersion: string;
+  active: boolean;
+  autoUpdate: boolean;
+};
+export type CareTheme = {
+  slug: string;
+  name: string;
+  version: string;
+  newVersion: string;
+  active: boolean;
+};
+export type CareCommand = {
+  id: string;
+  type: string;
+  target?: string;
+  label?: string;
+  status: 'pending' | 'sent' | 'done' | 'failed';
+  createdAt: string;
+  sentAt?: string;
+  finishedAt?: string;
+  message?: string;
+};
+export type CareSite = {
+  id: string;
+  website: string;
+  username: string;
+  websiteUrl: string;
+  domainLogin?: string;
+  serverLogin?: string;
+  domainProvider?: string;
+  hostingProvider?: string;
+  hostingPlan?: string;
+  siteStatus?: 'Unknown' | 'Online' | 'Issue' | 'Offline' | 'Maintenance';
+  lastChecked?: string;
+  monitorHttpStatus?: number | null;
+  monitorResponseMs?: number | null;
+  monitorFinalUrl?: string;
+  monitorError?: string;
+  agentConnected?: boolean;
+  agentTokenVersion?: string;
+  agentLastSeen?: string;
+  agentSiteUrl?: string;
+  agentVersion?: string;
+  siteName?: string;
+  wordpressVersion?: string;
+  coreUpdate?: string;
+  phpVersion?: string;
+  databaseVersion?: string;
+  activeTheme?: string;
+  pluginUpdates?: number;
+  themeUpdates?: number;
+  debugEnabled?: boolean;
+  httpsEnabled?: boolean;
+  remoteUpdates?: boolean;
+  agentPlugins?: CarePlugin[];
+  agentThemes?: CareTheme[];
+  agentCommands?: CareCommand[];
+  uptimeLog?: { id: string; status: string; ms: number | null }[];
+  sslExpires?: string;
+  sslIssuer?: string;
+  domainExpires?: string;
+  domainRegistrar?: string;
+  domainLookupError?: string;
+  expiryCheckedAt?: string;
+  notes?: string;
+  domainDue: string;
+  hostingDue: string;
+};
+
+type Draft = Pick<
+  CareSite,
+  | 'website'
+  | 'username'
+  | 'websiteUrl'
+  | 'domainLogin'
+  | 'serverLogin'
+  | 'domainProvider'
+  | 'hostingProvider'
+  | 'hostingPlan'
+  | 'notes'
+  | 'domainDue'
+  | 'hostingDue'
+>;
+const blankDraft: Draft = {
+  website: '',
+  username: '',
+  websiteUrl: '',
+  domainLogin: '',
+  serverLogin: '',
+  domainProvider: '',
+  hostingProvider: '',
+  hostingPlan: '',
+  notes: '',
+  domainDue: '',
+  hostingDue: '',
+};
+
+type Tab = 'overview' | 'plugins' | 'renewals' | 'connect' | 'edit';
+type Filter = 'all' | 'issues' | 'updates' | 'renewals' | 'unlinked';
+
+const DAY = 86_400_000;
+const daysUntil = (date?: string) =>
+  date ? Math.ceil((Date.parse(`${date}T00:00:00Z`) - Date.now()) / DAY) : null;
+const ago = (iso?: string) => {
+  if (!iso) return 'never';
+  const minutes = Math.round((Date.now() - Date.parse(iso)) / 60_000);
+  if (minutes < 1) return 'just now';
+  if (minutes < 60) return `${minutes} min ago`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 48) return `${hours} h ago`;
+  return `${Math.round(hours / 24)} days ago`;
+};
+const shortDate = (date?: string) =>
+  date
+    ? new Date(`${date.slice(0, 10)}T00:00:00Z`).toLocaleDateString('en-GB', {
+        day: 'numeric',
+        month: 'short',
+        year: 'numeric',
+        timeZone: 'UTC',
+      })
+    : '—';
+const hostOf = (url: string) => {
+  try {
+    return new URL(url).hostname.replace(/^www\./, '');
+  } catch {
+    return url;
+  }
+};
+const avatarColors = ['#2563eb', '#10b981', '#f97316', '#a855f7', '#ec4899', '#0ea5e9'];
+const avatarColor = (id: string) =>
+  avatarColors[[...id].reduce((sum, char) => sum + char.charCodeAt(0), 0) % avatarColors.length];
+// The agent reports every 15 minutes; an hour of silence means it has stopped.
+const agentSilent = (site: CareSite) =>
+  Boolean(
+    site.agentConnected &&
+    site.agentLastSeen &&
+    Date.now() - Date.parse(site.agentLastSeen) > 60 * 60 * 1000,
+  );
+const updatesOf = (site: CareSite) =>
+  (site.pluginUpdates ?? 0) + (site.themeUpdates ?? 0) + (site.coreUpdate ? 1 : 0);
+const uptimeOf = (site: CareSite) => {
+  const log = site.uptimeLog ?? [];
+  if (!log.length) return null;
+  return (
+    Math.round((log.filter((entry) => entry.status === 'Online').length / log.length) * 1000) / 10
+  );
+};
+const renewalTone = (days: number | null) =>
+  days === null
+    ? 'is-none'
+    : days < 0
+      ? 'is-bad'
+      : days <= 14
+        ? 'is-bad'
+        : days <= 30
+          ? 'is-warn'
+          : 'is-good';
+const renewalText = (days: number | null) =>
+  days === null
+    ? 'Not set'
+    : days < 0
+      ? `${Math.abs(days)}d overdue`
+      : days === 0
+        ? 'Today'
+        : `${days}d`;
+
+type Alert = { siteId: string; tone: 'bad' | 'warn'; text: string; tab: Tab };
+
+function alertsFor(site: CareSite): Alert[] {
+  const list: Alert[] = [];
+  const name = site.siteName || site.website;
+  if (site.siteStatus === 'Offline')
+    list.push({ siteId: site.id, tone: 'bad', text: `${name} is down`, tab: 'overview' });
+  if (site.siteStatus === 'Issue')
+    list.push({
+      siteId: site.id,
+      tone: 'bad',
+      text: `${name} returns HTTP ${site.monitorHttpStatus ?? 'error'}`,
+      tab: 'overview',
+    });
+  const ssl = daysUntil(site.sslExpires);
+  if (ssl !== null && ssl <= 14)
+    list.push({
+      siteId: site.id,
+      tone: 'bad',
+      text: ssl < 0 ? `${name} SSL has expired` : `${name} SSL expires in ${ssl} days`,
+      tab: 'renewals',
+    });
+  const domain = daysUntil(site.domainDue);
+  if (domain !== null && domain <= 30)
+    list.push({
+      siteId: site.id,
+      tone: domain <= 14 ? 'bad' : 'warn',
+      text: domain < 0 ? `${name} domain is overdue` : `${name} domain renews in ${domain} days`,
+      tab: 'renewals',
+    });
+  const hosting = daysUntil(site.hostingDue);
+  if (hosting !== null && hosting <= 30)
+    list.push({
+      siteId: site.id,
+      tone: hosting <= 14 ? 'bad' : 'warn',
+      text:
+        hosting < 0 ? `${name} hosting is overdue` : `${name} hosting renews in ${hosting} days`,
+      tab: 'renewals',
+    });
+  if (agentSilent(site))
+    list.push({
+      siteId: site.id,
+      tone: 'warn',
+      text: `${name} agent has not reported for ${ago(site.agentLastSeen).replace(' ago', '')}`,
+      tab: 'connect',
+    });
+  const updates = updatesOf(site);
+  if (updates)
+    list.push({
+      siteId: site.id,
+      tone: 'warn',
+      text: `${name} has ${updates} update${updates === 1 ? '' : 's'} waiting`,
+      tab: 'plugins',
+    });
+  if (site.agentConnected && site.debugEnabled)
+    list.push({ siteId: site.id, tone: 'warn', text: `${name} has WP_DEBUG on`, tab: 'overview' });
+  return list;
+}
+
+export function WebsiteCareBoard({
+  items,
+  formOpen,
+  setFormOpen,
+  onChange,
+}: {
+  items: CareSite[];
+  formOpen: boolean;
+  setFormOpen: (value: boolean) => void;
+  onChange: (items: CareSite[]) => void;
+}) {
+  const [query, setQuery] = useState('');
+  const [filter, setFilter] = useState<Filter>('all');
+  const [openId, setOpenId] = useState('');
+  const [tab, setTab] = useState<Tab>('overview');
+  const [checkingId, setCheckingId] = useState('');
+  const [message, setMessage] = useState('');
+
+  const open = items.find((item) => item.id === openId);
+  const alerts = items
+    .flatMap(alertsFor)
+    .toSorted((a, b) => (a.tone === b.tone ? 0 : a.tone === 'bad' ? -1 : 1));
+  const online = items.filter((item) => item.siteStatus === 'Online').length;
+  const down = items.filter(
+    (item) => item.siteStatus === 'Offline' || item.siteStatus === 'Issue',
+  ).length;
+  const totalUpdates = items.reduce((total, item) => total + updatesOf(item), 0);
+  const connected = items.filter((item) => item.agentConnected).length;
+  const renewalsSoon = items.filter((item) =>
+    [item.domainDue, item.hostingDue, item.sslExpires].some((date) => {
+      const days = daysUntil(date);
+      return days !== null && days <= 30;
+    }),
+  ).length;
+
+  const matches = (item: CareSite) => {
+    if (filter === 'issues') return alertsFor(item).some((alert) => alert.tone === 'bad');
+    if (filter === 'updates') return updatesOf(item) > 0;
+    if (filter === 'renewals')
+      return [item.domainDue, item.hostingDue, item.sslExpires].some((date) => {
+        const days = daysUntil(date);
+        return days !== null && days <= 30;
+      });
+    if (filter === 'unlinked') return !item.agentConnected;
+    return true;
+  };
+  const visible = items
+    .filter(matches)
+    .filter((item) =>
+      `${item.website} ${item.websiteUrl} ${item.hostingProvider ?? ''}`
+        .toLowerCase()
+        .includes(query.trim().toLowerCase()),
+    );
+  const filters: { key: Filter; label: string; count: number }[] = [
+    { key: 'all', label: 'All', count: items.length },
+    {
+      key: 'issues',
+      label: 'Issues',
+      count: items.filter((item) => alertsFor(item).some((alert) => alert.tone === 'bad')).length,
+    },
+    { key: 'updates', label: 'Updates', count: items.filter((item) => updatesOf(item) > 0).length },
+    { key: 'renewals', label: 'Renewing soon', count: renewalsSoon },
+    { key: 'unlinked', label: 'No agent', count: items.length - connected },
+  ];
+
+  const upcoming = items
+    .flatMap((item) => [
+      { site: item, kind: 'Domain', date: item.domainDue, Icon: Globe2 },
+      { site: item, kind: 'Hosting', date: item.hostingDue, Icon: Server },
+      { site: item, kind: 'SSL', date: item.sslExpires ?? '', Icon: ShieldCheck },
+    ])
+    .filter((row) => row.date && (daysUntil(row.date) ?? 999) <= 90)
+    .toSorted((a, b) => a.date.localeCompare(b.date))
+    .slice(0, 8);
+
+  function patch(id: string, change: Partial<CareSite>) {
+    onChange(items.map((item) => (item.id === id ? { ...item, ...change } : item)));
+  }
+  function openSite(id: string, nextTab: Tab = 'overview') {
+    setOpenId(id);
+    setTab(nextTab);
+  }
+
+  async function checkNow(site: CareSite) {
+    if (!site.websiteUrl) {
+      setMessage('Add the website URL before checking.');
+      return;
+    }
+    setCheckingId(site.id);
+    setMessage('');
+    try {
+      const response = await fetch('/api/website-care/check', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ siteId: site.id }),
+      });
+      const result = (await response.json()) as {
+        error?: string;
+        check?: {
+          status: 'Online' | 'Issue' | 'Offline';
+          checkedAt: string;
+          httpStatus: number | null;
+          responseMs: number | null;
+          finalUrl: string;
+          error: string;
+        };
+        ssl?: { expires: string; issuer: string; error: string };
+        domain?: { expires: string; registrar: string; error: string };
+      };
+      if (!response.ok || !result.check) throw new Error(result.error || 'Website check failed.');
+      const { check, ssl, domain } = result;
+      patch(site.id, {
+        siteStatus: check.status,
+        lastChecked: check.checkedAt,
+        monitorHttpStatus: check.httpStatus,
+        monitorResponseMs: check.responseMs,
+        monitorFinalUrl: check.finalUrl,
+        monitorError: check.error,
+        uptimeLog: [
+          ...(site.uptimeLog ?? []),
+          { id: check.checkedAt, status: check.status, ms: check.responseMs },
+        ].slice(-96),
+        expiryCheckedAt: check.checkedAt,
+        ...(ssl?.expires ? { sslExpires: ssl.expires, sslIssuer: ssl.issuer } : {}),
+        ...(domain
+          ? {
+              domainExpires: domain.expires,
+              domainRegistrar: domain.registrar || site.domainRegistrar,
+              domainLookupError: domain.error,
+              ...(domain.expires ? { domainDue: domain.expires } : {}),
+            }
+          : {}),
+      });
+      setMessage(
+        `${site.siteName || site.website}: ${check.status}${check.httpStatus ? ` · HTTP ${check.httpStatus}` : ''}${check.responseMs ? ` · ${check.responseMs} ms` : ''}`,
+      );
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Website check failed.');
+    } finally {
+      setCheckingId('');
+    }
+  }
+
+  function queue(site: CareSite, type: string, label: string, target?: string) {
+    const command: CareCommand = {
+      id: crypto.randomUUID(),
+      type,
+      target,
+      label,
+      status: 'pending',
+      createdAt: new Date().toISOString(),
+    };
+    patch(site.id, { agentCommands: [...(site.agentCommands ?? []), command].slice(-40) });
+    setMessage(
+      `${label} queued for ${site.siteName || site.website}. It runs on the site's next report (within 15 minutes).`,
+    );
+  }
+
+  function saveDraft(value: Draft, id?: string) {
+    if (id) {
+      patch(id, value);
+    } else {
+      const site: CareSite = { id: crypto.randomUUID(), siteStatus: 'Unknown', ...value };
+      onChange([site, ...items]);
+      openSite(site.id, 'connect');
+    }
+    setFormOpen(false);
+  }
+
+  return (
+    <div className="care-board">
+      <section className="care-kpis" aria-label="Website care summary">
+        <div>
+          <span className="care-kpi-icon is-blue">
+            <Globe2 size={16} />
+          </span>
+          <small>Websites</small>
+          <strong>{items.length}</strong>
+          <em>{connected} with agent</em>
+        </div>
+        <div>
+          <span className={`care-kpi-icon ${down ? 'is-red' : 'is-green'}`}>
+            {down ? <WifiOff size={16} /> : <Wifi size={16} />}
+          </span>
+          <small>Online now</small>
+          <strong>
+            {online}
+            <span>/{items.length}</span>
+          </strong>
+          <em className={down ? 'is-bad' : ''}>
+            {down ? `${down} down or erroring` : 'All reachable'}
+          </em>
+        </div>
+        <div>
+          <span className="care-kpi-icon is-amber">
+            <ArrowUpCircle size={16} />
+          </span>
+          <small>Updates waiting</small>
+          <strong>{totalUpdates}</strong>
+          <em>Plugins, themes and core</em>
+        </div>
+        <div>
+          <span className="care-kpi-icon is-violet">
+            <CalendarClock size={16} />
+          </span>
+          <small>Renewals · 30 days</small>
+          <strong>{renewalsSoon}</strong>
+          <em>Domain, hosting or SSL</em>
+        </div>
+      </section>
+
+      {message && (
+        <p className="care-message" role="status">
+          {message}
+        </p>
+      )}
+
+      <div className="care-layout">
+        <div className="care-main">
+          <div className="care-toolbar">
+            <label className="care-search">
+              <Search size={15} />
+              <input
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder="Search websites"
+                aria-label="Search websites"
+              />
+            </label>
+            <div className="care-filters" role="tablist" aria-label="Filter websites">
+              {filters.map((item) => (
+                <button
+                  key={item.key}
+                  type="button"
+                  role="tab"
+                  aria-selected={filter === item.key}
+                  className={filter === item.key ? 'active' : ''}
+                  onClick={() => setFilter(item.key)}
+                >
+                  {item.label}
+                  <b>{item.count}</b>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {visible.length ? (
+            <div className="care-grid">
+              {visible.map((site) => (
+                <SiteCard
+                  key={site.id}
+                  site={site}
+                  checking={checkingId === site.id}
+                  onCheck={() => void checkNow(site)}
+                  onOpen={(nextTab) => openSite(site.id, nextTab)}
+                />
+              ))}
+            </div>
+          ) : (
+            <div className="care-empty">
+              <Globe2 size={26} />
+              <strong>{items.length ? 'No websites match' : 'No websites yet'}</strong>
+              <p>
+                {items.length
+                  ? 'Try another filter.'
+                  : 'Add a client website, then install the agent plugin to see its health here.'}
+              </p>
+              {!items.length && (
+                <button
+                  type="button"
+                  className="button button-primary"
+                  onClick={() => setFormOpen(true)}
+                >
+                  Add website
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+
+        <aside className="care-side">
+          <section className="care-card">
+            <header>
+              <h2>
+                <AlertTriangle size={15} /> Needs attention
+              </h2>
+              <span>{alerts.length}</span>
+            </header>
+            {alerts.length ? (
+              <ul className="care-alerts">
+                {alerts.slice(0, 7).map((alert, index) => (
+                  <li key={`${alert.siteId}-${index}`}>
+                    <button type="button" onClick={() => openSite(alert.siteId, alert.tab)}>
+                      <i className={`is-${alert.tone}`} />
+                      <span>{alert.text}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="care-allgood">
+                <CheckCircle2 size={16} /> Everything looks healthy.
+              </p>
+            )}
+          </section>
+          <section className="care-card">
+            <header>
+              <h2>
+                <CalendarClock size={15} /> Coming renewals
+              </h2>
+              <span>90 days</span>
+            </header>
+            {upcoming.length ? (
+              <ul className="care-renewals">
+                {upcoming.map(({ site, kind, date, Icon }) => {
+                  const days = daysUntil(date);
+                  return (
+                    <li key={`${site.id}-${kind}`}>
+                      <button type="button" onClick={() => openSite(site.id, 'renewals')}>
+                        <span className={`care-renewal-icon ${renewalTone(days)}`}>
+                          <Icon size={14} />
+                        </span>
+                        <span>
+                          <b>{site.website}</b>
+                          <small>
+                            {kind} · {shortDate(date)}
+                          </small>
+                        </span>
+                        <em className={renewalTone(days)}>{renewalText(days)}</em>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : (
+              <p className="care-allgood">
+                <CheckCircle2 size={16} /> Nothing renews in the next 90 days.
+              </p>
+            )}
+          </section>
+        </aside>
+      </div>
+
+      {open && (
+        <SiteDrawer
+          key={open.id}
+          site={open}
+          tab={tab}
+          setTab={setTab}
+          checking={checkingId === open.id}
+          onCheck={() => void checkNow(open)}
+          onQueue={(type, label, target) => queue(open, type, label, target)}
+          onPatch={(change) => patch(open.id, change)}
+          onSave={(value) => saveDraft(value, open.id)}
+          onDelete={() => {
+            onChange(items.filter((item) => item.id !== open.id));
+            setOpenId('');
+          }}
+          onMessage={setMessage}
+          onClose={() => setOpenId('')}
+        />
+      )}
+      {formOpen && (
+        <FormModal
+          title="Add website"
+          subtitle="Name, address and renewal dates. You can connect the agent next."
+          icon={<Globe2 size={18} />}
+          className="care-form-modal"
+          onClose={() => setFormOpen(false)}
+        >
+          <SiteForm
+            initial={blankDraft}
+            onSave={(value) => saveDraft(value)}
+            onCancel={() => setFormOpen(false)}
+          />
+        </FormModal>
+      )}
+    </div>
+  );
+}
+
+function UptimeBars({ site, count = 24 }: { site: CareSite; count?: number }) {
+  const log = (site.uptimeLog ?? []).slice(-count);
+  const empty = Array.from({ length: Math.max(0, count - log.length) });
+  return (
+    <div className="care-bars" aria-label="Recent checks">
+      {empty.map((_, index) => (
+        <i key={`empty-${index}`} className="is-empty" />
+      ))}
+      {log.map((entry) => (
+        <i
+          key={entry.id}
+          className={
+            entry.status === 'Online' ? 'is-up' : entry.status === 'Issue' ? 'is-issue' : 'is-down'
+          }
+          title={`${new Date(entry.id).toLocaleString('en-GB')}: ${entry.status}${entry.ms ? ` · ${entry.ms} ms` : ''}`}
+        />
+      ))}
+    </div>
+  );
+}
+
+function SiteCard({
+  site,
+  checking,
+  onCheck,
+  onOpen,
+}: {
+  site: CareSite;
+  checking: boolean;
+  onCheck: () => void;
+  onOpen: (tab: Tab) => void;
+}) {
+  const status = site.siteStatus ?? 'Unknown';
+  const uptime = uptimeOf(site);
+  const updates = updatesOf(site);
+  const renewals = [
+    { label: 'Domain', days: daysUntil(site.domainDue) },
+    { label: 'Hosting', days: daysUntil(site.hostingDue) },
+    { label: 'SSL', days: daysUntil(site.sslExpires) },
+  ];
+  return (
+    <article className={`care-site is-${status.toLowerCase()}`}>
+      <header>
+        <span className="care-avatar" style={{ background: avatarColor(site.id) }}>
+          {site.website
+            .replace(/^www\./, '')
+            .slice(0, 1)
+            .toUpperCase()}
+        </span>
+        <div>
+          <h3>{site.siteName || site.website}</h3>
+          {site.websiteUrl ? (
+            <a href={site.websiteUrl} target="_blank" rel="noreferrer">
+              {hostOf(site.websiteUrl)} <ExternalLink size={11} />
+            </a>
+          ) : (
+            <small>No address yet</small>
+          )}
+        </div>
+        <span className={`care-status is-${status.toLowerCase()}`}>
+          <i />
+          {status === 'Issue' ? `HTTP ${site.monitorHttpStatus ?? '!'}` : status}
+        </span>
+      </header>
+
+      <div className="care-uptime">
+        <UptimeBars site={site} />
+        <div>
+          <span>{uptime === null ? 'No checks yet' : `${uptime}% uptime`}</span>
+          <span>{site.monitorResponseMs ? `${site.monitorResponseMs} ms` : ''}</span>
+        </div>
+      </div>
+
+      <div className="care-facts">
+        <span title="WordPress">
+          <b>WP</b> {site.wordpressVersion || '—'}
+        </span>
+        <span title="PHP">
+          <b>PHP</b> {site.phpVersion || '—'}
+        </span>
+        <button
+          type="button"
+          className={`care-updates ${updates ? 'has-updates' : ''}`}
+          onClick={() => onOpen('plugins')}
+          disabled={!site.agentConnected}
+        >
+          <ArrowUpCircle size={13} />
+          {site.agentConnected
+            ? updates
+              ? `${updates} update${updates === 1 ? '' : 's'}`
+              : 'Up to date'
+            : 'No agent'}
+        </button>
+      </div>
+
+      <div className="care-renewal-chips">
+        {renewals.map((item) => (
+          <span key={item.label} className={renewalTone(item.days)}>
+            <small>{item.label}</small>
+            <b>{renewalText(item.days)}</b>
+          </span>
+        ))}
+      </div>
+
+      <footer>
+        <span
+          className={`care-agent ${site.agentConnected ? (agentSilent(site) ? 'is-silent' : 'is-on') : ''}`}
+        >
+          <PlugZap size={13} />
+          {site.agentConnected ? `Agent · ${ago(site.agentLastSeen)}` : 'Agent not connected'}
+        </span>
+        <div>
+          <button
+            type="button"
+            className="care-icon-button"
+            onClick={onCheck}
+            disabled={checking}
+            aria-label={`Check ${site.website} now`}
+          >
+            {checking ? <Loader2 size={15} className="care-spin" /> : <RefreshCw size={15} />}
+          </button>
+          <button
+            type="button"
+            className="care-manage"
+            onClick={() => onOpen(site.agentConnected ? 'overview' : 'connect')}
+          >
+            {site.agentConnected ? 'Manage' : 'Connect'}
+          </button>
+        </div>
+      </footer>
+    </article>
+  );
+}
+
+function SiteDrawer({
+  site,
+  tab,
+  setTab,
+  checking,
+  onCheck,
+  onQueue,
+  onPatch,
+  onSave,
+  onDelete,
+  onMessage,
+  onClose,
+}: {
+  site: CareSite;
+  tab: Tab;
+  setTab: (tab: Tab) => void;
+  checking: boolean;
+  onCheck: () => void;
+  onQueue: (type: string, label: string, target?: string) => void;
+  onPatch: (change: Partial<CareSite>) => void;
+  onSave: (value: Draft) => void;
+  onDelete: () => void;
+  onMessage: (message: string) => void;
+  onClose: () => void;
+}) {
+  const [pairing, setPairing] = useState<{ setupCode: string; pluginUrl: string } | null>(null);
+  const [pairError, setPairError] = useState('');
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const plugins = (site.agentPlugins ?? []).toSorted(
+    (a, b) =>
+      Number(Boolean(b.newVersion)) - Number(Boolean(a.newVersion)) || a.name.localeCompare(b.name),
+  );
+  const themes = site.agentThemes ?? [];
+  const commands = (site.agentCommands ?? []).toReversed();
+  const waiting = (target?: string, type?: string) =>
+    (site.agentCommands ?? []).find(
+      (command) =>
+        (command.status === 'pending' || command.status === 'sent') &&
+        (target === undefined || command.target === target) &&
+        (type === undefined || command.type === type),
+    );
+  const canControl = Boolean(site.agentConnected && site.remoteUpdates !== false);
+  const pluginUpdates = plugins.filter((plugin) => plugin.newVersion).length;
+  const tabs: { key: Tab; label: string; badge?: number }[] = [
+    { key: 'overview', label: 'Overview' },
+    { key: 'plugins', label: 'Plugins & themes', badge: updatesOf(site) || undefined },
+    { key: 'renewals', label: 'Renewals' },
+    { key: 'connect', label: 'Agent' },
+    { key: 'edit', label: 'Details' },
+  ];
+
+  async function connect() {
+    setPairError('');
+    try {
+      const response = await fetch('/api/website-care/pair', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ siteId: site.id }),
+      });
+      const result = (await response.json()) as {
+        error?: string;
+        tokenVersion?: string;
+        setupCode?: string;
+        pluginUrl?: string;
+      };
+      if (!response.ok || !result.setupCode || !result.pluginUrl || !result.tokenVersion) {
+        throw new Error(result.error || 'Unable to create a connection code.');
+      }
+      onPatch({ agentTokenVersion: result.tokenVersion });
+      setPairing({ setupCode: result.setupCode, pluginUrl: result.pluginUrl });
+    } catch (error) {
+      setPairError(
+        error instanceof Error
+          ? `${error.message} Connection codes need the cloud workspace to be signed in and online.`
+          : 'Unable to create a connection code.',
+      );
+    }
+  }
+
+  return (
+    <FormModal
+      title={site.siteName || site.website}
+      subtitle={site.websiteUrl ? hostOf(site.websiteUrl) : 'No address yet'}
+      icon={<Globe2 size={18} />}
+      className="care-drawer"
+      onClose={onClose}
+    >
+      <div className="care-drawer-body">
+        <div className="care-drawer-top">
+          <span className={`care-status is-${(site.siteStatus ?? 'Unknown').toLowerCase()}`}>
+            <i />
+            {site.siteStatus ?? 'Unknown'}
+          </span>
+          <small>Checked {ago(site.lastChecked)}</small>
+          <span className="care-spacer" />
+          <button
+            type="button"
+            className="button button-outline"
+            onClick={onCheck}
+            disabled={checking}
+          >
+            {checking ? <Loader2 size={14} className="care-spin" /> : <RefreshCw size={14} />} Check
+            now
+          </button>
+        </div>
+        <div className="care-tabs" role="tablist">
+          {tabs.map((item) => (
+            <button
+              key={item.key}
+              type="button"
+              role="tab"
+              aria-selected={tab === item.key}
+              className={tab === item.key ? 'active' : ''}
+              onClick={() => setTab(item.key)}
+            >
+              {item.label}
+              {item.badge ? <b>{item.badge}</b> : null}
+            </button>
+          ))}
+        </div>
+
+        {tab === 'overview' && (
+          <div className="care-pane">
+            <section className="care-block">
+              <header>
+                <h3>Uptime · last {Math.min(96, site.uptimeLog?.length ?? 0) || 0} checks</h3>
+                <b>{uptimeOf(site) === null ? '—' : `${uptimeOf(site)}%`}</b>
+              </header>
+              <UptimeBars site={site} count={48} />
+              <p className="care-hint">
+                {site.monitorError
+                  ? `Last error: ${site.monitorError}`
+                  : site.monitorHttpStatus
+                    ? `HTTP ${site.monitorHttpStatus} in ${site.monitorResponseMs ?? '?'} ms${site.monitorFinalUrl ? ` · ${site.monitorFinalUrl}` : ''}`
+                    : 'Run a check to start the uptime history.'}
+              </p>
+            </section>
+            {site.agentConnected ? (
+              <div className="care-health">
+                <HealthItem
+                  label="WordPress"
+                  value={site.wordpressVersion}
+                  note={site.coreUpdate ? `${site.coreUpdate} available` : 'Latest'}
+                  tone={site.coreUpdate ? 'warn' : 'good'}
+                />
+                <HealthItem
+                  label="PHP"
+                  value={site.phpVersion}
+                  tone={phpTone(site.phpVersion)}
+                  note={phpNote(site.phpVersion)}
+                />
+                <HealthItem label="Database" value={site.databaseVersion} />
+                <HealthItem label="Theme" value={site.activeTheme} />
+                <HealthItem
+                  label="HTTPS"
+                  value={site.httpsEnabled ? 'On' : 'Off'}
+                  tone={site.httpsEnabled ? 'good' : 'bad'}
+                  icon={site.httpsEnabled ? <Lock size={13} /> : <LockOpen size={13} />}
+                />
+                <HealthItem
+                  label="Debug mode"
+                  value={site.debugEnabled ? 'On' : 'Off'}
+                  tone={site.debugEnabled ? 'warn' : 'good'}
+                  icon={<Bug size={13} />}
+                  note={site.debugEnabled ? 'Turn off on live sites' : undefined}
+                />
+                <HealthItem
+                  label="Agent"
+                  value={site.agentVersion ? `v${site.agentVersion}` : '—'}
+                  note={`Reported ${ago(site.agentLastSeen)}`}
+                  tone={agentSilent(site) ? 'warn' : 'good'}
+                />
+                <HealthItem
+                  label="Remote updates"
+                  value={site.remoteUpdates === false ? 'Off' : 'Allowed'}
+                  tone={site.remoteUpdates === false ? 'warn' : 'good'}
+                />
+              </div>
+            ) : (
+              <ConnectPrompt onConnect={() => setTab('connect')} />
+            )}
+            {commands.length > 0 && <CommandLog commands={commands} />}
+          </div>
+        )}
+
+        {tab === 'plugins' && (
+          <div className="care-pane">
+            {!site.agentConnected ? (
+              <ConnectPrompt onConnect={() => setTab('connect')} />
+            ) : !plugins.length && !themes.length ? (
+              <p className="care-hint">
+                The agent has not sent a plugin list yet. Update the plugin on the website to
+                version 2.0 or later.
+              </p>
+            ) : (
+              <>
+                <div className="care-plugin-head">
+                  <div>
+                    <strong>{plugins.length} plugins</strong>
+                    <small>
+                      {pluginUpdates
+                        ? `${pluginUpdates} need an update`
+                        : 'All plugins are up to date'}{' '}
+                      · updates run on the next report, within 15 minutes
+                    </small>
+                  </div>
+                  <div>
+                    <button
+                      type="button"
+                      className="button button-outline"
+                      disabled={!canControl || Boolean(waiting(undefined, 'refresh'))}
+                      onClick={() => onQueue('refresh', 'Refresh update list')}
+                    >
+                      <RefreshCw size={14} /> Refresh
+                    </button>
+                    <button
+                      type="button"
+                      className="button button-primary"
+                      disabled={
+                        !canControl ||
+                        !pluginUpdates ||
+                        Boolean(waiting(undefined, 'update_all_plugins'))
+                      }
+                      onClick={() =>
+                        onQueue('update_all_plugins', `Update all ${pluginUpdates} plugins`)
+                      }
+                    >
+                      <ArrowUpCircle size={14} /> Update all
+                    </button>
+                  </div>
+                </div>
+                {site.remoteUpdates === false && (
+                  <p className="care-warning">
+                    Remote updates are turned off in the plugin settings on this website.
+                  </p>
+                )}
+                <ul className="care-plugins">
+                  {plugins.map((plugin) => {
+                    const pending = waiting(plugin.file);
+                    return (
+                      <li key={plugin.file} className={plugin.active ? '' : 'is-inactive'}>
+                        <div className="care-plugin-name">
+                          <b>{plugin.name}</b>
+                          <small>
+                            {plugin.version}
+                            {plugin.newVersion && (
+                              <>
+                                {' → '}
+                                <em>{plugin.newVersion}</em>
+                              </>
+                            )}
+                            {!plugin.active && ' · inactive'}
+                          </small>
+                        </div>
+                        <label className="care-switch" title="Auto-update">
+                          <input
+                            type="checkbox"
+                            checked={plugin.autoUpdate}
+                            disabled={!canControl || Boolean(pending)}
+                            onChange={() =>
+                              onQueue(
+                                plugin.autoUpdate ? 'auto_update_off' : 'auto_update_on',
+                                `Auto-updates ${plugin.autoUpdate ? 'off' : 'on'} · ${plugin.name}`,
+                                plugin.file,
+                              )
+                            }
+                          />
+                          <span />
+                          <small>Auto</small>
+                        </label>
+                        {pending ? (
+                          <span className="care-queued">
+                            <Loader2 size={13} className="care-spin" />{' '}
+                            {pending.status === 'sent' ? 'Running' : 'Queued'}
+                          </span>
+                        ) : plugin.newVersion ? (
+                          <button
+                            type="button"
+                            className="care-update-button"
+                            disabled={!canControl}
+                            onClick={() =>
+                              onQueue('update_plugin', `Update ${plugin.name}`, plugin.file)
+                            }
+                          >
+                            Update
+                          </button>
+                        ) : (
+                          <span className="care-current">
+                            <Check size={13} /> Current
+                          </span>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+                {themes.length > 0 && (
+                  <>
+                    <h4 className="care-subhead">Themes</h4>
+                    <ul className="care-plugins">
+                      {themes.map((theme) => {
+                        const pending = waiting(theme.slug);
+                        return (
+                          <li key={theme.slug} className={theme.active ? '' : 'is-inactive'}>
+                            <div className="care-plugin-name">
+                              <b>
+                                {theme.name}{' '}
+                                {theme.active && <span className="care-tag">Active</span>}
+                              </b>
+                              <small>
+                                {theme.version}
+                                {theme.newVersion && (
+                                  <>
+                                    {' → '}
+                                    <em>{theme.newVersion}</em>
+                                  </>
+                                )}
+                              </small>
+                            </div>
+                            <span />
+                            {pending ? (
+                              <span className="care-queued">
+                                <Loader2 size={13} className="care-spin" /> Queued
+                              </span>
+                            ) : theme.newVersion ? (
+                              <button
+                                type="button"
+                                className="care-update-button"
+                                disabled={!canControl}
+                                onClick={() =>
+                                  onQueue('update_theme', `Update ${theme.name}`, theme.slug)
+                                }
+                              >
+                                Update
+                              </button>
+                            ) : (
+                              <span className="care-current">
+                                <Check size={13} /> Current
+                              </span>
+                            )}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </>
+                )}
+                {site.coreUpdate && (
+                  <p className="care-warning">
+                    WordPress {site.coreUpdate} is available. Core updates are best done from the
+                    website&apos;s dashboard after a backup.
+                  </p>
+                )}
+              </>
+            )}
+          </div>
+        )}
+
+        {tab === 'renewals' && (
+          <div className="care-pane">
+            <div className="care-renewal-grid">
+              <RenewalCard
+                icon={<Globe2 size={16} />}
+                title="Domain"
+                date={site.domainDue}
+                lines={[
+                  site.domainRegistrar ? `Registrar: ${site.domainRegistrar}` : '',
+                  site.domainProvider ? `Provider: ${site.domainProvider}` : '',
+                  site.domainExpires
+                    ? 'Date read from the domain registry'
+                    : site.domainLookupError
+                      ? `Auto check: ${site.domainLookupError} Enter the date in Details.`
+                      : 'Run a check to read the date from the registry.',
+                ]}
+              />
+              <RenewalCard
+                icon={<Server size={16} />}
+                title="Hosting"
+                date={site.hostingDue}
+                lines={[
+                  site.hostingProvider ? `Provider: ${site.hostingProvider}` : '',
+                  site.hostingPlan ? `Plan: ${site.hostingPlan}` : '',
+                  'Hosting companies do not publish renewal dates, so enter it from the invoice.',
+                ]}
+              />
+              <RenewalCard
+                icon={<ShieldCheck size={16} />}
+                title="SSL certificate"
+                date={site.sslExpires ?? ''}
+                lines={[
+                  site.sslIssuer ? `Issuer: ${site.sslIssuer}` : '',
+                  'Read automatically from the website every day. Free certificates renew themselves; a warning means auto-renew failed.',
+                ]}
+              />
+            </div>
+            <p className="care-hint">
+              Last automatic lookup: {site.expiryCheckedAt ? ago(site.expiryCheckedAt) : 'never'}.
+            </p>
+          </div>
+        )}
+
+        {tab === 'connect' && (
+          <div className="care-pane">
+            <section className="care-block">
+              <header>
+                <h3>WordPress agent</h3>
+                <span
+                  className={`care-agent ${site.agentConnected ? (agentSilent(site) ? 'is-silent' : 'is-on') : ''}`}
+                >
+                  <PlugZap size={13} />
+                  {site.agentConnected
+                    ? `Connected · reported ${ago(site.agentLastSeen)}`
+                    : 'Not connected'}
+                </span>
+              </header>
+              <ol className="care-steps">
+                <li>
+                  <b>Download and install the plugin</b>
+                  <span>WordPress → Plugins → Add New → Upload Plugin → Activate.</span>
+                  <a
+                    className="button button-outline"
+                    href="/downloads/infonits-site-agent.zip"
+                    download
+                  >
+                    <Download size={14} /> Infonits Site Agent 2.0
+                  </a>
+                </li>
+                <li>
+                  <b>Create a connection code</b>
+                  <span>
+                    Each code belongs to this website only. A new code replaces the old one.
+                  </span>
+                  <button
+                    type="button"
+                    className="button button-primary"
+                    onClick={() => void connect()}
+                  >
+                    <PlugZap size={14} />{' '}
+                    {site.agentConnected ? 'Create new code' : 'Create connection code'}
+                  </button>
+                </li>
+                <li>
+                  <b>Paste it in WordPress</b>
+                  <span>
+                    Settings → Infonits Site Agent → paste the code → Connect &amp; send test.
+                  </span>
+                </li>
+              </ol>
+              {pairError && <p className="care-warning">{pairError}</p>}
+              {pairing && (
+                <div className="care-code">
+                  <textarea
+                    readOnly
+                    value={pairing.setupCode}
+                    rows={3}
+                    aria-label="Connection code"
+                  />
+                  <button
+                    type="button"
+                    className="button button-outline"
+                    onClick={() => {
+                      void navigator.clipboard?.writeText(pairing.setupCode);
+                      onMessage('Connection code copied.');
+                    }}
+                  >
+                    <Copy size={14} /> Copy code
+                  </button>
+                </div>
+              )}
+            </section>
+            <p className="care-hint">
+              The agent reports every 15 minutes. It sends versions and update information only,
+              never posts, users, passwords or database content. Updates only run when you ask for
+              them here, and the website owner can switch that off in the plugin settings.
+            </p>
+          </div>
+        )}
+
+        {tab === 'edit' && (
+          <div className="care-pane">
+            <SiteForm initial={site} onSave={onSave} onCancel={() => setTab('overview')} />
+            <div className="care-danger">
+              {confirmDelete ? (
+                <>
+                  <span>Remove {site.website} and its history?</span>
+                  <button
+                    type="button"
+                    className="button button-outline"
+                    onClick={() => setConfirmDelete(false)}
+                  >
+                    Keep
+                  </button>
+                  <button type="button" className="care-delete" onClick={onDelete}>
+                    <Trash2 size={14} /> Remove
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  className="care-delete-link"
+                  onClick={() => setConfirmDelete(true)}
+                >
+                  <Trash2 size={14} /> Remove website
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+    </FormModal>
+  );
+}
+
+function phpTone(version?: string) {
+  if (!version) return undefined;
+  const [major, minor] = version.split('.').map(Number);
+  if (major < 8) return 'bad';
+  if (major === 8 && minor < 1) return 'warn';
+  return 'good';
+}
+function phpNote(version?: string) {
+  const tone = phpTone(version);
+  if (tone === 'bad') return 'No longer supported';
+  if (tone === 'warn') return 'Plan an upgrade';
+  return undefined;
+}
+
+function HealthItem({
+  label,
+  value,
+  note,
+  tone,
+  icon,
+}: {
+  label: string;
+  value?: string;
+  note?: string;
+  tone?: 'good' | 'warn' | 'bad';
+  icon?: React.ReactNode;
+}) {
+  return (
+    <div className={`care-health-item ${tone ? `is-${tone}` : ''}`}>
+      <small>{label}</small>
+      <b>
+        {icon}
+        {value || '—'}
+      </b>
+      {note && <em>{note}</em>}
+    </div>
+  );
+}
+
+function ConnectPrompt({ onConnect }: { onConnect: () => void }) {
+  return (
+    <div className="care-connect-prompt">
+      <PlugZap size={22} />
+      <div>
+        <b>Connect the WordPress agent</b>
+        <span>
+          See versions, plugin updates and security settings, and update plugins from here.
+        </span>
+      </div>
+      <button type="button" className="button button-primary" onClick={onConnect}>
+        Set up
+      </button>
+    </div>
+  );
+}
+
+function CommandLog({ commands }: { commands: CareCommand[] }) {
+  return (
+    <section className="care-block">
+      <header>
+        <h3>Recent actions</h3>
+      </header>
+      <ul className="care-log">
+        {commands.slice(0, 8).map((command) => (
+          <li key={command.id} className={`is-${command.status}`}>
+            <i />
+            <div>
+              <b>{command.label || command.type}</b>
+              <small>
+                {command.status === 'pending'
+                  ? 'Waiting for the next report'
+                  : command.status === 'sent'
+                    ? 'Running on the website'
+                    : command.message || command.status}
+              </small>
+            </div>
+            <time>{ago(command.finishedAt ?? command.createdAt)}</time>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function RenewalCard({
+  icon,
+  title,
+  date,
+  lines,
+}: {
+  icon: React.ReactNode;
+  title: string;
+  date: string;
+  lines: string[];
+}) {
+  const days = daysUntil(date);
+  return (
+    <article className={`care-renewal-card ${renewalTone(days)}`}>
+      <header>
+        <span>{icon}</span>
+        <b>{title}</b>
+        <em>{renewalText(days)}</em>
+      </header>
+      <strong>{date ? shortDate(date) : 'Not set'}</strong>
+      {lines.filter(Boolean).map((line) => (
+        <small key={line}>{line}</small>
+      ))}
+    </article>
+  );
+}
+
+function SiteForm({
+  initial,
+  onSave,
+  onCancel,
+}: {
+  initial: Draft;
+  onSave: (value: Draft) => void;
+  onCancel: () => void;
+}) {
+  const [draft, setDraft] = useState<Draft>({
+    website: initial.website,
+    username: initial.username,
+    websiteUrl: initial.websiteUrl,
+    domainLogin: initial.domainLogin ?? '',
+    serverLogin: initial.serverLogin ?? '',
+    domainProvider: initial.domainProvider ?? '',
+    hostingProvider: initial.hostingProvider ?? '',
+    hostingPlan: initial.hostingPlan ?? '',
+    notes: initial.notes ?? '',
+    domainDue: initial.domainDue,
+    hostingDue: initial.hostingDue,
+  });
+  const [error, setError] = useState('');
+  const set = (patch: Partial<Draft>) => setDraft((current) => ({ ...current, ...patch }));
+  const field = (
+    key: keyof Draft,
+    label: string,
+    props: React.InputHTMLAttributes<HTMLInputElement> = {},
+  ) => (
+    <label>
+      <span>{label}</span>
+      <input
+        value={(draft[key] as string) ?? ''}
+        onChange={(event) => set({ [key]: event.target.value })}
+        {...props}
+      />
+    </label>
+  );
+  return (
+    <form
+      className="care-form"
+      noValidate
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!draft.website.trim()) return setError('Give the website a name.');
+        let url = draft.websiteUrl.trim();
+        if (url && !/^https?:\/\//i.test(url)) url = `https://${url}`;
+        try {
+          if (url) new URL(url);
+        } catch {
+          return setError('Enter a valid website address.');
+        }
+        onSave({ ...draft, website: draft.website.trim(), websiteUrl: url });
+      }}
+    >
+      <div className="care-form-grid">
+        {field('website', 'Name *', { placeholder: 'e.g. Nexplate Studio' })}
+        {field('websiteUrl', 'Website address', {
+          placeholder: 'https://example.com',
+          inputMode: 'url',
+        })}
+        {field('domainProvider', 'Domain provider', { placeholder: 'e.g. Namecheap' })}
+        {field('domainDue', 'Domain renews', { type: 'date' })}
+        {field('hostingProvider', 'Hosting provider', { placeholder: 'e.g. Hostinger' })}
+        {field('hostingDue', 'Hosting renews', { type: 'date' })}
+        {field('hostingPlan', 'Hosting plan', { placeholder: 'e.g. Business, 50 GB' })}
+        {field('username', 'WordPress admin user')}
+        {field('domainLogin', 'Domain account (email / user)')}
+        {field('serverLogin', 'Hosting account (email / user)')}
+      </div>
+      <label>
+        <span>Notes</span>
+        <textarea
+          rows={3}
+          value={draft.notes ?? ''}
+          onChange={(event) => set({ notes: event.target.value })}
+        />
+      </label>
+      <p className="care-hint">Do not store passwords here. Keep them in a password manager.</p>
+      {error && (
+        <p className="quo-error" role="alert">
+          {error}
+        </p>
+      )}
+      <footer className="care-form-foot">
+        <button type="button" className="button button-outline" onClick={onCancel}>
+          Cancel
+        </button>
+        <button type="submit" className="button button-primary">
+          <Pencil size={14} /> Save
+        </button>
+      </footer>
+    </form>
+  );
+}
