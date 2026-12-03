@@ -1,0 +1,118 @@
+/*
+ * Surfaces: a soft tinted canvas so white cards stand apart from the page,
+ * plus light colour washes that tell you what a number means at a glance.
+ * Loaded last.
+ */
+.finance-workspace {
+  --finance-bg: #eef1f7;
+  --surface-sidebar: #f8f9fc;
+  --surface-card-shadow: 0 1px 2px rgba(25, 35, 59, 0.05), 0 6px 16px rgba(25, 35, 59, 0.05);
+  --surface-head: #f3f2fb;
+  --surface-stripe: #fafbfd;
+  --wash-green: #f1faf5;
+  --wash-blue: #f2f6ff;
+  --wash-red: #fdf3f3;
+  --wash-amber: #fff8ec;
+  --wash-violet: #f5f3fd;
+  background: var(--finance-bg);
+}
+body:has(.finance-workspace) {
+  background: #eef1f7;
+}
+
+/* Sidebar and top bar sit slightly apart from the canvas */
+.finance-workspace .local-sidebar {
+  background: var(--surface-sidebar);
+}
+.finance-workspace .local-topbar {
+  border-bottom: 1px solid var(--finance-line);
+  background: rgba(248, 249, 252, 0.85);
+}
+
+/* Cards: white, thin border, soft lift */
+.finance-workspace
+  .local-main
+  :is(
+    .dash-panel,
+    .dash-attention,
+    .dash-month,
+    .office-metrics,
+    .invoice-kpis,
+    .office-table-wrap,
+    .local-project-ledger,
+    .local-sheet-card,
+    .client-directory,
+    .finance-tracker-report,
+    .local-expense-list,
+    .report-chart-card,
+    .team-workload,
+    .agent-lead-card,
+    .attention-center-card,
+    .office-post-calendar
+  ) {
+  border-color: var(--finance-line);
+  background-color: #fff;
+  box-shadow: var(--surface-card-shadow);
+}
+
+/* Summary tiles: a light wash in the colour of what they measure */
+.finance-workspace .local-main :is(.office-metric, .invoice-kpis > article).green {
+  background: var(--wash-green) !important;
+}
+.finance-workspace .local-main :is(.office-metric, .invoice-kpis > article).blue {
+  background: var(--wash-blue) !important;
+}
+.finance-workspace .local-main :is(.office-metric, .invoice-kpis > article):is(.red, .purple) {
+  background: var(--wash-red) !important;
+}
+.finance-workspace .local-main :is(.office-metric, .invoice-kpis > article):is(.amber, .orange) {
+  background: var(--wash-amber) !important;
+}
+/* Invoices: Total billed is the neutral headline, Pending is blue, Overdue red */
+.finance-workspace .local-main .invoice-kpis > article.amber {
+  background: #fff !important;
+}
+.finance-workspace .local-main .invoice-kpis > article.red {
+  background: var(--wash-blue) !important;
+}
+.finance-workspace .local-main .invoice-kpis > article.red :is(strong, span, small) {
+  color: #1d5fbf;
+}
+
+/* Tables: tinted header row and faint zebra stripes, like a sheet */
+.finance-workspace .local-main .office-table th,
+.finance-workspace .local-main :is(.local-project-ledger-head, .dash-project-head) {
+  background: var(--surface-head);
+}
+.finance-workspace .local-main .office-table tbody tr:nth-child(even) td {
+  background: var(--surface-stripe);
+}
+.finance-workspace .local-main .office-table tbody tr:hover td {
+  background: #f1f0fa;
+}
+.finance-workspace .local-main .local-project-totals {
+  background: var(--surface-head);
+}
+
+/* Tablet: the four project amounts get their own row instead of squeezing
+   into the name/status columns */
+@media (min-width: 721px) and (max-width: 1120px) {
+  .finance-workspace .local-main .local-project-record > .local-project-metrics {
+    display: grid;
+    grid-column: 2 / 4;
+    grid-row: 2;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 1px;
+    overflow: hidden;
+    border: 1px solid var(--finance-line);
+    border-radius: 12px;
+    background: var(--finance-line);
+  }
+  .finance-workspace .local-main .local-project-metrics > .local-project-value {
+    min-width: 0;
+    padding: 10px 12px;
+    border: 0;
+    border-radius: 0;
+    background: #fff;
+  }
+}

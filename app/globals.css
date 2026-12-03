@@ -13249,9 +13249,9 @@ summary:focus-visible {
     margin-bottom: 3px;
     color: #5b6578;
     font-size: 12px;
-    font-weight: 700;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
+    font-weight: 600;
+    letter-spacing: 0;
+    text-transform: none;
   }
   .local-project-metrics > .local-project-value:nth-child(1)::before {
     content: 'Value';
@@ -13263,7 +13263,7 @@ summary:focus-visible {
     content: 'Work cost';
   }
   .local-project-metrics > .local-project-value:nth-child(4)::before {
-    content: 'Balance';
+    content: 'To collect';
   }
 }
 
