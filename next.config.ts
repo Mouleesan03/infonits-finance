@@ -15,7 +15,7 @@ const config: NextConfig = {
       {
         // Private pages and API responses are never cached. Logo and icon files are
         // left out so the browser keeps them between visits.
-        source: '/((?!infonits-logo\\.png|infonits-white-logo\\.png|icon\\.svg).*)',
+        source: '/((?!infonits-logo\\.png|infonits-white-logo\\.png|icon\\.svg|icons/).*)',
         headers: [
           {
             key: 'Cache-Control',
@@ -23,6 +23,14 @@ const config: NextConfig = {
           },
           { key: 'Pragma', value: 'no-cache' },
           { key: 'Expires', value: '0' },
+        ],
+      },
+      {
+        // The service worker is always fetched fresh and may only load same-origin code.
+        source: '/sw.js',
+        headers: [
+          { key: 'Content-Type', value: 'application/javascript; charset=utf-8' },
+          { key: 'Content-Security-Policy', value: "default-src 'self'; script-src 'self'" },
         ],
       },
     ];

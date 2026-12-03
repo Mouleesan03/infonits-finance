@@ -9,6 +9,7 @@ import './surfaces.css';
 import './invoice.css';
 import './brand.css';
 import { DeploymentRefresh } from '@/components/deployment-refresh';
+import { ServiceWorkerRegister } from '@/components/service-worker-register';
 
 // One app-wide typeface: Inter reads clearly at small sizes and its figures line up in tables.
 const inter = Inter({
@@ -21,11 +22,15 @@ export const metadata: Metadata = {
   title: 'Infonits Finance',
   description: 'A clear view of your projects, payments and profit.',
   robots: { index: false, follow: false },
+  applicationName: 'Infonits Finance',
+  appleWebApp: { capable: true, title: 'Infonits', statusBarStyle: 'default' },
+  icons: { apple: '/icons/apple-touch-icon.png' },
 };
 export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
   interactiveWidget: 'resizes-content',
+  themeColor: '#082d53',
 };
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   const deploymentVersion =
@@ -34,6 +39,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html lang="en" className={inter.variable}>
       <body>
         <DeploymentRefresh version={deploymentVersion} />
+        <ServiceWorkerRegister />
         {children}
       </body>
     </html>

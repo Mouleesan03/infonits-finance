@@ -2572,9 +2572,7 @@ const invoiceTheme = {
   accent: '#082d53',
   accentSoft: '#f2f6fa',
   dots: '#d9e3ee',
-  mark: '#f3f6fa',
   orange: '#ff6036',
-  orangeSoft: '#fff1ec',
   orangeInk: '#c2410c',
   paper: '#ffffff',
 };
@@ -2651,7 +2649,7 @@ export async function createInvoicePdf(
   const total = documentTotal(item);
   const summary = invoiceSummary(item);
   const statusColors = invoiceStatusColors(item.status);
-  const { dots, mark, orange, orangeInk } = invoiceTheme;
+  const { dots, orange, orangeInk } = invoiceTheme;
   let family = 'helvetica';
   const inter = await loadInvoiceFonts();
   if (inter) {
@@ -2689,22 +2687,7 @@ export async function createInvoicePdf(
     pdf.setFillColor(orange);
     pdf.rect(left, y, 16, 2.5, 'F');
   }
-  /** Faint 3 x 3 logo mark in the lower right corner, drawn under the content. */
-  function watermark() {
-    const size = 15;
-    const gap = 4.5;
-    const x0 = 210 - 14 - 3 * size - 2 * gap;
-    const y0 = 270 - 3 * size - 2 * gap;
-    for (let row = 0; row < 3; row++) {
-      for (let col = 0; col < 3; col++) {
-        pdf.setFillColor(row === 0 && col === 1 ? invoiceTheme.orangeSoft : mark);
-        pdf.roundedRect(x0 + col * (size + gap), y0 + row * (size + gap), size, size, 4, 4, 'F');
-      }
-    }
-  }
-
   // Header: brand bar, logo, invoice number
-  watermark();
   brandBar(0);
   try {
     const logo = await imageDataUrl('/infonits-logo.png');
@@ -2944,21 +2927,6 @@ function InvoicePreview({
           </button>
         </header>
         <div className="inv-sheet">
-          <svg className="inv-mark" viewBox="0 0 54 54" aria-hidden="true">
-            {[0, 1, 2].flatMap((row) =>
-              [0, 1, 2].map((col) => (
-                <rect
-                  key={`${row}-${col}`}
-                  x={col * 19.5}
-                  y={row * 19.5}
-                  width="15"
-                  height="15"
-                  rx="4"
-                  className={row === 0 && col === 1 ? 'is-orange' : undefined}
-                />
-              )),
-            )}
-          </svg>
           <div className="inv-head">
             <img src="/infonits-logo.png" alt="Infonits" />
             <div>

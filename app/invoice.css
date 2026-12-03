@@ -117,23 +117,7 @@
   background: var(--inv-orange);
 }
 
-/* Faint logo mark in the lower right corner, under the content */
-.inv-mark {
-  position: absolute;
-  right: 7%;
-  bottom: 90px;
-  z-index: 0;
-  width: 27%;
-  max-width: 200px;
-  pointer-events: none;
-}
-.inv-mark rect {
-  fill: #f3f6fa;
-}
-.inv-mark rect.is-orange {
-  fill: #fff1ec;
-}
-.inv-sheet > :not(.inv-mark) {
+.inv-sheet > * {
   position: relative;
   z-index: 1;
 }
@@ -354,7 +338,7 @@
   background: transparent;
 }
 
-/* A4 proportions like the PDF: footer sits at the bottom, the logo mark in the empty corner */
+/* A4 proportions like the PDF: footer sits at the bottom */
 .invoice-preview-modal > .inv-sheet {
   display: flex;
   flex-direction: column;
@@ -365,9 +349,6 @@
 }
 .inv-sheet > :nth-last-child(2) {
   margin-bottom: 40px;
-}
-.inv-mark {
-  bottom: 9%;
 }
 /* Same letter shapes and digits as the PDF (Inter defaults) */
 .invoice-preview-modal .inv-sheet,
