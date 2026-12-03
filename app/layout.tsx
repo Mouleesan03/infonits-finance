@@ -6,6 +6,7 @@ import './glass-ui.css';
 import './status-pills.css';
 import './typography.css';
 import './surfaces.css';
+import './invoice.css';
 import { DeploymentRefresh } from '@/components/deployment-refresh';
 
 // One app-wide typeface: Inter reads clearly at small sizes and its figures line up in tables.

@@ -827,3 +827,190 @@ body:has(.finance-workspace) {
     min-height: 0;
   }
 }
+
+/* ---------- Icon summary tiles (Leads, To-do, Attention, Posts, Website care) ---------- */
+.finance-workspace
+  .local-main
+  :is(
+    .agent-lead-metrics,
+    .office-todo-summary,
+    .attention-summary,
+    .office-post-summary,
+    .website-care-kpis
+  )
+  > article {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 0;
+  padding: 16px 18px;
+  border-radius: 14px;
+}
+.finance-workspace
+  .local-main
+  :is(
+    .agent-lead-metrics,
+    .office-todo-summary,
+    .attention-summary,
+    .office-post-summary,
+    .website-care-kpis
+  )
+  > article
+  > :is(span:first-child, svg:first-child) {
+  box-sizing: border-box;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 1px solid var(--tile-edge, #e2e5ee);
+  border-radius: 12px;
+  background: #fff;
+  color: var(--tile-ink, #19233b);
+  box-shadow: 0 1px 2px rgba(25, 35, 59, 0.06);
+}
+.finance-workspace .local-main .attention-summary > article > svg:first-child {
+  padding: 10px;
+}
+.finance-workspace
+  .local-main
+  :is(
+    .agent-lead-metrics,
+    .office-todo-summary,
+    .attention-summary,
+    .office-post-summary,
+    .website-care-kpis
+  )
+  > article
+  :is(small) {
+  color: #4f5b70;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.finance-workspace
+  .local-main
+  :is(
+    .agent-lead-metrics,
+    .office-todo-summary,
+    .attention-summary,
+    .office-post-summary,
+    .website-care-kpis
+  )
+  > article
+  strong {
+  display: block;
+  margin-top: 2px;
+  color: var(--tile-ink, #19233b) !important;
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.15;
+}
+
+/* ---------- Attention: health cards ---------- */
+.finance-workspace .local-main .operations-health > button {
+  border-radius: 14px;
+  transition:
+    box-shadow 0.15s,
+    transform 0.15s;
+}
+.finance-workspace .local-main .operations-health > button:hover {
+  box-shadow: var(--surface-card-shadow);
+  transform: translateY(-1px);
+}
+.finance-workspace .local-main .operations-health small {
+  color: #4f5b70;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.finance-workspace .local-main .operations-health strong {
+  color: #19233b;
+  font-size: 14px;
+}
+.finance-workspace .local-main .operations-health em {
+  color: #4f5b70;
+  font-size: 12px;
+  font-style: normal;
+}
+
+/* ---------- To-do ---------- */
+.finance-workspace .local-main .office-todo-check {
+  width: 22px;
+  height: 22px;
+  border: 1.5px solid #b9c0cf;
+  border-radius: 7px;
+  background: #fff;
+  transition:
+    border-color 0.15s,
+    background 0.15s;
+}
+.finance-workspace .local-main .office-todo-check:hover {
+  border-color: #5041b6;
+  background: #f5f3fd;
+}
+.finance-workspace .local-main .office-todo-priority {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 10px;
+  border: 1px solid var(--pill-gray-edge);
+  border-radius: 999px;
+  background: var(--pill-gray-bg);
+  color: var(--pill-gray-ink);
+  font-size: 12px;
+  font-weight: 600;
+}
+.finance-workspace .local-main .office-todo-priority.high {
+  border-color: var(--pill-red-edge);
+  background: var(--pill-red-bg);
+  color: var(--pill-red-ink);
+}
+.finance-workspace .local-main .office-todo-priority.medium {
+  border-color: var(--pill-amber-edge);
+  background: var(--pill-amber-bg);
+  color: var(--pill-amber-ink);
+}
+
+/* ---------- Calendar: quieter "today", clearer date ---------- */
+.finance-workspace .local-main .office-calendar-day.is-today {
+  outline: 0;
+  box-shadow: none;
+  background: #f7f6fd;
+}
+.finance-workspace .local-main .office-calendar-day.is-today .office-calendar-date-hit b {
+  display: inline-grid;
+  place-items: center;
+  min-width: 26px;
+  height: 26px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: #5041b6;
+  color: #fff;
+}
+
+/* ---------- Cards lift slightly on hover ---------- */
+.finance-workspace .local-main :is(.agent-lead-card, .team-member-card, .office-team-card) {
+  transition:
+    box-shadow 0.15s,
+    transform 0.15s,
+    border-color 0.15s;
+}
+.finance-workspace .local-main :is(.agent-lead-card, .team-member-card, .office-team-card):hover {
+  border-color: #d6cff6;
+  box-shadow: 0 8px 20px rgba(25, 35, 59, 0.08);
+  transform: translateY(-1px);
+}
+@media (prefers-reduced-motion: reduce) {
+  .finance-workspace .local-main * {
+    transition: none !important;
+  }
+}
+.finance-workspace .local-main .operations-health :is(strong, em) {
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+}
