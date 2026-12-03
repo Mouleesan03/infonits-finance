@@ -1,7 +1,19 @@
 'use client';
 
-import { QuotationComposer, QuotationRow, QuotationStats } from './quotation-studio';
+import {
+  QuotationComposer,
+  QuotationRow,
+  QuotationSheet,
+  QuotationStats,
+  type QuotationSheetValue,
+} from './quotation-studio';
 import { TodoBoard } from './todo-board';
+import {
+  FinanceBoard,
+  OPENING_BALANCE_CATEGORY,
+  type FinanceEntry,
+  type UpcomingItem,
+} from './finance-board';
 import { quotationFromDraft, type QuotationDraft } from '@/lib/quotation-draft';
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -426,6 +438,8 @@ export function LocalOfficeModule({
   clients,
   projects,
   expenses,
+  billsDue = [],
+  monthlyBills = 0,
   rates,
   invoiceDefaults,
   openFormRequest = null,
@@ -435,6 +449,8 @@ export function LocalOfficeModule({
   clients: ClientRef[];
   projects: ProjectRef[];
   expenses: OperatingExpense[];
+  billsDue?: UpcomingItem[];
+  monthlyBills?: number;
   rates: Record<string, number>;
   invoiceDefaults?: { includeBankDetails: boolean; bankDetails: string; notes: string };
   openFormRequest?: OfficeSection | null;
@@ -613,6 +629,9 @@ export function LocalOfficeModule({
         documents={store.documents}
         projects={projects}
         operatingExpenses={expenses}
+        clients={clients}
+        billsDue={billsDue}
+        monthlyBills={monthlyBills}
         rates={rates}
         formOpen={formOpen}
         setFormOpen={setFormOpen}
@@ -1519,6 +1538,114 @@ function SalesDocuments({
     setPreview(document);
   }
 
+  function quotationSheetInitial(): QuotationSheetValue {
+    const existing = items.find((item) => item.id === editingId);
+    if (!existing) {
+      const issueDate = today();
+      return {
+        clientId: '',
+        projectId: '',
+        issueDate,
+        dueDate: addDays(issueDate, 30),
+        currency: 'LKR',
+        status: 'Draft',
+        subject: '',
+        summary: '',
+        items: [{ id: 'line-1', title: '', description: '', amount: '' }],
+        discount: '',
+        taxRate: '',
+        notes: '50% advance to start, balance on delivery.',
+      };
+    }
+    const lines = existing.items?.length
+      ? existing.items
+      : [
+          {
+            id: 'line-1',
+            projectId: existing.projectId,
+            title:
+              existing.subject || projectNames.get(existing.projectId) || 'Professional services',
+            description: existing.description ?? '',
+            amount: existing.amount,
+          },
+        ];
+    return {
+      clientId: existing.clientId,
+      projectId: existing.projectId,
+      issueDate: existing.issueDate,
+      dueDate: existing.dueDate,
+      currency: existing.currency,
+      status: existing.status,
+      subject: existing.subject ?? '',
+      summary: existing.summary ?? '',
+      items: lines.map((line, index) => ({
+        id: index === 0 ? 'line-1' : line.id,
+        title: line.title ?? '',
+        description: line.description ?? '',
+        amount: String(line.amount),
+      })),
+      discount: existing.discount ? String(existing.discount) : '',
+      taxRate: existing.taxRate ? String(existing.taxRate) : '',
+      notes: existing.notes ?? '',
+    };
+  }
+
+  function saveQuotationSheet(value: QuotationSheetValue, options: { preview: boolean }) {
+    const existing = items.find((item) => item.id === editingId);
+    const lines = value.items.map((line, index) => ({
+      id: index === 0 ? 'line-1' : line.id,
+      projectId: index === 0 ? value.projectId : '',
+      title: line.title.trim(),
+      description: line.description.trim(),
+      amount: Math.round(Number(line.amount) * 100) / 100,
+    }));
+    const amount = Math.round(lines.reduce((sum, line) => sum + line.amount, 0) * 100) / 100;
+    const document: SalesDocument = {
+      ...existing,
+      id: existing?.id ?? crypto.randomUUID(),
+      kind: 'Quotation',
+      number: existing?.number ?? nextNumber('Quotation', allItems),
+      clientId: value.clientId,
+      projectId: value.projectId,
+      items: lines,
+      issueDate: value.issueDate || today(),
+      dueDate: value.dueDate,
+      amount,
+      currency: value.currency,
+      exchangeRate:
+        existing && existing.currency === value.currency
+          ? existing.exchangeRate
+          : value.currency === 'LKR'
+            ? 1
+            : (rates[value.currency] ?? 1),
+      status: value.status,
+      taxRate: Math.min(100, Math.max(0, Number(value.taxRate) || 0)),
+      discount: Math.min(amount, Math.max(0, Number(value.discount) || 0)),
+      advance: 0,
+      description: lines[0]?.description ?? '',
+      notes: value.notes.trim(),
+      includeBankDetails: false,
+      bankDetails: '',
+      subject: value.subject.trim() || undefined,
+      summary: value.summary.trim() || undefined,
+    };
+    onChange(
+      existing
+        ? items.map((item) => (item.id === existing.id ? document : item))
+        : [document, ...items],
+    );
+    onActivity({
+      id: crypto.randomUUID(),
+      action: existing ? 'Updated' : 'Created',
+      entity: 'Quotation',
+      recordId: document.id,
+      label: document.number,
+      occurredAt: new Date().toISOString(),
+    });
+    resetDocumentForm(false);
+    if (options.preview) setPreview(document);
+  }
+
   function convertQuotation(item: SalesDocument) {
     if (kind !== 'Quotation' || allItems.some((document) => document.sourceQuotationId === item.id))
       return;
@@ -1990,7 +2117,30 @@ function SalesDocuments({
           </section>
         </>
       )}
-      {formOpen && (
+      {formOpen && kind === 'Quotation' && (
+        <QuotationSheet
+          key={editingId || 'new'}
+          initial={quotationSheetInitial()}
+          editing={Boolean(editingId)}
+          number={
+            items.find((item) => item.id === editingId)?.number ?? nextNumber('Quotation', allItems)
+          }
+          clients={clients.map((client) => ({ id: client.id, label: clientLabel(client) }))}
+          projects={projects.map((project) => ({
+            id: project.id,
+            label: project.project,
+            clientId: project.clientId,
+          }))}
+          currencies={currencies}
+          onSave={saveQuotationSheet}
+          onClose={() => resetDocumentForm(false)}
+          onUseAi={() => {
+            resetDocumentForm(false);
+            setComposerOpen(true);
+          }}
+        />
+      )}
+      {formOpen && kind === 'Invoice' && (
         <FormModal
           title={`${editingId ? 'Edit' : 'New'} ${kind.toLowerCase()}`}
           subtitle={`Enter the ${kind.toLowerCase()} details and save when ready.`}
@@ -2095,35 +2245,6 @@ function SalesDocuments({
                     ))}
                   </select>
                 </label>
-                {kind === 'Quotation' && (
-                  <>
-                    <label className="wide">
-                      <span>Subject</span>
-                      <input
-                        value={draft.subject}
-                        onChange={(e) => setDraft({ ...draft, subject: e.target.value })}
-                        placeholder="e.g. Company website redesign"
-                      />
-                    </label>
-                    <label className="wide">
-                      <span>Scope (optional)</span>
-                      <textarea
-                        rows={2}
-                        value={draft.summary}
-                        onChange={(e) => setDraft({ ...draft, summary: e.target.value })}
-                        placeholder="A short paragraph the client reads above the items"
-                      />
-                    </label>
-                    <label>
-                      <span>First item</span>
-                      <input
-                        value={draft.lineTitle}
-                        onChange={(e) => setDraft({ ...draft, lineTitle: e.target.value })}
-                        placeholder={projectNames.get(draft.projectId) ?? 'Professional services'}
-                      />
-                    </label>
-                  </>
-                )}
                 <label>
                   <span>
                     {draft.extraLines.length
@@ -2140,9 +2261,7 @@ function SalesDocuments({
                   />
                 </label>
                 <label className="wide">
-                  <span>
-                    {kind === 'Quotation' ? 'First item description' : `${kind} description`}
-                  </span>
+                  <span>{`${kind} description`}</span>
                   <textarea
                     rows={3}
                     value={draft.description}
@@ -2190,12 +2309,7 @@ function SalesDocuments({
                             onChange={(event) =>
                               updateInvoiceLine(line.id, { title: event.target.value })
                             }
-                            placeholder={
-                              projectNames.get(line.projectId) ??
-                              (kind === 'Quotation'
-                                ? 'e.g. Mobile app design'
-                                : 'Additional services')
-                            }
+                            placeholder={projectNames.get(line.projectId) ?? 'Additional services'}
                           />
                         </label>
                         <label>
@@ -2236,8 +2350,7 @@ function SalesDocuments({
                         className="button button-outline inv-line-add"
                         onClick={() => addInvoiceLine()}
                       >
-                        <Plus size={15} />{' '}
-                        {kind === 'Quotation' ? 'Add another item' : 'Add another project'}
+                        <Plus size={15} /> Add another project
                       </button>
                       {draft.extraLines.length > 0 && (
                         <p>
@@ -2304,7 +2417,7 @@ function SalesDocuments({
                     </label>
                   )}
                   <label className="wide">
-                    <span>{kind === 'Quotation' ? 'Terms' : 'Notes'}</span>
+                    <span>Notes</span>
                     <textarea
                       rows={2}
                       value={draft.notes}
@@ -3522,6 +3635,9 @@ function PaymentsModule({
   documents,
   projects,
   operatingExpenses,
+  clients,
+  billsDue,
+  monthlyBills,
   rates,
   formOpen,
   setFormOpen,
@@ -3532,13 +3648,15 @@ function PaymentsModule({
   documents: SalesDocument[];
   projects: ProjectRef[];
   operatingExpenses: OperatingExpense[];
+  clients: ClientRef[];
+  billsDue: UpcomingItem[];
+  monthlyBills: number;
   rates: Record<string, number>;
   formOpen: boolean;
   setFormOpen: (v: boolean) => void;
   onChange: (v: Payment[]) => void;
   onDocumentsChange: (v: SalesDocument[]) => void;
 }) {
-  const [page, setPage] = useState(0);
   const [draft, setDraft] = useState({
     type: 'Income' as Payment['type'],
     category: 'Project',
@@ -3579,18 +3697,19 @@ function PaymentsModule({
         date: item.date,
         status: 'Paid' as const,
       })),
+      // Only work cost already paid is money out; what is still owed shows under "To pay".
       ...projects
-        .filter((project) => project.workDue + project.workPaid > 0)
+        .filter((project) => project.workPaid > 0)
         .map((project) => ({
           id: `work-${project.id}`,
           type: 'Expense' as const,
           category: 'Project work',
           note: project.project,
           // Work cost is stored in the project's own currency.
-          amount: project.workDue + project.workPaid,
+          amount: project.workPaid,
           currency: project.currency,
           exchangeRate: project.exchangeRate || 1,
-          date: today(),
+          date: project.createdAt?.slice(0, 10) || today(),
           status: 'Paid' as const,
         })),
     ],
@@ -3604,27 +3723,69 @@ function PaymentsModule({
       ].toSorted((left, right) => right.date.localeCompare(left.date)),
     [automaticRows, items],
   );
-  const pageCount = Math.max(1, Math.ceil(ledgerRows.length / 10));
-  const safePage = Math.min(page, pageCount - 1);
-  const pageRows = ledgerRows.slice(safePage * 10, safePage * 10 + 10);
-  const totals = useMemo(
-    () =>
-      ledgerRows.reduce(
-        (sum, item) => {
-          const value = lkr(item.amount, item.exchangeRate);
-          if (item.status === 'Pending') return { ...sum, pending: sum.pending + value };
-          if (item.type === 'Income') return { ...sum, income: sum.income + value };
-          if (item.type === 'Expense') return { ...sum, expense: sum.expense + value };
-          if (item.type === 'Loan') return { ...sum, loan: sum.loan + value };
-          return { ...sum, assets: sum.assets + value };
-        },
-        { income: 0, expense: 0, assets: 0, loan: 0, pending: 0 },
-      ),
-    [ledgerRows],
-  );
-  const cashTotal = totals.income + totals.expense;
-  const incomeShare = cashTotal ? Math.round((totals.income / cashTotal) * 100) : 0;
-  const expenseShare = cashTotal ? 100 - incomeShare : 0;
+  const clientNames = new Map(clients.map((client) => [client.id, clientLabel(client)]));
+  const financeEntries: FinanceEntry[] = ledgerRows.map((item) => ({
+    id: item.id,
+    type: item.type,
+    category: item.category,
+    note: item.note,
+    amount: item.amount,
+    currency: item.currency,
+    value: lkr(item.amount, item.exchangeRate),
+    date: item.date,
+    status: item.status,
+    source: item.manual
+      ? 'manual'
+      : item.id.startsWith('invoice-')
+        ? 'invoice'
+        : item.id.startsWith('work-')
+          ? 'work'
+          : 'expense',
+  }));
+  const toCollect: UpcomingItem[] = [
+    ...documents
+      .filter((item) => item.kind === 'Invoice' && item.status !== 'Paid')
+      .map((item) => ({
+        id: `collect-${item.id}`,
+        label: clientNames.get(item.clientId) ?? item.number,
+        detail: item.number,
+        value: lkr(
+          Math.max(0, documentTotal(item) - paidForInvoice(item.id, items)),
+          item.exchangeRate,
+        ),
+        date: item.dueDate,
+      }))
+      .filter((item) => item.value > 0),
+    ...items
+      .filter((item) => item.type === 'Income' && item.status === 'Pending')
+      .map((item) => ({
+        id: `collect-${item.id}`,
+        label: item.note,
+        detail: item.category,
+        value: lkr(item.amount, item.exchangeRate),
+        date: item.date,
+      })),
+  ];
+  const toPay: UpcomingItem[] = [
+    ...billsDue,
+    ...projects
+      .filter((project) => project.workDue > 0)
+      .map((project) => ({
+        id: `pay-work-${project.id}`,
+        label: project.project,
+        detail: 'Team or freelancer still to pay',
+        value: lkr(project.workDue, project.exchangeRate || 1),
+      })),
+    ...items
+      .filter((item) => item.type === 'Expense' && item.status === 'Pending')
+      .map((item) => ({
+        id: `pay-${item.id}`,
+        label: item.note,
+        detail: item.category,
+        value: lkr(item.amount, item.exchangeRate),
+        date: item.date,
+      })),
+  ];
   function changePayments(nextPayments: Payment[]) {
     onChange(nextPayments);
     const previousPaid = invoicePaymentsById(items);
@@ -3677,55 +3838,31 @@ function PaymentsModule({
         action="Add transaction"
         onAction={() => setFormOpen(!formOpen)}
       />
-      <section className="office-metrics">
-        <Metric label="Total income" value={totals.income} tone="green" />
-        <Metric label="Total outcome" value={totals.expense} tone="red" />
-        <Metric label="Savings & gold" value={totals.assets} tone="blue" />
-        <Metric label="Pending" value={totals.pending} tone="amber" />
-      </section>
-      <section className="finance-tracker-report" aria-label="Income and outcome report">
-        <header>
-          <div>
-            <strong>Cash flow report</strong>
-            <small>Live from paid invoices, projects and expenses</small>
-          </div>
-          <b className={totals.income - totals.expense >= 0 ? 'positive' : 'negative'}>
-            {money(totals.income - totals.expense)} net
-          </b>
-        </header>
-        <div className="finance-tracker-chart">
-          <div>
-            <span>Income</span>
-            <i>
-              <b style={{ width: `${incomeShare}%` }} />
-            </i>
-            <strong>{incomeShare}%</strong>
-          </div>
-          <div>
-            <span>Outcome</span>
-            <i>
-              <b style={{ width: `${expenseShare}%` }} />
-            </i>
-            <strong>{expenseShare}%</strong>
-          </div>
-        </div>
-        <div className="finance-tracker-sources">
-          <span>
-            <small>Paid invoices</small>
-            <strong>
-              {automaticRows.filter((item) => item.category === 'Paid invoice').length}
-            </strong>
-          </span>
-          <span>
-            <small>Automatic expenses</small>
-            <strong>{automaticRows.filter((item) => item.type === 'Expense').length}</strong>
-          </span>
-          <span>
-            <small>Additional records</small>
-            <strong>{items.length}</strong>
-          </span>
-        </div>
-      </section>
+      <FinanceBoard
+        entries={financeEntries}
+        today={today()}
+        toCollect={toCollect}
+        toPay={toPay}
+        monthlyBills={monthlyBills}
+        onAdd={() => setFormOpen(true)}
+        onDelete={(id) => changePayments(items.filter((item) => item.id !== id))}
+        onSetOpening={(value) =>
+          changePayments([
+            {
+              id: 'opening-balance',
+              type: 'Income',
+              category: OPENING_BALANCE_CATEGORY,
+              note: 'Starting bank and cash balance',
+              amount: value,
+              currency: 'LKR',
+              exchangeRate: 1,
+              date: items.find((item) => item.id === 'opening-balance')?.date ?? today(),
+              status: 'Paid',
+            },
+            ...items.filter((item) => item.id !== 'opening-balance'),
+          ])
+        }
+      />
       {formOpen && (
         <FormModal
           title="Add finance record"
@@ -3810,91 +3947,6 @@ function PaymentsModule({
           </form>
         </FormModal>
       )}
-      <section className="office-panel finance-ledger-panel">
-        {!ledgerRows.length ? (
-          <Empty
-            icon={<CircleDollarSign size={25} />}
-            title="No payment records"
-            text="Add income, expense or asset records here."
-          />
-        ) : (
-          <div className="office-table-wrap">
-            <table className="office-table">
-              <thead>
-                <tr>
-                  <th>Date</th>
-                  <th>Type</th>
-                  <th>Category</th>
-                  <th>Note</th>
-                  <th>Status</th>
-                  <th>Amount</th>
-                  <th />
-                </tr>
-              </thead>
-              <tbody>
-                {pageRows.map((item) => (
-                  <tr className="finance-ledger-row" key={item.id}>
-                    <td data-label="Date">{formatDate(item.date)}</td>
-                    <td data-label="Type">
-                      <span className={`office-pill ${item.type.toLowerCase()}`}>{item.type}</span>
-                    </td>
-                    <td data-label="Category">
-                      {item.category}
-                      <small>
-                        {item.receiptNumber ?? (item.manual ? 'Additional record' : 'Automatic')}
-                      </small>
-                    </td>
-                    <td data-label="Note">{item.note}</td>
-                    <td data-label="Status">
-                      {item.manual ? (
-                        <button
-                          className={`office-status-button ${item.status.toLowerCase()}`}
-                          onClick={() =>
-                            changePayments(
-                              items.map((x) =>
-                                x.id === item.id
-                                  ? { ...x, status: x.status === 'Paid' ? 'Pending' : 'Paid' }
-                                  : x,
-                              ),
-                            )
-                          }
-                        >
-                          {item.status}
-                        </button>
-                      ) : (
-                        <span className="office-status-button paid">Paid</span>
-                      )}
-                    </td>
-                    <td
-                      data-label="Amount"
-                      className={item.type === 'Income' ? 'office-positive' : 'office-negative'}
-                    >
-                      <strong>
-                        {item.type === 'Income'
-                          ? `+${money(lkr(item.amount, item.exchangeRate))}`
-                          : money(-lkr(item.amount, item.exchangeRate))}
-                      </strong>
-                      <small>{formatMoney(item.amount, item.currency)}</small>
-                    </td>
-                    <td data-label="Actions" className="office-row-actions">
-                      {item.manual && (
-                        <button
-                          className="local-delete"
-                          aria-label="Delete record"
-                          onClick={() => changePayments(items.filter((x) => x.id !== item.id))}
-                        >
-                          <Trash2 size={15} />
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            <PaginationControls page={safePage} pageCount={pageCount} onPageChange={setPage} />
-          </div>
-        )}
-      </section>
     </>
   );
 }

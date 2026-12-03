@@ -101,6 +101,8 @@ import { invoiceProjectShares, type InvoiceLine } from '@/lib/invoice-lines';
 import {
   cleanExpense,
   expenseTotalForMonth,
+  monthlyRunRate,
+  occurrencesForMonth,
   paidExpenseEntries,
   unpaidBills,
   type ExpenseRecord,
@@ -956,7 +958,22 @@ export function LocalFinance() {
 
   // Reports count money actually spent: one-time costs and the bill months marked paid.
   const paidExpenses = useMemo(() => paidExpenseEntries(expenses), [expenses]);
-  const billsToPay = useMemo(() => unpaidBills(expenses, today()).length, [expenses]);
+  const billsDueItems = useMemo(
+    () =>
+      unpaidBills(expenses, today()).map((item) => ({
+        id: `bill-${item.key}`,
+        label: item.expense.description,
+        detail: `${item.expense.category} · monthly bill`,
+        value: item.value,
+        date: item.dueDate,
+      })),
+    [expenses],
+  );
+  const billsToPay = billsDueItems.length;
+  const monthlyBillsTotal = useMemo(
+    () => monthlyRunRate(expenses, today().slice(0, 7)),
+    [expenses],
+  );
   const activeProjectTotals = useMemo(
     () => summarizeProjectAmounts(activeProjects),
     [activeProjects],
@@ -988,6 +1005,47 @@ export function LocalFinance() {
       net: projects.valueAfterDiscount - projects.work - expenseTotal - additionalExpenses,
     };
   }, [expenses, month, monthRows, officeOverview.payments]);
+
+  // Same rules as the Finance tracker: paid money in minus paid money out.
+  const cash = useMemo(() => {
+    const value = (amount: number, rate: number) => localValue(amount, rate);
+    const paid = officeOverview.payments.filter((payment) => payment.status === 'Paid');
+    const linkedInvoices = new Set(paid.map((payment) => payment.invoiceId).filter(Boolean));
+    const moneyIn =
+      paid
+        .filter((payment) => payment.type === 'Income')
+        .reduce((sum, payment) => sum + value(payment.amount, payment.exchangeRate), 0) +
+      officeOverview.documents
+        .filter(
+          (item) =>
+            item.kind === 'Invoice' && item.status === 'Paid' && !linkedInvoices.has(item.id),
+        )
+        .reduce((sum, item) => sum + value(item.amount, item.exchangeRate), 0);
+    const moneyOut =
+      paidExpenses.reduce((sum, item) => sum + value(item.amount, item.exchangeRate), 0) +
+      paid
+        .filter((payment) => payment.type === 'Expense')
+        .reduce((sum, payment) => sum + value(payment.amount, payment.exchangeRate), 0) +
+      effectiveRows.reduce((sum, row) => sum + value(row.workPaid, row.exchangeRate || 1), 0);
+    const toPay =
+      billsDueItems.reduce((sum, item) => sum + item.value, 0) +
+      effectiveRows.reduce((sum, row) => sum + value(row.workDue, row.exchangeRate || 1), 0) +
+      officeOverview.payments
+        .filter((payment) => payment.type === 'Expense' && payment.status === 'Pending')
+        .reduce((sum, payment) => sum + value(payment.amount, payment.exchangeRate), 0);
+    // Biggest cost this month, to point at where savings are.
+    const byCategory = new Map<string, number>();
+    for (const item of occurrencesForMonth(expenses, month, today())) {
+      if (item.status === 'skipped') continue;
+      byCategory.set(
+        item.expense.category,
+        (byCategory.get(item.expense.category) ?? 0) + item.value,
+      );
+    }
+    const [topCategory, topValue] =
+      [...byCategory.entries()].toSorted((a, b) => b[1] - a[1])[0] ?? [];
+    return { inHand: moneyIn - moneyOut, toPay, topCategory, topValue: topValue ?? 0 };
+  }, [billsDueItems, effectiveRows, expenses, month, officeOverview, paidExpenses]);
 
   const notifications = useMemo(() => {
     if (!preferences.notificationsEnabled) return [];
@@ -1883,6 +1941,7 @@ export function LocalFinance() {
             {section === 'dashboard' && (
               <Dashboard
                 totals={totals}
+                cash={cash}
                 activeProjectTotals={activeProjectTotals}
                 activeProjects={activeProjects}
                 month={month}
@@ -2160,6 +2219,8 @@ export function LocalFinance() {
                 clients={clients}
                 projects={officeProjects}
                 expenses={paidExpenses}
+                billsDue={billsDueItems}
+                monthlyBills={monthlyBillsTotal}
                 rates={fxRates}
                 openFormRequest={officeFormRequest}
                 onFormRequestHandled={setOfficeFormRequest}
@@ -3127,6 +3188,7 @@ function Dashboard({
   onCreate,
   onSection,
   onInvoiceView,
+  cash,
 }: {
   totals: {
     otherIncome: number;
@@ -3134,6 +3196,7 @@ function Dashboard({
     expenses: number;
     net: number;
   };
+  cash: { inHand: number; toPay: number; topCategory?: string; topValue: number };
   activeProjectTotals: ReturnType<typeof summarizeProjectAmounts>;
   activeProjects: LocalRow[];
   month: string;
@@ -3359,21 +3422,63 @@ function Dashboard({
               )}
             </small>
           </div>
-          <div className="dash-kpi">
-            <span>Costs</span>
+          <div
+            className="dash-kpi"
+            title="Team and freelancer cost for these projects, plus this month's running costs (rent, internet, bills, one-time expenses)."
+          >
+            <span>Costs this month</span>
             <strong title={money(totalOutcome)}>{compactMoney(totalOutcome)}</strong>
             <small>
-              Work {compactNumber(totals.work)} · Expenses {compactNumber(totals.expenses)}
+              Team {compactNumber(totals.work)} · Running {compactNumber(totals.expenses)}
             </small>
           </div>
-          <div className={`dash-kpi dash-kpi-result ${totals.net < 0 ? 'is-loss' : 'is-gain'}`}>
-            <span>{totals.net < 0 ? 'Estimated loss' : 'Estimated profit'}</span>
+          <div
+            className={`dash-kpi dash-kpi-result ${totals.net < 0 ? 'is-loss' : 'is-gain'}`}
+            title="Project value after discounts, minus team cost and running costs. An estimate: unpaid amounts are included."
+          >
+            <span>{totals.net < 0 ? 'Loss this month' : 'Profit this month'}</span>
             <strong title={money(totals.net)}>
               {totals.net < 0 ? <ArrowDownRight size={20} /> : <ArrowUpRight size={20} />}
               {compactMoney(totals.net)}
             </strong>
-            <small>Value after discounts − costs</small>
+            <small>
+              {totals.net < 0
+                ? 'Costs are higher than project value'
+                : 'Project value left after all costs'}
+            </small>
           </div>
+        </div>
+        <div className="dash-cash">
+          <button type="button" className="dash-cash-main" onClick={() => onSection('payments')}>
+            <span className="dash-cash-icon" aria-hidden="true">
+              <Wallet size={17} />
+            </span>
+            <span>
+              <small>Cash in hand now</small>
+              <strong className={cash.inHand < 0 ? 'is-negative' : ''} title={money(cash.inHand)}>
+                {compactMoney(cash.inHand)}
+              </strong>
+            </span>
+          </button>
+          <div>
+            <small>To collect</small>
+            <strong title={money(outstandingTotal)}>{compactMoney(outstandingTotal)}</strong>
+          </div>
+          <div>
+            <small>To pay</small>
+            <strong title={money(cash.toPay)}>{compactMoney(cash.toPay)}</strong>
+          </div>
+          {cash.topCategory && totalOutcome > 0 ? (
+            <button type="button" className="dash-cash-tip" onClick={() => onSection('expenses')}>
+              <small>Biggest running cost</small>
+              <strong>
+                {cash.topCategory} · {Math.round((cash.topValue / totalOutcome) * 100)}% of costs
+              </strong>
+              <em>
+                See how to cut costs <ChevronRight size={13} />
+              </em>
+            </button>
+          ) : null}
         </div>
       </section>
       <section className="dash-row dash-row-main">

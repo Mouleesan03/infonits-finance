@@ -6,8 +6,10 @@ import {
   CheckCircle2,
   FileSignature,
   Loader2,
+  Plus,
   Send,
   Sparkles,
+  Trash2,
   TrendingUp,
   Wand2,
   XCircle,
@@ -310,5 +312,457 @@ export function QuotationRow({
       </div>
       <div className="quo-row-actions">{actions}</div>
     </article>
+  );
+}
+
+export type QuotationSheetItem = {
+  id: string;
+  title: string;
+  description: string;
+  amount: string;
+};
+
+export type QuotationSheetValue = {
+  clientId: string;
+  projectId: string;
+  issueDate: string;
+  dueDate: string;
+  currency: string;
+  status: string;
+  subject: string;
+  summary: string;
+  items: QuotationSheetItem[];
+  discount: string;
+  taxRate: string;
+  notes: string;
+};
+
+const validityOptions = [7, 14, 30, 60];
+
+const termSnippets = [
+  '50% advance to start, balance on delivery.',
+  'Prices exclude third-party costs such as hosting and domains.',
+  'Includes two rounds of revisions.',
+  'Delivery timeline starts once the advance is received.',
+];
+
+function daysBetween(from: string, to: string) {
+  return Math.round(
+    (new Date(`${to}T00:00:00Z`).getTime() - new Date(`${from}T00:00:00Z`).getTime()) / 86_400_000,
+  );
+}
+
+const toNumber = (value: string) => {
+  const number = Number(value);
+  return Number.isFinite(number) && number > 0 ? number : 0;
+};
+
+/** Document-style quotation editor with a live total, used for new and edited quotations. */
+export function QuotationSheet({
+  initial,
+  number,
+  editing,
+  clients,
+  projects,
+  currencies,
+  onSave,
+  onClose,
+  onUseAi,
+}: {
+  initial: QuotationSheetValue;
+  number: string;
+  editing: boolean;
+  clients: ClientOption[];
+  projects: Array<{ id: string; label: string; clientId: string }>;
+  currencies: string[];
+  onSave: (value: QuotationSheetValue, options: { preview: boolean }) => void;
+  onClose: () => void;
+  onUseAi?: () => void;
+}) {
+  const [value, setValue] = useState<QuotationSheetValue>(initial);
+  const [error, setError] = useState('');
+  const set = (patch: Partial<QuotationSheetValue>) =>
+    setValue((current) => ({ ...current, ...patch }));
+  const setItem = (id: string, patch: Partial<QuotationSheetItem>) =>
+    set({ items: value.items.map((item) => (item.id === id ? { ...item, ...patch } : item)) });
+
+  const subtotal = value.items.reduce((sum, item) => sum + toNumber(item.amount), 0);
+  const discount = Math.min(subtotal, toNumber(value.discount));
+  const tax = subtotal * (toNumber(value.taxRate) / 100);
+  const total = Math.max(0, subtotal + tax - discount);
+  const validDays =
+    value.issueDate && value.dueDate ? daysBetween(value.issueDate, value.dueDate) : 0;
+  const clientProjects = projects.filter(
+    (project) => !value.clientId || project.clientId === value.clientId,
+  );
+  const money = (amount: number) => formatMoney(amount, value.currency);
+
+  function save(preview: boolean) {
+    if (!value.clientId) return setError('Choose who the quotation is for.');
+    const priced = value.items.filter((item) => item.title.trim() && toNumber(item.amount) > 0);
+    if (!priced.length) return setError('Add at least one item with a title and price.');
+    if (value.items.some((item) => item.title.trim() && !toNumber(item.amount)))
+      return setError('Every item needs a price.');
+    setError('');
+    onSave({ ...value, items: priced }, { preview });
+  }
+
+  return (
+    <FormModal
+      title={editing ? `Edit ${number}` : 'New quotation'}
+      subtitle="Build it like the document your client will read. The total updates as you type."
+      icon={<FileSignature size={19} />}
+      className="qs-modal"
+      onClose={onClose}
+    >
+      <form
+        className="qs-form"
+        noValidate
+        onSubmit={(event) => {
+          event.preventDefault();
+          save(false);
+        }}
+      >
+        <div className="qs-body">
+          <div className="qs-main">
+            {!editing && onUseAi && (
+              <button type="button" className="qs-ai" onClick={onUseAi}>
+                <Sparkles size={16} />
+                <span>
+                  <b>Let AI write it</b>
+                  <small>Describe the job in a sentence and get items, prices and terms.</small>
+                </span>
+              </button>
+            )}
+
+            <section className="qs-card">
+              <h3>
+                <span>1</span> Client and dates
+              </h3>
+              <div className="qs-grid">
+                <label>
+                  <span>Client *</span>
+                  <select
+                    value={value.clientId}
+                    onChange={(event) => {
+                      const clientId = event.target.value;
+                      const keep = projects.some(
+                        (project) =>
+                          project.id === value.projectId && project.clientId === clientId,
+                      );
+                      set({ clientId, projectId: keep ? value.projectId : '' });
+                    }}
+                  >
+                    <option value="">Choose client</option>
+                    {clients.map((client) => (
+                      <option key={client.id} value={client.id}>
+                        {client.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  <span>Project (optional)</span>
+                  <select
+                    value={value.projectId}
+                    onChange={(event) => set({ projectId: event.target.value })}
+                  >
+                    <option value="">Not linked</option>
+                    {clientProjects.map((project) => (
+                      <option key={project.id} value={project.id}>
+                        {project.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  <span>Issue date</span>
+                  <input
+                    type="date"
+                    value={value.issueDate}
+                    onChange={(event) => {
+                      const issueDate = event.target.value;
+                      set({
+                        issueDate,
+                        dueDate:
+                          issueDate && validDays > 0
+                            ? addDays(issueDate, validDays)
+                            : value.dueDate,
+                      });
+                    }}
+                  />
+                </label>
+                <div className="qs-validity">
+                  <span>Valid for</span>
+                  <div role="radiogroup" aria-label="Valid for">
+                    {validityOptions.map((days) => (
+                      <button
+                        key={days}
+                        type="button"
+                        role="radio"
+                        aria-checked={validDays === days}
+                        className={validDays === days ? 'active' : ''}
+                        onClick={() => set({ dueDate: addDays(value.issueDate, days) })}
+                      >
+                        {days} days
+                      </button>
+                    ))}
+                    <input
+                      type="date"
+                      aria-label="Valid until"
+                      value={value.dueDate}
+                      onChange={(event) => set({ dueDate: event.target.value })}
+                    />
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <section className="qs-card">
+              <h3>
+                <span>2</span> What you are quoting
+              </h3>
+              <label className="qs-subject">
+                <span>Title</span>
+                <input
+                  value={value.subject}
+                  maxLength={120}
+                  onChange={(event) => set({ subject: event.target.value })}
+                  placeholder="e.g. Company website redesign"
+                />
+              </label>
+              <label>
+                <span>Scope summary (optional)</span>
+                <textarea
+                  rows={3}
+                  value={value.summary}
+                  maxLength={900}
+                  onChange={(event) => set({ summary: event.target.value })}
+                  placeholder="One short paragraph the client reads first: what you will deliver and by when."
+                />
+              </label>
+            </section>
+
+            <section className="qs-card">
+              <h3>
+                <span>3</span> Items
+                <small>
+                  {value.items.length} item{value.items.length === 1 ? '' : 's'}
+                </small>
+              </h3>
+              <div className="qs-items">
+                <div className="qs-items-head" aria-hidden="true">
+                  <span>#</span>
+                  <span>Item</span>
+                  <span>Price ({value.currency})</span>
+                  <span />
+                </div>
+                {value.items.map((item, index) => (
+                  <div key={item.id} className="qs-item">
+                    <span className="qs-item-index">{String(index + 1).padStart(2, '0')}</span>
+                    <div className="qs-item-text">
+                      <input
+                        value={item.title}
+                        aria-label={`Item ${index + 1} title`}
+                        placeholder="Item title, e.g. UI/UX design"
+                        onChange={(event) => setItem(item.id, { title: event.target.value })}
+                      />
+                      <textarea
+                        rows={1}
+                        value={item.description}
+                        aria-label={`Item ${index + 1} description`}
+                        placeholder="What is included (optional)"
+                        onChange={(event) => setItem(item.id, { description: event.target.value })}
+                      />
+                    </div>
+                    <input
+                      className="qs-item-amount"
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      inputMode="decimal"
+                      value={item.amount}
+                      aria-label={`Item ${index + 1} price`}
+                      placeholder="0"
+                      onChange={(event) => setItem(item.id, { amount: event.target.value })}
+                    />
+                    <button
+                      type="button"
+                      className="qs-item-remove"
+                      aria-label={`Remove item ${index + 1}`}
+                      disabled={value.items.length === 1}
+                      onClick={() =>
+                        set({ items: value.items.filter((line) => line.id !== item.id) })
+                      }
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  </div>
+                ))}
+                <button
+                  type="button"
+                  className="qs-add-item"
+                  onClick={() =>
+                    set({
+                      items: [
+                        ...value.items,
+                        { id: crypto.randomUUID(), title: '', description: '', amount: '' },
+                      ],
+                    })
+                  }
+                >
+                  <Plus size={15} /> Add item
+                </button>
+              </div>
+            </section>
+
+            <section className="qs-card">
+              <h3>
+                <span>4</span> Price and terms
+              </h3>
+              <div className="qs-grid">
+                <label>
+                  <span>Discount ({value.currency})</span>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={value.discount}
+                    onChange={(event) => set({ discount: event.target.value })}
+                    placeholder="0"
+                  />
+                </label>
+                <label>
+                  <span>Tax %</span>
+                  <input
+                    type="number"
+                    min="0"
+                    max="100"
+                    step="0.01"
+                    value={value.taxRate}
+                    onChange={(event) => set({ taxRate: event.target.value })}
+                    placeholder="0"
+                  />
+                </label>
+              </div>
+              <label>
+                <span>Terms</span>
+                <textarea
+                  rows={3}
+                  value={value.notes}
+                  maxLength={600}
+                  onChange={(event) => set({ notes: event.target.value })}
+                  placeholder="Payment and delivery terms"
+                />
+              </label>
+              <div className="qs-snippets" aria-label="Add a common term">
+                {termSnippets.map((snippet) => (
+                  <button
+                    key={snippet}
+                    type="button"
+                    disabled={value.notes.includes(snippet)}
+                    onClick={() =>
+                      set({ notes: [value.notes.trim(), snippet].filter(Boolean).join(' ') })
+                    }
+                  >
+                    <Plus size={12} /> {snippet}
+                  </button>
+                ))}
+              </div>
+            </section>
+          </div>
+
+          <aside className="qs-summary" aria-label="Quotation summary">
+            <div className="qs-paper">
+              <div className="qs-paper-top">
+                <span>QUOTATION</span>
+                <b>{number}</b>
+              </div>
+              <strong className="qs-paper-subject">
+                {value.subject.trim() || 'Untitled quotation'}
+              </strong>
+              <small>
+                {clients.find((client) => client.id === value.clientId)?.label ?? 'No client yet'}
+              </small>
+              <ul>
+                {value.items
+                  .filter((item) => item.title.trim() || toNumber(item.amount))
+                  .map((item) => (
+                    <li key={item.id}>
+                      <span>{item.title.trim() || 'Untitled item'}</span>
+                      <b>{money(toNumber(item.amount))}</b>
+                    </li>
+                  ))}
+              </ul>
+              <dl>
+                <div>
+                  <dt>Subtotal</dt>
+                  <dd>{money(subtotal)}</dd>
+                </div>
+                {discount > 0 && (
+                  <div>
+                    <dt>Discount</dt>
+                    <dd>− {money(discount)}</dd>
+                  </div>
+                )}
+                {tax > 0 && (
+                  <div>
+                    <dt>Tax {toNumber(value.taxRate)}%</dt>
+                    <dd>{money(tax)}</dd>
+                  </div>
+                )}
+              </dl>
+              <div className="qs-paper-total">
+                <span>Quoted total</span>
+                <strong>{money(total)}</strong>
+              </div>
+              <p className="qs-paper-valid">
+                <CalendarClock size={13} />
+                {value.dueDate
+                  ? `Valid until ${formatDate(value.dueDate)}${validDays > 0 ? ` · ${validDays} days` : ''}`
+                  : 'No expiry date'}
+              </p>
+            </div>
+            <div className="qs-side-fields">
+              <label>
+                <span>Currency</span>
+                <select
+                  value={value.currency}
+                  onChange={(event) => set({ currency: event.target.value })}
+                >
+                  {currencies.map((code) => (
+                    <option key={code}>{code}</option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                <span>Status</span>
+                <select
+                  value={value.status}
+                  onChange={(event) => set({ status: event.target.value })}
+                >
+                  {['Draft', 'Sent', 'Accepted', 'Declined'].map((status) => (
+                    <option key={status}>{status}</option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            {error && (
+              <p className="quo-error" role="alert">
+                {error}
+              </p>
+            )}
+            <div className="qs-actions">
+              <button type="button" className="button button-primary" onClick={() => save(true)}>
+                <FileSignature size={16} /> Save and preview
+              </button>
+              <button type="submit" className="button button-outline">
+                {editing ? 'Save changes' : 'Save as draft'}
+              </button>
+            </div>
+          </aside>
+        </div>
+      </form>
+    </FormModal>
   );
 }

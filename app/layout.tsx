@@ -19,6 +19,7 @@ import './shell.css';
 import './expenses.css';
 import './quotations.css';
 import './todo.css';
+import './finance-board.css';
 import './dark.css';
 import './dark-extra.css';
 import { DeploymentRefresh } from '@/components/deployment-refresh';

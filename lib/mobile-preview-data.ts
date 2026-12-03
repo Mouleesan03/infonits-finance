@@ -6,7 +6,7 @@ const shiftDays = (reference: Date, days: number) => {
   return isoDate(date);
 };
 
-export const mobilePreviewSeedVersion = '2026-12-03-v2';
+export const mobilePreviewSeedVersion = '2026-12-03-v3';
 
 export function buildMobilePreviewData(reference = new Date()) {
   const month = isoDate(reference).slice(0, 7);
@@ -46,8 +46,8 @@ export function buildMobilePreviewData(reference = new Date()) {
       exchangeRate: 1,
       note: 'Mobile-first storefront and checkout',
       advance: 125000,
-      workDue: 300000,
-      workPaid: 125000,
+      workDue: 45000,
+      workPaid: 35000,
       status: 'Partial',
       createdAt: shiftDays(reference, -28),
     },
@@ -60,8 +60,8 @@ export function buildMobilePreviewData(reference = new Date()) {
       exchangeRate: 305,
       note: 'Launch assets and social rollout',
       advance: 1200,
-      workDue: 1200,
-      workPaid: 1200,
+      workDue: 250,
+      workPaid: 400,
       status: 'Partial',
       createdAt: shiftDays(reference, -18),
     },
@@ -74,7 +74,7 @@ export function buildMobilePreviewData(reference = new Date()) {
       exchangeRate: 198,
       note: 'Responsive UX and accessibility refresh',
       advance: 0,
-      workDue: 4800,
+      workDue: 1100,
       workPaid: 0,
       status: 'Waiting',
       createdAt: shiftDays(reference, -8),
