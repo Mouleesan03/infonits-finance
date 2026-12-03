@@ -79,94 +79,6 @@
 .local-notification-wrap {
   position: relative;
 }
-.local-notification-panel {
-  position: absolute;
-  z-index: 80;
-  top: calc(100% + 11px);
-  right: 0;
-  width: min(370px, calc(100vw - 28px));
-  overflow: hidden;
-  border: 1px solid #dce5ef;
-  border-radius: 15px;
-  background: #fff;
-  box-shadow: 0 22px 55px rgba(24, 48, 78, 0.18);
-}
-.local-notification-panel > header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 15px;
-  border-bottom: 1px solid #e8edf3;
-}
-.local-notification-panel header strong,
-.local-notification-panel header small {
-  display: block;
-}
-.local-notification-panel header strong {
-  color: #1d324d;
-  font-size: 13px;
-}
-.local-notification-panel header small {
-  margin-top: 2px;
-  color: #5b6578;
-  font-size: 12px;
-}
-.local-notification-panel header button {
-  color: #2771bd;
-  font-size: 12px;
-  font-weight: 700;
-}
-.local-notification-panel > div > button {
-  width: 100%;
-  display: grid;
-  grid-template-columns: 9px minmax(0, 1fr);
-  align-items: center;
-  gap: 10px;
-  padding: 12px 15px;
-  border-bottom: 1px solid #edf1f5;
-  text-align: left;
-}
-.local-notification-panel > div > button:hover {
-  background: #f6f9fd;
-}
-.local-notification-panel > div > button.seen {
-  opacity: 0.63;
-}
-.local-notification-panel > div > button > i {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: #397fcb;
-}
-.local-notification-panel > div > button > i.urgent {
-  background: #e34c53;
-}
-.local-notification-panel > div > button > i.warning {
-  background: #f2a21b;
-}
-.local-notification-panel > div > button strong,
-.local-notification-panel > div > button small {
-  display: block;
-}
-.local-notification-panel > div > button strong {
-  color: #263b55;
-  font-size: 12px;
-}
-.local-notification-panel > div > button small {
-  margin-top: 3px;
-  color: #5b6578;
-  font-size: 12px;
-}
-.local-notification-panel > div > p {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  padding: 28px 15px;
-  color: #5b6578;
-  font-size: 12px;
-}
 .local-invoice-filters {
   display: flex;
   gap: 7px;
@@ -281,11 +193,6 @@
   }
   .local-topbar-actions {
     gap: 5px;
-  }
-  .local-notification-panel {
-    position: fixed;
-    top: 60px;
-    right: 10px;
   }
 }
 
@@ -1995,9 +1902,6 @@
   z-index: 300;
   overflow: visible;
 }
-.local-notification-panel {
-  z-index: 600;
-}
 .local-main {
   position: relative;
   z-index: 1;
@@ -2179,12 +2083,6 @@
 }
 
 @media (max-width: 720px) {
-  .local-notification-panel {
-    z-index: 700;
-    left: 10px;
-    right: 10px;
-    width: auto;
-  }
   .local-expense-list article {
     grid-template-columns: 36px minmax(0, 1fr) 30px 30px;
   }
@@ -8236,45 +8134,6 @@ tfoot td {
 .description-assistant > small.error {
   flex-basis: 100%;
 }
-.local-notification-tabs {
-  display: grid !important;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px;
-  padding: 8px 10px !important;
-  border-bottom: 1px solid #e4eaf2;
-  background: #f7f9fc;
-}
-.local-notification-tabs > button {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  min-height: 34px;
-  border: 1px solid transparent;
-  border-radius: 8px;
-  color: #5b6578;
-  background: transparent;
-  font: inherit;
-  font-size: 12px;
-  font-weight: 700;
-  cursor: pointer;
-}
-.local-notification-tabs > button.active {
-  border-color: #cfe0f5;
-  color: #145fae;
-  background: #fff;
-  box-shadow: 0 3px 9px rgb(26 66 112 / 7%);
-}
-.local-notification-tabs b {
-  display: grid;
-  min-width: 18px;
-  height: 18px;
-  place-items: center;
-  border-radius: 999px;
-  color: inherit;
-  background: #e7eef8;
-  font-size: 12px;
-}
 .local-invoice-pagination.standalone {
   margin-top: 10px;
   border: 1px solid #e2e9f1;
@@ -13807,63 +13666,6 @@ summary:focus-visible {
   display: grid;
 }
 
-/* Notification switcher: compact segmented tabs with a clear selected state. */
-.local-notification-panel {
-  width: min(400px, calc(100vw - 28px));
-  border-color: #d4dfec;
-  border-radius: 18px;
-  box-shadow: 0 24px 64px rgb(20 44 74 / 22%);
-}
-.local-notification-panel > header {
-  padding: 17px 18px 13px;
-  border-bottom: 0;
-}
-.local-notification-panel header strong {
-  font-size: 14px;
-}
-.local-notification-tabs {
-  gap: 4px;
-  margin: 0 12px 9px;
-  padding: 4px !important;
-  border: 1px solid #e0e8f1;
-  border-radius: 12px;
-  background: #f1f5fa;
-}
-.local-notification-panel > .local-notification-tabs > button {
-  width: auto;
-  min-height: 38px;
-  grid-template-columns: auto auto auto;
-  justify-content: center;
-  gap: 7px;
-  padding: 7px 10px;
-  border: 0;
-  border-bottom: 0;
-  border-radius: 9px;
-  color: #60748d;
-}
-.local-notification-panel > .local-notification-tabs > button:hover {
-  background: rgb(255 255 255 / 58%);
-}
-.local-notification-panel > .local-notification-tabs > button.active {
-  color: #1768bd;
-  background: #fff;
-  box-shadow: 0 3px 10px rgb(28 61 99 / 10%);
-}
-.local-notification-tabs b {
-  min-width: 21px;
-  height: 21px;
-  padding-inline: 6px;
-  background: #dfeaf7;
-}
-.local-notification-tabs > button.active b {
-  color: #fff;
-  background: #267ee6;
-}
-.local-notification-panel > div:not(.local-notification-tabs) > button {
-  grid-template-columns: 10px minmax(0, 1fr);
-  padding: 14px 18px;
-}
-
 /* Website care combines health, access references and renewal dates without storing passwords. */
 .website-care-kpis {
   display: grid;
@@ -14179,12 +13981,6 @@ summary:focus-visible {
 }
 
 @media (max-width: 720px) {
-  .local-notification-panel {
-    top: calc(100% + 8px);
-    left: auto;
-    right: -44px;
-    width: min(400px, calc(100vw - 20px));
-  }
   .office-renewal-panel td[data-label='Website'],
   .office-renewal-panel td[data-label='Providers'] {
     grid-column: 1 / -1 !important;
