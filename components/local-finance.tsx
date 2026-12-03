@@ -42,7 +42,6 @@ import {
   PieChart,
   Plus,
   ReceiptText,
-  RefreshCw,
   Search,
   Repeat2,
   Settings2,
@@ -77,6 +76,12 @@ import { ConfirmDialog } from './ui/confirm-dialog';
 import { IdleLock, idleLockOptions, WorkspaceSettingsPage } from './workspace-settings';
 import { secureSignOut } from '@/lib/local-workspace-storage';
 import { FormModal } from './ui/form-modal';
+import {
+  emptyProjectDraft,
+  ProjectSheet,
+  type ProjectDraft,
+  type ProjectValues,
+} from './project-sheet';
 import { DescriptionAssistant } from './ui/description-assistant';
 import { formatWorkspaceMonth, workspaceToday as today } from '@/lib/workspace-date';
 import { advanceRecurringDate, type RecurringFrequency } from '@/lib/recurring';
@@ -324,40 +329,6 @@ const emptyClient = {
   followUpDate: '',
   notes: '',
 };
-const emptyProject = {
-  project: '',
-  clientId: '',
-  value: '',
-  discount: '',
-  advance: '',
-  currency: 'LKR',
-  note: '',
-  recurring: false,
-  phase: '',
-};
-const projectTemplates = [
-  {
-    id: 'website',
-    label: 'New website',
-    project: 'Website Design & Development',
-    note: 'Discovery, UI design, responsive WordPress development, testing and launch support.',
-    recurring: false,
-  },
-  {
-    id: 'maintenance',
-    label: 'Website care',
-    project: 'Website Maintenance & Support',
-    note: 'Monthly WordPress updates, backups, uptime checks, security review and content support.',
-    recurring: true,
-  },
-  {
-    id: 'social',
-    label: 'Social media',
-    project: 'Social Media Marketing',
-    note: 'Monthly content planning, design, publishing coordination and performance reporting.',
-    recurring: true,
-  },
-] as const;
 const emptyExpense = {
   description: '',
   category: 'Office',
@@ -491,7 +462,7 @@ export function LocalFinance() {
   const [projectFormOpen, setProjectFormOpen] = useState(false);
   const [clientFormOpen, setClientFormOpen] = useState(false);
   const [expenseFormOpen, setExpenseFormOpen] = useState(false);
-  const [projectDraft, setProjectDraft] = useState(emptyProject);
+  const [projectDraft, setProjectDraft] = useState<ProjectDraft>(emptyProjectDraft);
   const [clientDraft, setClientDraft] = useState(emptyClient);
   const [expenseDraft, setExpenseDraft] = useState(emptyExpense);
   const [officeOverview, setOfficeOverview] = useState<OfficeOverview>({
@@ -1211,44 +1182,17 @@ export function LocalFinance() {
     return currency === 'LKR' ? 1 : (fxRates[currency] ?? 1);
   }
 
-  function addProject(event: React.FormEvent) {
-    event.preventDefault();
-    const project = projectDraft.project.trim();
-    const value = Number(projectDraft.value);
-    const discount = Number(projectDraft.discount || 0);
-    const advance = Number(projectDraft.advance || 0);
-    if (
-      !project ||
-      !Number.isFinite(value) ||
-      value < 0 ||
-      !Number.isFinite(discount) ||
-      discount < 0 ||
-      !Number.isFinite(advance) ||
-      advance < 0
-    )
-      return;
+  function addProject(values: ProjectValues) {
     setRows((current) => [
       {
         id: crypto.randomUUID(),
-        project,
-        clientId: projectDraft.clientId,
-        value,
-        currency: projectDraft.currency,
-        exchangeRate: rateFor(projectDraft.currency),
-        note: projectDraft.note.trim(),
-        discount,
-        advance,
-        workDue: 0,
-        workPaid: 0,
+        ...values,
         status: 'Waiting',
         createdAt: today(),
-        startMonth: month,
-        recurring: projectDraft.recurring,
-        phase: projectDraft.phase.trim() || undefined,
       },
       ...current,
     ]);
-    setProjectDraft(emptyProject);
+    setProjectDraft(emptyProjectDraft);
     setProjectFormOpen(false);
     setProjectTab('active');
     setSection('projects');
@@ -1277,10 +1221,11 @@ export function LocalFinance() {
     const current = row.phase?.trim() || 'Phase 1';
     if (!row.phase) updateProject(row.id, { phase: current });
     setProjectDraft({
-      ...emptyProject,
+      ...emptyProjectDraft,
       project: row.project,
       clientId: row.clientId,
       currency: row.currency,
+      exchangeRate: String(rateFor(row.currency)),
       phase: nextPhaseLabel(current),
     });
     setSelectedProjectId('');
@@ -1852,14 +1797,17 @@ export function LocalFinance() {
                     title="Add project"
                     subtitle="Keep project value, client and currency in one clear record."
                     icon={<BriefcaseBusiness size={19} />}
-                    className="local-project-modal"
+                    className="ps-modal"
                     onClose={() => setProjectFormOpen(false)}
                   >
-                    <ProjectForm
+                    <ProjectSheet
+                      mode="add"
                       draft={projectDraft}
                       setDraft={setProjectDraft}
                       clients={clients}
+                      currencies={currencies}
                       rates={fxRates}
+                      defaultMonth={month}
                       onSubmit={addProject}
                       onCancel={() => setProjectFormOpen(false)}
                     />
@@ -3411,193 +3359,63 @@ function Dashboard({
   );
 }
 
-function ProjectForm({
-  draft,
-  setDraft,
+function projectDraftFromRow(row: LocalRow): ProjectDraft {
+  const text = (value: number) => (value ? String(value) : '');
+  return {
+    project: row.project,
+    clientId: row.clientId,
+    phase: row.phase ?? '',
+    note: row.note,
+    currency: row.currency,
+    exchangeRate: String(row.exchangeRate || 1),
+    value: String(row.value ?? 0),
+    discount: text(row.discount),
+    advance: text(row.advance),
+    workDue: text(row.workDue),
+    workPaid: text(row.workPaid),
+    recurring: row.recurring,
+    startMonth: row.startMonth,
+  };
+}
+
+/** Edits a copy of the project; nothing changes until "Save changes". */
+function ProjectEditDialog({
+  row,
   clients,
   rates,
-  onSubmit,
-  onCancel,
+  onSave,
+  onClose,
 }: {
-  draft: typeof emptyProject;
-  setDraft: React.Dispatch<React.SetStateAction<typeof emptyProject>>;
+  row: LocalRow;
   clients: LocalClient[];
   rates: Record<string, number>;
-  onSubmit: (event: React.FormEvent) => void;
-  onCancel: () => void;
+  onSave: (values: ProjectValues) => void;
+  onClose: () => void;
 }) {
-  const rate = draft.currency === 'LKR' ? 1 : (rates[draft.currency] ?? 1);
-  const projectValue = Number(draft.value || 0) * rate;
-  const discountValue = Number(draft.discount || 0) * rate;
-  const advanceValue = Number(draft.advance || 0) * rate;
+  const [draft, setDraft] = useState(() => projectDraftFromRow(row));
+  const advanceLkr = localValue(row.advance, row.exchangeRate);
+  const received = row.receivedLkr ?? 0;
   return (
-    <form className="local-entry-form modal-project-form" onSubmit={onSubmit}>
-      <div className="project-template-picker" aria-label="Project templates">
-        <span>Start with a template</span>
-        <div>
-          {projectTemplates.map((template) => (
-            <button
-              type="button"
-              key={template.id}
-              onClick={() =>
-                setDraft((current) => ({
-                  ...current,
-                  project: template.project,
-                  note: template.note,
-                  recurring: template.recurring,
-                }))
-              }
-            >
-              {template.id === 'website' ? (
-                <Globe2 size={15} />
-              ) : template.id === 'maintenance' ? (
-                <RefreshCw size={15} />
-              ) : (
-                <MessagesSquare size={15} />
-              )}
-              {template.label}
-            </button>
-          ))}
-        </div>
-      </div>
-      <fieldset className="form-section">
-        <legend>
-          <span>1</span> Project details
-        </legend>
-        <div className="form-section-grid">
-          <label>
-            <span>Project name *</span>
-            <input
-              autoFocus
-              required
-              value={draft.project}
-              onChange={(event) => setDraft({ ...draft, project: event.target.value })}
-              placeholder="Website redesign"
-            />
-          </label>
-          <label>
-            <span>Client</span>
-            <select
-              value={draft.clientId}
-              onChange={(event) => setDraft({ ...draft, clientId: event.target.value })}
-            >
-              <option value="">No client</option>
-              {clients.map((client) => (
-                <option key={client.id} value={client.id}>
-                  {clientLabel(client)}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            <span>Phase</span>
-            <input
-              value={draft.phase}
-              maxLength={40}
-              onChange={(event) => setDraft({ ...draft, phase: event.target.value })}
-              placeholder="Optional, e.g. Phase 1"
-            />
-          </label>
-          <p className="project-phase-help">
-            Big job in stages? Add each phase as its own project with the same name, so every
-            phase has its own value, invoices and payments.
-          </p>
-          <label className="wide">
-            <span>Project description</span>
-            <textarea
-              rows={3}
-              value={draft.note}
-              onChange={(event) => setDraft({ ...draft, note: event.target.value })}
-              placeholder="Scope, deliverables and important project details"
-            />
-            <DescriptionAssistant
-              value={draft.note}
-              context="project description for an invoice"
-              onChange={(note) => setDraft({ ...draft, note })}
-            />
-          </label>
-        </div>
-      </fieldset>
-      <fieldset className="form-section">
-        <legend>
-          <span>2</span> Finance &amp; schedule
-        </legend>
-        <div className="form-section-grid">
-          <label>
-            <span>Currency *</span>
-            <select
-              value={draft.currency}
-              onChange={(event) => setDraft({ ...draft, currency: event.target.value })}
-            >
-              {currencies.map((currency) => (
-                <option key={currency}>{currency}</option>
-              ))}
-            </select>
-          </label>
-          <label>
-            <span>Project amount *</span>
-            <input
-              required
-              type="number"
-              min="0"
-              step="0.01"
-              value={draft.value}
-              onChange={(event) => setDraft({ ...draft, value: event.target.value })}
-              placeholder="0.00"
-            />
-          </label>
-          <label>
-            <span>Project discount</span>
-            <input
-              type="number"
-              min="0"
-              step="0.01"
-              value={draft.discount}
-              onChange={(event) => setDraft({ ...draft, discount: event.target.value })}
-              placeholder="0.00"
-            />
-          </label>
-          <label className="form-feature-field">
-            <span>Advance payment</span>
-            <input
-              type="number"
-              min="0"
-              step="0.01"
-              value={draft.advance}
-              onChange={(event) => setDraft({ ...draft, advance: event.target.value })}
-              placeholder="0.00"
-            />
-          </label>
-          <div className="local-rate-preview compact">
-            <small>Converted project value</small>
-            <strong>{money(projectValue)}</strong>
-            <span>
-              Discount {money(discountValue)} · Advance {money(advanceValue)} · 1 {draft.currency} ={' '}
-              {rate.toFixed(4)} LKR
-            </span>
-          </div>
-          <label className="settings-switch project-recurring-switch wide">
-            <input
-              type="checkbox"
-              checked={draft.recurring}
-              onChange={(event) => setDraft({ ...draft, recurring: event.target.checked })}
-            />
-            <span>Repeat this project every month</span>
-          </label>
-          <p className="project-carry-note wide">
-            Incomplete projects automatically remain visible in the next month.
-          </p>
-        </div>
-      </fieldset>
-      <div className="local-modal-actions">
-        <button className="button button-outline" type="button" onClick={onCancel}>
-          Cancel
-        </button>
-        <button className="button button-primary" type="submit">
-          <Plus size={16} /> Add project
-        </button>
-      </div>
-    </form>
+    <FormModal
+      title="Edit project"
+      subtitle={row.phase ? `${row.project} · ${row.phase}` : row.project}
+      icon={<Pencil size={18} />}
+      className="ps-modal"
+      onClose={onClose}
+    >
+      <ProjectSheet
+        mode="edit"
+        draft={draft}
+        setDraft={setDraft}
+        clients={clients}
+        currencies={currencies}
+        rates={rates}
+        defaultMonth={row.startMonth}
+        invoiceReceivedLkr={received > advanceLkr + 0.5 ? received : 0}
+        onSubmit={onSave}
+        onCancel={onClose}
+      />
+    </FormModal>
   );
 }
 
@@ -3627,6 +3445,7 @@ function ProjectTable({
   const pageCount = Math.max(1, Math.ceil(rows.length / 10));
   const safePage = Math.min(page, pageCount - 1);
   const pageRows = rows.slice(safePage * 10, safePage * 10 + 10);
+  const editingRow = editingId ? rows.find((row) => row.id === editingId) : undefined;
   if (!rows.length)
     return (
       <div className="local-empty-table">
@@ -3662,7 +3481,6 @@ function ProjectTable({
                 : 0;
           const client = clients.find((item) => item.id === row.clientId);
           const clientName = client ? clientLabel(client) : '';
-          const isEditing = editingId === row.id;
           return (
             <article
               className="local-project-record is-clickable"
@@ -3744,13 +3562,13 @@ function ProjectTable({
               </div>
               <div className="local-card-actions">
                 <button
-                  className={`local-row-action neutral ${isEditing ? 'active' : ''}`}
-                  aria-label={`${isEditing ? 'Close editor for' : 'Edit'} ${row.project}`}
-                  title={isEditing ? 'Close editor' : 'Edit project'}
-                  onClick={() => setEditingId(isEditing ? null : row.id)}
+                  className="local-row-action neutral"
+                  aria-label={`Edit ${row.project}`}
+                  title="Edit project"
+                  onClick={() => setEditingId(row.id)}
                 >
-                  {isEditing ? <X size={16} /> : <Pencil size={16} />}
-                  <span>{isEditing ? 'Close' : 'Edit'}</span>
+                  <Pencil size={16} />
+                  <span>Edit</span>
                 </button>
                 <button
                   className="local-row-action neutral"
@@ -3779,213 +3597,23 @@ function ProjectTable({
                   <span>Delete</span>
                 </button>
               </div>
-              {isEditing && (
-                <div
-                  className="local-modal-layer"
-                  role="presentation"
-                  onMouseDown={() => setEditingId(null)}
-                >
-                  <section
-                    className="local-modal local-project-edit-modal"
-                    role="dialog"
-                    aria-modal="true"
-                    aria-labelledby={`edit-project-${row.id}`}
-                    onMouseDown={(event) => event.stopPropagation()}
-                  >
-                    <header>
-                      <div>
-                        <span className="local-modal-icon">
-                          <Pencil size={18} />
-                        </span>
-                        <div>
-                          <h2 id={`edit-project-${row.id}`}>Edit project</h2>
-                          <p>Update project details, recurrence and financial progress.</p>
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        aria-label="Close project editor"
-                        onClick={() => setEditingId(null)}
-                      >
-                        <X size={19} />
-                      </button>
-                    </header>
-                    <div className="local-project-editor">
-                      <fieldset className="form-section">
-                        <legend>
-                          <span>1</span> Project details
-                        </legend>
-                        <div className="form-section-grid">
-                          <label>
-                            <span>Project name</span>
-                            <input
-                              aria-label="Project name"
-                              value={row.project}
-                              onChange={(event) =>
-                                onUpdate(row.id, { project: event.target.value })
-                              }
-                            />
-                          </label>
-                          <label>
-                            <span>Client</span>
-                            <select
-                              aria-label="Client"
-                              value={row.clientId}
-                              onChange={(event) =>
-                                onUpdate(row.id, { clientId: event.target.value })
-                              }
-                            >
-                              <option value="">No client</option>
-                              {clients.map((client) => (
-                                <option key={client.id} value={client.id}>
-                                  {clientLabel(client)}
-                                </option>
-                              ))}
-                            </select>
-                          </label>
-                          <label>
-                            <span>Phase</span>
-                            <input
-                              aria-label="Phase"
-                              value={row.phase ?? ''}
-                              maxLength={40}
-                              onChange={(event) =>
-                                onUpdate(row.id, { phase: event.target.value || undefined })
-                              }
-                              placeholder="Optional, e.g. Phase 1"
-                            />
-                          </label>
-                          <label className="wide">
-                            <span>Description</span>
-                            <textarea
-                              aria-label="Project description"
-                              rows={3}
-                              value={row.note}
-                              onChange={(event) => onUpdate(row.id, { note: event.target.value })}
-                              placeholder="Scope, deliverables and project details"
-                            />
-                            <DescriptionAssistant
-                              value={row.note}
-                              context="project description for an invoice"
-                              onChange={(note) => onUpdate(row.id, { note })}
-                            />
-                          </label>
-                        </div>
-                      </fieldset>
-                      <fieldset className="form-section">
-                        <legend>
-                          <span>2</span> Project finance
-                        </legend>
-                        <div className="form-section-grid project-finance-grid">
-                          <label className="local-project-editor-amount">
-                            <span>Project amount</span>
-                            <div>
-                              <select
-                                aria-label="Currency"
-                                value={row.currency}
-                                onChange={(event) =>
-                                  onUpdate(row.id, {
-                                    currency: event.target.value,
-                                    exchangeRate:
-                                      event.target.value === 'LKR'
-                                        ? 1
-                                        : (rates[event.target.value] ?? row.exchangeRate),
-                                  })
-                                }
-                              >
-                                {currencies.map((currency) => (
-                                  <option key={currency}>{currency}</option>
-                                ))}
-                              </select>
-                              <input
-                                aria-label="Project amount"
-                                type="number"
-                                min="0"
-                                step="0.01"
-                                value={row.value || ''}
-                                onChange={(event) =>
-                                  onUpdate(row.id, { value: Number(event.target.value) })
-                                }
-                              />
-                            </div>
-                          </label>
-                          <label>
-                            <span>Rate to LKR</span>
-                            <input
-                              aria-label="Exchange rate to LKR"
-                              type="number"
-                              min="0"
-                              step="0.0001"
-                              value={row.exchangeRate}
-                              onChange={(event) =>
-                                onUpdate(row.id, { exchangeRate: Number(event.target.value) })
-                              }
-                            />
-                          </label>
-                          {(
-                            [
-                              ['discount', 'Project discount'],
-                              ['advance', 'Advance received'],
-                              ['workDue', 'Work cost to pay'],
-                              ['workPaid', 'Work cost paid'],
-                            ] as const
-                          ).map(([field, label]) => (
-                            <label key={field}>
-                              <span>{label}</span>
-                              <input
-                                aria-label={label}
-                                type="number"
-                                min="0"
-                                step="0.01"
-                                value={row[field] || ''}
-                                placeholder="0.00"
-                                onChange={(event) =>
-                                  onUpdate(row.id, { [field]: Number(event.target.value) })
-                                }
-                              />
-                            </label>
-                          ))}
-                          <label className="settings-switch project-recurring-switch wide">
-                            <input
-                              type="checkbox"
-                              checked={row.recurring}
-                              onChange={(event) =>
-                                onUpdate(row.id, { recurring: event.target.checked })
-                              }
-                            />
-                            <span>Repeat this project every month</span>
-                          </label>
-                        </div>
-                      </fieldset>
-                      <div className="local-project-edit-summary" aria-label="Amount to collect">
-                        <span>To collect</span>
-                        <strong>{compactCurrency(toCollect.original, row.currency)}</strong>
-                        <small>{money(toCollect.lkr)}</small>
-                      </div>
-                      <div className="local-modal-actions">
-                        <button
-                          className="button button-outline"
-                          type="button"
-                          onClick={() => setEditingId(null)}
-                        >
-                          Cancel
-                        </button>
-                        <button
-                          className="button button-primary"
-                          type="button"
-                          onClick={() => setEditingId(null)}
-                        >
-                          Done
-                        </button>
-                      </div>
-                    </div>
-                  </section>
-                </div>
-              )}
             </article>
           );
         })}
       </div>
+      {editingRow && (
+        <ProjectEditDialog
+          key={editingRow.id}
+          row={editingRow}
+          clients={clients}
+          rates={rates}
+          onSave={(values) => {
+            onUpdate(editingRow.id, values);
+            setEditingId(null);
+          }}
+          onClose={() => setEditingId(null)}
+        />
+      )}
       {pageCount > 1 ? (
         <div className="local-invoice-pagination">
           <button disabled={safePage === 0} onClick={() => setPage((value) => value - 1)}>

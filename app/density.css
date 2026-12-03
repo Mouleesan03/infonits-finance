@@ -184,8 +184,7 @@ html body .local-notification-button b {
   vertical-align: middle;
 }
 
-/* Short help lines inside the project and recurring-invoice forms */
-.project-phase-help,
+/* Short help line inside the recurring-invoice form */
 .recurring-hint {
   grid-column: 1 / -1;
   margin: -4px 0 0;
