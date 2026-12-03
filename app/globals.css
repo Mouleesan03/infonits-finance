@@ -3,7 +3,7 @@
   --font-sans: var(--font-inter), system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --color-background: #f8fafc;
   --color-foreground: #19263b;
-  --color-primary: #1769ff;
+  --color-primary: #082d53;
   --color-primary-foreground: #fff;
   --color-border: #e7ebf1;
   --radius-lg: 12px;
@@ -397,7 +397,7 @@
   display: block;
   height: 100%;
   border-radius: inherit;
-  background: linear-gradient(90deg, #277cdf, #7258d9);
+  background: linear-gradient(90deg, #277cdf, #1b5694);
 }
 .payment-reminder-modal {
   width: min(610px, calc(100vw - 28px));
@@ -585,8 +585,8 @@
 }
 
 .invoice-kpis article.purple .invoice-kpi-icon {
-  background: #f2edff;
-  color: #7651c7;
+  background: #f2f6fa;
+  color: #082d53;
 }
 
 .invoice-kpis .invoice-kpi-copy {
@@ -705,8 +705,8 @@
 }
 
 .report-chart-icon.violet {
-  background: #f1edff;
-  color: #7251c4;
+  background: #f2f6fa;
+  color: #082d53;
 }
 
 .report-chart-legend {
@@ -1384,10 +1384,10 @@
   background: #fff3df;
 }
 .operations-health > button.automation {
-  color: #6b52c7;
+  color: #082d53;
 }
 .operations-health > button.automation > svg {
-  background: #f0ebff;
+  background: #f2f6fa;
 }
 .operations-health > button.trash {
   color: #63758a;
@@ -6581,7 +6581,7 @@ tfoot td {
   background: linear-gradient(145deg, #ef5055, #cf242a);
 }
 .invoice-kpis article.purple {
-  background: linear-gradient(145deg, #8b55e9, #6933ca);
+  background: linear-gradient(145deg, #1b5694, #082d53);
 }
 .invoice-kpis span,
 .invoice-kpis strong,
@@ -7443,8 +7443,8 @@ tfoot td {
   color: #1769d9;
 }
 .office-post-summary article.purple > span {
-  background: #f1eaff;
-  color: #8548df;
+  background: #f2f6fa;
+  color: #1b5694;
 }
 .office-post-summary article.orange > span {
   background: #fff0e8;
@@ -7569,7 +7569,7 @@ tfoot td {
   align-self: flex-start;
   padding: 0;
   border-radius: 50%;
-  background: #7a45df;
+  background: #1b5694;
 }
 .office-month-grid.compact .office-post-days small {
   font-size: 12px;
@@ -7584,8 +7584,8 @@ tfoot td {
   color: #a55d00;
 }
 .office-post-days button > span.post {
-  background: #f0e9ff;
-  color: #7641ce;
+  background: #f2f6fa;
+  color: #082d53;
 }
 .office-post-days button > span.meeting,
 .office-post-days button > span.task,
@@ -7602,7 +7602,7 @@ tfoot td {
   background: #e6a01b;
 }
 .office-month-grid.compact .office-post-days button > span.post {
-  background: #8548df;
+  background: #1b5694;
 }
 .office-month-grid.compact .office-post-days button > span.meeting,
 .office-month-grid.compact .office-post-days button > span.task,
@@ -7638,7 +7638,7 @@ tfoot td {
   background: #18a273;
 }
 .office-calendar-legend .post::before {
-  background: #8548df;
+  background: #1b5694;
 }
 .office-calendar-legend .invoice::before {
   background: #397cd1;
@@ -8179,7 +8179,7 @@ tfoot td {
   background: #e6a01b;
 }
 .office-event-day-list button > span.post {
-  background: #8548df;
+  background: #1b5694;
 }
 .office-event-day-list button b {
   overflow: hidden;
@@ -13122,8 +13122,8 @@ summary:focus-visible {
   color: #d3474f;
 }
 .website-care-kpis article.agents > svg {
-  background: #eee9ff;
-  color: #7356d8;
+  background: #f2f6fa;
+  color: #1b5694;
 }
 .website-care-kpis article.renewal > svg {
   background: #fff3d9;

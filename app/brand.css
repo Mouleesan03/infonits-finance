@@ -1,0 +1,54 @@
+/*
+ * Infonits brand: navy (#082d53) leads, orange (#ff6036) is the secondary
+ * highlight, taken from the logo. Orange is used for fills and markers only;
+ * on white it is too light for body text.
+ */
+:root {
+  --brand-navy: #082d53;
+  --brand-navy-deep: #061f3a;
+  --brand-navy-mid: #1b5694;
+  --brand-navy-edge: #c9d6e5;
+  --brand-navy-soft: #e6edf5;
+  --brand-navy-wash: #f2f6fa;
+  --brand-orange: #ff6036;
+  --brand-orange-soft: #fff0eb;
+  --brand-orange-ink: #b8380f;
+}
+
+/* Active page in the sidebar: orange marker, navy text */
+.finance-workspace .local-nav button.active {
+  color: var(--brand-navy);
+}
+.finance-workspace .local-nav button.active::before {
+  background: var(--brand-orange);
+}
+
+/* Unread and "today" markers */
+.notif-dot,
+.notif-tabs button.active b {
+  background: var(--brand-orange) !important;
+  color: #fff;
+}
+.finance-workspace .local-main .office-calendar-day.is-today .office-calendar-date-hit b {
+  background: var(--brand-orange);
+}
+.project-activity-today {
+  color: var(--brand-orange-ink);
+}
+.project-activity-today::before,
+.project-activity-today::after {
+  background: #ffc8b6;
+}
+
+/* Primary buttons: navy, with a brighter hover */
+.local-app .button-primary,
+.local-modal .button-primary {
+  border-color: var(--brand-navy);
+  background: var(--brand-navy);
+  color: #fff;
+}
+.local-app .button-primary:hover,
+.local-modal .button-primary:hover {
+  border-color: var(--brand-navy-mid);
+  background: var(--brand-navy-mid);
+}

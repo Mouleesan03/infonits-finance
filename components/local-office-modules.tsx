@@ -325,7 +325,7 @@ const clientLabel = (client: ClientRef) => client.company.trim() || client.name;
 const clientColors = [
   '#12b8b0',
   '#ef4444',
-  '#8b5cf6',
+  '#1b5694',
   '#f59e0b',
   '#ec4899',
   '#2563eb',
@@ -2566,19 +2566,49 @@ function invoiceAmountLabel(item: SalesDocument) {
 
 /** One palette for the invoice, shared by the on-screen preview and the PDF. */
 const invoiceTheme = {
-  ink: '#19233b',
-  muted: '#5b6578',
-  line: '#e4e7ee',
-  accent: '#5041b6',
-  accentSoft: '#f5f3fd',
+  ink: '#0d2237',
+  muted: '#55657a',
+  line: '#e3e8ef',
+  accent: '#082d53',
+  accentSoft: '#f2f6fa',
+  dots: '#d9e3ee',
+  mark: '#f3f6fa',
+  orange: '#ff6036',
+  orangeSoft: '#fff1ec',
+  orangeInk: '#c2410c',
   paper: '#ffffff',
 };
+
+/** Inter for the PDF, so the download uses the same font as the preview. Loaded once. */
+let invoiceFontCache: Promise<{ regular: string; bold: string } | null> | null = null;
+async function fontFileBase64(path: string) {
+  const response = await fetch(path);
+  if (!response.ok) throw new Error(`Font ${path} returned ${response.status}`);
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  let binary = '';
+  for (let index = 0; index < bytes.length; index += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(index, index + 0x8000));
+  }
+  return btoa(binary);
+}
+function loadInvoiceFonts() {
+  invoiceFontCache ??= Promise.all([
+    fontFileBase64('/fonts/Inter-Regular.ttf'),
+    fontFileBase64('/fonts/Inter-Bold.ttf'),
+  ])
+    .then(([regular, bold]) => ({ regular, bold }))
+    .catch(() => {
+      invoiceFontCache = null; // try again next time
+      return null;
+    });
+  return invoiceFontCache;
+}
 
 function invoiceStatusColors(status: string) {
   const key = status.toLowerCase();
   if (key === 'paid') return { bg: '#e8f6ef', ink: '#126245' };
   if (key === 'overdue') return { bg: '#fdecec', ink: '#b4231f' };
-  if (key === 'partial') return { bg: '#f0edfc', ink: '#5041b6' };
+  if (key === 'partial') return { bg: '#f2f6fa', ink: '#082d53' };
   return { bg: '#fff4e2', ink: '#8a5300' };
 }
 
@@ -2621,9 +2651,19 @@ export async function createInvoicePdf(
   const total = documentTotal(item);
   const summary = invoiceSummary(item);
   const statusColors = invoiceStatusColors(item.status);
+  const { dots, mark, orange, orangeInk } = invoiceTheme;
+  let family = 'helvetica';
+  const inter = await loadInvoiceFonts();
+  if (inter) {
+    pdf.addFileToVFS('Inter-Regular.ttf', inter.regular);
+    pdf.addFont('Inter-Regular.ttf', 'Inter', 'normal');
+    pdf.addFileToVFS('Inter-Bold.ttf', inter.bold);
+    pdf.addFont('Inter-Bold.ttf', 'Inter', 'bold');
+    family = 'Inter';
+  }
 
   function font(size: number, color = ink, bold = false) {
-    pdf.setFont('helvetica', bold ? 'bold' : 'normal');
+    pdf.setFont(family, bold ? 'bold' : 'normal');
     pdf.setFontSize(size);
     pdf.setTextColor(color);
   }
@@ -2642,9 +2682,30 @@ export async function createInvoicePdf(
     pdf.line(left, y, right, y);
   }
 
-  // Header: accent bar, logo, invoice number
-  pdf.setFillColor(accent);
-  pdf.rect(0, 0, 210, 2.5, 'F');
+  /** Navy bar with an orange segment, echoing the orange dot in the logo. */
+  function brandBar(y: number) {
+    pdf.setFillColor(accent);
+    pdf.rect(0, y, 210, 2.5, 'F');
+    pdf.setFillColor(orange);
+    pdf.rect(left, y, 16, 2.5, 'F');
+  }
+  /** Faint 3 x 3 logo mark in the lower right corner, drawn under the content. */
+  function watermark() {
+    const size = 15;
+    const gap = 4.5;
+    const x0 = 210 - 14 - 3 * size - 2 * gap;
+    const y0 = 270 - 3 * size - 2 * gap;
+    for (let row = 0; row < 3; row++) {
+      for (let col = 0; col < 3; col++) {
+        pdf.setFillColor(row === 0 && col === 1 ? invoiceTheme.orangeSoft : mark);
+        pdf.roundedRect(x0 + col * (size + gap), y0 + row * (size + gap), size, size, 4, 4, 'F');
+      }
+    }
+  }
+
+  // Header: brand bar, logo, invoice number
+  watermark();
+  brandBar(0);
   try {
     const logo = await imageDataUrl('/infonits-logo.png');
     const { width: w, height: h } = pdf.getImageProperties(logo);
@@ -2653,7 +2714,7 @@ export async function createInvoicePdf(
     font(22, ink, true);
     pdf.text('infonits', left, 24);
   }
-  font(8, accent, true);
+  font(8, orangeInk, true);
   spaced('INVOICE', right, 18, 1, 'right');
   font(17, ink, true);
   pdf.text(item.number, right, 26, { align: 'right' });
@@ -2662,6 +2723,13 @@ export async function createInvoicePdf(
   const bandTop = 36;
   pdf.setFillColor(accentSoft);
   pdf.roundedRect(left, bandTop, width, 25, 3, 3, 'F');
+  // fine dot texture across the band
+  pdf.setFillColor(dots);
+  for (let dx = left + 3; dx < right - 1; dx += 3.4) {
+    for (let dy = bandTop + 2.6; dy < bandTop + 24; dy += 3.4) pdf.circle(dx, dy, 0.28, 'F');
+  }
+  pdf.setFillColor(orange);
+  pdf.roundedRect(left, bandTop + 5, 1.6, 15, 0.8, 0.8, 'F');
   label(invoiceAmountLabel(item), left + 6, bandTop + 8);
   font(17, ink, true);
   pdf.text(invoiceCurrency(item, total), left + 6, bandTop + 17.5);
@@ -2714,8 +2782,7 @@ export async function createInvoicePdf(
 
   function nextPage() {
     pdf.addPage();
-    pdf.setFillColor(accent);
-    pdf.rect(0, 0, 210, 2.5, 'F');
+    brandBar(0);
     font(9, ink, true);
     pdf.text(`Invoice ${item.number}`, left, 15);
     font(8, muted);
@@ -2826,8 +2893,7 @@ export async function createInvoicePdf(
     font(8, muted);
     pdf.text('hello@infonits.io  ·  www.infonits.io', right, 282, { align: 'right' });
     if (pages > 1) pdf.text(`Page ${page} of ${pages}`, right, 287, { align: 'right' });
-    pdf.setFillColor(accent);
-    pdf.rect(0, 294.5, 210, 2.5, 'F');
+    brandBar(294.5);
   }
   return pdf;
 }
@@ -2878,6 +2944,21 @@ function InvoicePreview({
           </button>
         </header>
         <div className="inv-sheet">
+          <svg className="inv-mark" viewBox="0 0 54 54" aria-hidden="true">
+            {[0, 1, 2].flatMap((row) =>
+              [0, 1, 2].map((col) => (
+                <rect
+                  key={`${row}-${col}`}
+                  x={col * 19.5}
+                  y={row * 19.5}
+                  width="15"
+                  height="15"
+                  rx="4"
+                  className={row === 0 && col === 1 ? 'is-orange' : undefined}
+                />
+              )),
+            )}
+          </svg>
           <div className="inv-head">
             <img src="/infonits-logo.png" alt="Infonits" />
             <div>

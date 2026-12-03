@@ -7,13 +7,13 @@
   --finance-bg: #eef1f7;
   --surface-sidebar: #f8f9fc;
   --surface-card-shadow: 0 1px 2px rgba(25, 35, 59, 0.05), 0 6px 16px rgba(25, 35, 59, 0.05);
-  --surface-head: #f3f2fb;
+  --surface-head: #f2f6fa;
   --surface-stripe: #fafbfd;
   --wash-green: #f1faf5;
   --wash-blue: #f2f6ff;
   --wash-red: #fdf3f3;
   --wash-amber: #fff8ec;
-  --wash-violet: #f5f3fd;
+  --wash-violet: #f2f6fa;
   background: var(--finance-bg);
 }
 body:has(.finance-workspace) {
@@ -74,9 +74,9 @@ body:has(.finance-workspace) {
   --tile-blue: #edf3ff;
   --tile-blue-edge: #cbdcf8;
   --tile-blue-ink: #1d5fbf;
-  --tile-violet: #f3f0fd;
-  --tile-violet-edge: #dcd5f7;
-  --tile-violet-ink: #5041b6;
+  --tile-violet: #f2f6fa;
+  --tile-violet-edge: #e6edf5;
+  --tile-violet-ink: #082d53;
   --tile-slate: #f5f6fa;
   --tile-slate-edge: #e2e5ee;
   --tile-slate-ink: #19233b;
@@ -256,7 +256,7 @@ body:has(.finance-workspace) {
   background: var(--surface-stripe);
 }
 .finance-workspace .local-main .office-table tbody tr:hover td {
-  background: #f1f0fa;
+  background: #f2f6fa;
 }
 .finance-workspace .local-main .local-project-totals {
   background: var(--surface-head);
@@ -349,7 +349,7 @@ body:has(.finance-workspace) {
   border: 0;
   border-radius: 8px;
   background: transparent;
-  color: #5041b6;
+  color: #082d53;
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
@@ -362,7 +362,7 @@ body:has(.finance-workspace) {
 }
 .notif-link:hover,
 .notif-close:hover {
-  background: #f3f0fd;
+  background: #f2f6fa;
 }
 
 .notif-tabs {
@@ -403,7 +403,7 @@ body:has(.finance-workspace) {
   font-weight: 600;
 }
 .notif-tabs button.active b {
-  background: #5041b6;
+  background: #082d53;
   color: #fff;
 }
 
@@ -445,7 +445,7 @@ body:has(.finance-workspace) {
   background: #f5f6fa;
 }
 .notif-item:focus-visible {
-  outline: 2px solid #5949cc;
+  outline: 2px solid #082d53;
   outline-offset: -2px;
 }
 .notif-icon {
@@ -506,7 +506,7 @@ body:has(.finance-workspace) {
   width: 8px;
   height: 8px;
   border-radius: 999px;
-  background: #5041b6;
+  background: #082d53;
 }
 .notif-empty {
   display: grid;
@@ -695,8 +695,8 @@ body:has(.finance-workspace) {
   box-shadow: 0 0 0 1px currentColor inset;
 }
 .kind-project .project-activity-icon {
-  background: #f3f0fd;
-  color: #5041b6;
+  background: #f2f6fa;
+  color: #082d53;
 }
 .kind-invoice .project-activity-icon {
   background: #edf3ff;
@@ -777,7 +777,7 @@ body:has(.finance-workspace) {
   align-items: center;
   gap: 10px;
   margin: 0 0 14px;
-  color: #5041b6;
+  color: #082d53;
   font-size: 12px;
   font-weight: 700;
 }
@@ -786,7 +786,7 @@ body:has(.finance-workspace) {
   content: '';
   flex: 1;
   height: 1px;
-  background: #d6cff6;
+  background: #e6edf5;
 }
 .project-activity-today::before {
   flex: none;
@@ -949,8 +949,8 @@ body:has(.finance-workspace) {
     background 0.15s;
 }
 .finance-workspace .local-main .office-todo-check:hover {
-  border-color: #5041b6;
-  background: #f5f3fd;
+  border-color: #082d53;
+  background: #f2f6fa;
 }
 .finance-workspace .local-main .office-todo-priority {
   display: inline-flex;
@@ -988,7 +988,7 @@ body:has(.finance-workspace) {
   height: 26px;
   padding: 0 6px;
   border-radius: 999px;
-  background: #5041b6;
+  background: #082d53;
   color: #fff;
 }
 
@@ -1000,7 +1000,7 @@ body:has(.finance-workspace) {
     border-color 0.15s;
 }
 .finance-workspace .local-main :is(.agent-lead-card, .team-member-card, .office-team-card):hover {
-  border-color: #d6cff6;
+  border-color: #e6edf5;
   box-shadow: 0 8px 20px rgba(25, 35, 59, 0.08);
   transform: translateY(-1px);
 }

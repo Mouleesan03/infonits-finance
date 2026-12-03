@@ -146,3 +146,8 @@ body,
 .local-app .local-project-ledger-head {
   background: var(--sheet-head);
 }
+
+/* Dates and amounts stay on one line; the table scrolls sideways if needed */
+.local-app .office-table td:not(:first-child) {
+  white-space: nowrap;
+}
