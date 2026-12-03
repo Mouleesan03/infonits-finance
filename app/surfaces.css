@@ -216,7 +216,7 @@ body:has(.finance-workspace) {
     padding: 10px 12px;
   }
   .finance-workspace .local-main .dash-month-grid > .dash-kpi > strong {
-    font-size: 20px;
+    font-size: 18px;
   }
 }
 .finance-workspace .local-main .dash-month-grid > .dash-kpi {
