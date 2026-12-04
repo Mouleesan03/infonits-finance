@@ -80,7 +80,7 @@ export async function GET(request: Request) {
                     expiryCheckedAt: result.checkedAt,
                     sslExpires: ssl.expires || site.sslExpires,
                     sslIssuer: ssl.issuer || site.sslIssuer,
-                    domainExpires: domain.expires,
+                    domainExpires: domain.expires || site.domainExpires,
                     domainRegistrar: domain.registrar || site.domainRegistrar,
                     domainLookupError: domain.error,
                     // A published registry date is more reliable than a typed one.

@@ -104,3 +104,18 @@ export function withUptime(site: WebsiteRecord, entry: UptimeEntry) {
   const log = Array.isArray(site.uptimeLog) ? (site.uptimeLog as UptimeEntry[]) : [];
   return [...log.filter((item) => item && item.id !== entry.id), entry].slice(-96);
 }
+
+/**
+ * The message of a thrown value. Supabase returns plain `{ message, code }` objects,
+ * not Error instances, so those are read too instead of hiding behind the fallback.
+ */
+export function errorMessage(error: unknown, fallback: string) {
+  if (error instanceof Error && error.message) return error.message;
+  if (error && typeof error === 'object' && 'message' in error) {
+    const { message, code } = error as { message?: unknown; code?: unknown };
+    if (typeof message === 'string' && message) {
+      return typeof code === 'string' && code ? `${message} (${code})` : message;
+    }
+  }
+  return fallback;
+}

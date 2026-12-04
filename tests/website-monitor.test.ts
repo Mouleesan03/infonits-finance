@@ -33,3 +33,45 @@ describe('website monitoring security', () => {
     expect(() => verifyAgentToken(`${token}x`)).toThrow(/Invalid agent token/);
   });
 });
+
+describe('website name from the home page', () => {
+  it('prefers og:site_name', async () => {
+    const { siteNameFromHtml } = await import('@/lib/website-monitor');
+    expect(
+      siteNameFromHtml(
+        '<meta property="og:site_name" content="Nexplate &amp; Co"><title>Home | X</title>',
+      ),
+    ).toBe('Nexplate & Co');
+  });
+  it('takes the shortest part of the title', async () => {
+    const { siteNameFromHtml } = await import('@/lib/website-monitor');
+    expect(siteNameFromHtml('<title>HertsGas &#8211; Your Local LPG Experts</title>')).toBe(
+      'HertsGas',
+    );
+    expect(
+      siteNameFromHtml('<title>Web Development, Custom Software &amp; Branding | Infonits</title>'),
+    ).toBe('Infonits');
+    expect(siteNameFromHtml('<p>no title</p>')).toBe('');
+  });
+});
+
+describe('error messages and platform domains', () => {
+  it('reads Supabase plain-object errors', async () => {
+    vi.doMock('@supabase/supabase-js', () => ({ createClient: vi.fn() }));
+    const { errorMessage } = await import('@/lib/website-workspace');
+    expect(errorMessage({ message: 'Invalid API key' }, 'Heartbeat failed.')).toBe(
+      'Invalid API key',
+    );
+    expect(errorMessage({ message: 'permission denied', code: '42501' }, 'x')).toBe(
+      'permission denied (42501)',
+    );
+    expect(errorMessage(new Error('boom'), 'x')).toBe('boom');
+    expect(errorMessage('nope', 'Heartbeat failed.')).toBe('Heartbeat failed.');
+  });
+  it('does not look up a hosting platform as the site domain', async () => {
+    const { checkDomainExpiry } = await import('@/lib/website-monitor');
+    const result = await checkDomainExpiry('https://someone.github.io/');
+    expect(result.expires).toBe('');
+    expect(result.error).toMatch(/hosting platform/);
+  });
+});
