@@ -319,12 +319,6 @@ export function TeamDigitalCard({
                   </span>
                 ) : null}
               </div>
-              {card.signature ? (
-                <div className="dcard-signature is-mini">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={card.signature} alt="" />
-                </div>
-              ) : null}
               <div className="dcard-qr">
                 {qr ? (
                   // eslint-disable-next-line @next/next/no-img-element

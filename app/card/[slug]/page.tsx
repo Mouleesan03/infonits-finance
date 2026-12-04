@@ -173,16 +173,6 @@ export default async function CardPage({ params, searchParams }: Props) {
             ) : null}
           </dl>
 
-          {card.signature ? (
-            <figure className="dcard-signature">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={card.signature} alt={`Signature of ${card.name}`} />
-              <figcaption>
-                <b>{card.name}</b>
-                {card.role ? <span>{card.role}</span> : null}
-              </figcaption>
-            </figure>
-          ) : null}
 
           <div className="dcard-buttons">
             <CardShareButton title={card.name} path={path} />
