@@ -138,6 +138,23 @@ const sourceLabels: Record<FinanceEntry['source'], string> = {
   work: 'Project work',
 };
 
+/** Cash in hand from paid records: money in minus money out, plus savings and loans recorded. */
+export function cashHolding(entries: FinanceEntry[]) {
+  let cash = 0;
+  let saved = 0;
+  let loans = 0;
+  let opening = 0;
+  for (const entry of entries) {
+    if (entry.status !== 'Paid') continue;
+    if (entry.category === OPENING_BALANCE_CATEGORY) opening += entry.value;
+    if (entry.type === 'Income') cash += entry.value;
+    else if (entry.type === 'Expense') cash -= entry.value;
+    else if (entry.type === 'Loan') loans += entry.value;
+    else saved += entry.value;
+  }
+  return { cash, saved, loans, opening };
+}
+
 export function FinanceBoard({
   entries,
   today,
@@ -170,21 +187,7 @@ export function FinanceBoard({
   const previous = range ? sumFlows(entries, range.previousFrom, range.previousTo) : null;
 
   // What the business holds right now, from everything recorded so far.
-  const holding = useMemo(() => {
-    let cash = 0;
-    let saved = 0;
-    let loans = 0;
-    let opening = 0;
-    for (const entry of entries) {
-      if (entry.status !== 'Paid') continue;
-      if (entry.category === OPENING_BALANCE_CATEGORY) opening += entry.value;
-      if (entry.type === 'Income') cash += entry.value;
-      else if (entry.type === 'Expense') cash -= entry.value;
-      else if (entry.type === 'Loan') loans += entry.value;
-      else saved += entry.value;
-    }
-    return { cash, saved, loans, opening };
-  }, [entries]);
+  const holding = useMemo(() => cashHolding(entries), [entries]);
   const collectTotal = toCollect.reduce((sum, item) => sum + item.value, 0);
   const payTotal = toPay.reduce((sum, item) => sum + item.value, 0);
   const afterDues = holding.cash + collectTotal - payTotal;

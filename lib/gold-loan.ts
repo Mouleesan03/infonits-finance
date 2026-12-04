@@ -38,6 +38,10 @@ export type SavingsDeposit = {
   termUnit: TermUnit;
   startDate: string;
   autoRenew: boolean;
+  /** Account or certificate number from the bank, optional. */
+  accountNumber?: string;
+  /** Withholding tax taken from interest when it is credited, in percent. Missing means 10. */
+  taxRate?: number;
   /** The day the money was taken out; it stops counting from that day. */
   withdrawnDate?: string;
   notes?: string;
@@ -151,11 +155,19 @@ export function loanTotals(tickets: GoldLoanTicket[], date: string) {
 
 // ---------- Savings ----------
 
-/** Interest one full term earns on `amount`. Months use rate ÷ 12, days use rate ÷ 365. */
-function termInterest(deposit: SavingsDeposit, amount: number) {
-  return deposit.termUnit === 'months'
-    ? (amount * deposit.annualRate * deposit.termLength) / 100 / 12
-    : amount * dailyRate(deposit.annualRate) * deposit.termLength;
+/** Sri Lanka withholding tax on deposit interest, used when a deposit does not set its own. */
+export const DEFAULT_DEPOSIT_TAX = 10;
+
+const taxRateOf = (deposit: SavingsDeposit) =>
+  Math.min(100, Math.max(0, deposit.taxRate ?? DEFAULT_DEPOSIT_TAX));
+
+/**
+ * Interest a term credits on `amount`, the way banks pay fixed deposits: actual days ÷ 365
+ * (also for month terms), rounded to cents, with withholding tax taken off.
+ */
+function termInterest(deposit: SavingsDeposit, amount: number, days: number) {
+  const gross = round(amount * dailyRate(deposit.annualRate) * days);
+  return round(gross - round((gross * taxRateOf(deposit)) / 100));
 }
 
 function cycleEnd(deposit: SavingsDeposit, cycleStart: string) {
@@ -165,19 +177,26 @@ function cycleEnd(deposit: SavingsDeposit, cycleStart: string) {
 }
 
 export type DepositPosition = {
-  /** Value counting interest that has built up, credited or not. 0 before start or after withdrawal. */
+  /**
+   * Balance the bank shows: the amount plus interest already credited at each maturity.
+   * 0 before start or after withdrawal.
+   */
   value: number;
-  /** Interest built up since the start. */
+  /** Interest credited so far, after tax. */
   interestEarned: number;
+  /** Interest building up in the running term, after tax; the bank credits it at maturity. */
+  accrued: number;
   /** End of the term running on that day (the first maturity for a deposit that does not renew). */
   maturityDate: string;
-  /** Value on that maturity date. */
+  /** Balance once that term's interest is credited. */
   maturityValue: number;
   /** Matured and not renewing: the money is sitting there, ready to use. */
   matured: boolean;
   active: boolean;
-  /** Interest added per day during the running term. */
+  /** Interest (after tax) building per day during the running term. */
   dailyInterest: number;
+  /** Withholding tax rate used, in percent. */
+  taxRate: number;
 };
 
 export function depositPosition(deposit: SavingsDeposit, date: string): DepositPosition {
@@ -185,28 +204,32 @@ export function depositPosition(deposit: SavingsDeposit, date: string): DepositP
   let cycleStart = deposit.startDate;
   let balance = deposit.amount;
   let end = valid ? cycleEnd(deposit, cycleStart) : deposit.startDate;
-  // Each renewal rolls the interest into the next term.
+  // Each renewal credits the term's interest and rolls it into the next term.
   while (valid && deposit.autoRenew && end <= date) {
-    balance += termInterest(deposit, balance);
+    balance = round(balance + termInterest(deposit, balance, daysBetween(cycleStart, end)));
     cycleStart = end;
     end = cycleEnd(deposit, cycleStart);
   }
-  const fullTerm = valid ? termInterest(deposit, balance) : 0;
   const termDays = Math.max(1, daysBetween(cycleStart, end));
+  const fullTerm = valid ? termInterest(deposit, balance, termDays) : 0;
+  const matured = valid && !deposit.autoRenew && date >= end;
+  // A deposit that does not renew gets its interest credited on the maturity day.
+  if (matured) balance = round(balance + fullTerm);
   const elapsed = Math.min(termDays, Math.max(0, daysBetween(cycleStart, date)));
-  const value = balance + (fullTerm * elapsed) / termDays;
+  const accrued = matured ? 0 : round((fullTerm * elapsed) / termDays);
   const withdrawn = Boolean(deposit.withdrawnDate && deposit.withdrawnDate <= date);
   const started = date >= deposit.startDate;
-  const matured = !deposit.autoRenew && date >= end;
   const active = started && !withdrawn;
   return {
-    value: active ? round(value) : 0,
-    interestEarned: started ? round(value - deposit.amount) : 0,
+    value: active ? round(balance) : 0,
+    interestEarned: started ? round(balance - deposit.amount) : 0,
+    accrued: active ? accrued : 0,
     maturityDate: end,
-    maturityValue: round(balance + fullTerm),
+    maturityValue: matured ? round(balance) : round(balance + fullTerm),
     matured,
     active,
     dailyInterest: active && !matured ? round(fullTerm / termDays) : 0,
+    taxRate: taxRateOf(deposit),
   };
 }
 
@@ -215,6 +238,7 @@ export function savingsTotals(deposits: SavingsDeposit[], date: string) {
   let principal = 0;
   let value = 0;
   let interestEarned = 0;
+  let accrued = 0;
   let dailyInterest = 0;
   for (const deposit of deposits) {
     const position = depositPosition(deposit, date);
@@ -222,6 +246,7 @@ export function savingsTotals(deposits: SavingsDeposit[], date: string) {
     principal += deposit.amount;
     value += position.value;
     interestEarned += position.interestEarned;
+    accrued += position.accrued;
     dailyInterest += position.dailyInterest;
     const place = deposit.place.trim() || 'Other';
     const current = byPlace.get(place) ?? { principal: 0, value: 0, interest: 0 };
@@ -235,6 +260,7 @@ export function savingsTotals(deposits: SavingsDeposit[], date: string) {
     principal: round(principal),
     value: round(value),
     interestEarned: round(interestEarned),
+    accrued: round(accrued),
     dailyInterest: round(dailyInterest),
     byPlace: [...byPlace.entries()]
       .map(([place, total]) => ({ place, ...total }))

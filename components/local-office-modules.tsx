@@ -88,8 +88,15 @@ import {
   type RecurringFrequency,
 } from '@/lib/recurring';
 import { PAGE_SIZE, Pagination } from './ui/pagination';
-import { GoldLoanBoard } from './gold-loan-board';
-import { PeopleMoneyBoard } from './people-money-board';
+import { GoldLoanBoard, type GoldLoanBoardHandle } from './gold-loan-board';
+import { PeopleMoneyBoard, type PeopleMoneyBoardHandle } from './people-money-board';
+import {
+  FinanceAddMenu,
+  FinanceOverview,
+  FinanceTabs,
+  type AddKind,
+  type FinanceTab,
+} from './finance-overview';
 import { type PersonLoan } from '@/lib/person-loans';
 import { moneyReminders, type MoneySources } from '@/lib/money-reminders';
 import {
@@ -3652,6 +3659,22 @@ function PaymentsModule({
   personLoans: PersonLoan[];
   onPersonLoansChange: (v: PersonLoan[]) => void;
 }) {
+  const [tab, setTab] = useState<FinanceTab>('overview');
+  const goldBoard = useRef<GoldLoanBoardHandle>(null);
+  const peopleBoard = useRef<PeopleMoneyBoardHandle>(null);
+  function pickAdd(kind: AddKind) {
+    if (kind === 'transaction') {
+      setTab('cash');
+      setFormOpen(true);
+    } else if (kind === 'person') {
+      setTab('people');
+      peopleBoard.current?.add();
+    } else {
+      setTab('loans');
+      if (kind === 'ticket') goldBoard.current?.addTicket();
+      else goldBoard.current?.addDeposit();
+    }
+  }
   const [draft, setDraft] = useState({
     type: 'Income' as Payment['type'],
     category: 'Project',
@@ -3829,45 +3852,71 @@ function PaymentsModule({
       <ModuleHeader
         eyebrow="FINANCE"
         title="Finance tracker"
-        subtitle="Paid invoices, operating expenses and additional cash records in one connected ledger."
-        action="Add transaction"
-        onAction={() => setFormOpen(!formOpen)}
-      />
-      <FinanceBoard
-        entries={financeEntries}
-        today={today()}
-        toCollect={toCollect}
-        toPay={toPay}
-        monthlyBills={monthlyBills}
-        onAdd={() => setFormOpen(true)}
-        onDelete={(id) => changePayments(items.filter((item) => item.id !== id))}
-        onSetOpening={(value) =>
-          changePayments([
-            {
-              id: 'opening-balance',
-              type: 'Income',
-              category: OPENING_BALANCE_CATEGORY,
-              note: 'Starting bank and cash balance',
-              amount: value,
-              currency: 'LKR',
-              exchangeRate: 1,
-              date: items.find((item) => item.id === 'opening-balance')?.date ?? today(),
-              status: 'Paid',
-            },
-            ...items.filter((item) => item.id !== 'opening-balance'),
-          ])
-        }
-      />
-      <GoldLoanBoard
-        tickets={goldLoans}
-        deposits={savingsDeposits}
-        plan={goldPlan}
-        today={today()}
-        onTicketsChange={onGoldLoansChange}
-        onDepositsChange={onSavingsDepositsChange}
-        onPlanChange={onGoldPlanChange}
-      />
-      <PeopleMoneyBoard items={personLoans} today={today()} onChange={onPersonLoansChange} />
+        subtitle="What you have, what you owe and what needs doing, in one place."
+      >
+        <FinanceAddMenu onPick={pickAdd} />
+      </ModuleHeader>
+      <FinanceTabs tab={tab} onTab={setTab} />
+      <div hidden={tab !== 'overview'}>
+        <FinanceOverview
+          entries={financeEntries}
+          toCollect={toCollect}
+          toPay={toPay}
+          tickets={goldLoans}
+          deposits={savingsDeposits}
+          plan={goldPlan}
+          personLoans={personLoans}
+          today={today()}
+          onOpen={setTab}
+        />
+      </div>
+      <div hidden={tab !== 'cash'}>
+        <FinanceBoard
+          entries={financeEntries}
+          today={today()}
+          toCollect={toCollect}
+          toPay={toPay}
+          monthlyBills={monthlyBills}
+          onAdd={() => setFormOpen(true)}
+          onDelete={(id) => changePayments(items.filter((item) => item.id !== id))}
+          onSetOpening={(value) =>
+            changePayments([
+              {
+                id: 'opening-balance',
+                type: 'Income',
+                category: OPENING_BALANCE_CATEGORY,
+                note: 'Starting bank and cash balance',
+                amount: value,
+                currency: 'LKR',
+                exchangeRate: 1,
+                date: items.find((item) => item.id === 'opening-balance')?.date ?? today(),
+                status: 'Paid',
+              },
+              ...items.filter((item) => item.id !== 'opening-balance'),
+            ])
+          }
+        />
+      </div>
+      <div hidden={tab !== 'loans'}>
+        <GoldLoanBoard
+          ref={goldBoard}
+          tickets={goldLoans}
+          deposits={savingsDeposits}
+          plan={goldPlan}
+          today={today()}
+          onTicketsChange={onGoldLoansChange}
+          onDepositsChange={onSavingsDepositsChange}
+          onPlanChange={onGoldPlanChange}
+        />
+      </div>
+      <div hidden={tab !== 'people'}>
+        <PeopleMoneyBoard
+          ref={peopleBoard}
+          items={personLoans}
+          today={today()}
+          onChange={onPersonLoansChange}
+        />
+      </div>
       {formOpen && (
         <FormModal
           title="Add finance record"

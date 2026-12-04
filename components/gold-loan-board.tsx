@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useImperativeHandle, useMemo, useState } from 'react';
 import {
   CalendarClock,
   Check,
@@ -20,6 +20,7 @@ import {
 import { formatCompactMoney, formatDate, formatMoney } from '@/lib/format';
 import {
   daysBetween,
+  DEFAULT_DEPOSIT_TAX,
   depositPosition,
   forecast,
   indications,
@@ -83,12 +84,17 @@ type DepositDraft = {
   customDays: string;
   startDate: string;
   autoRenew: boolean;
+  accountNumber: string;
+  taxRate: string;
   notes: string;
 };
 
 type PaymentDraft = { ticketId: string; date: string; amount: string };
 
 const newId = () => crypto.randomUUID();
+
+/** Lets the Finance tracker's Add menu open this board's forms. */
+export type GoldLoanBoardHandle = { addTicket: () => void; addDeposit: () => void };
 
 export function GoldLoanBoard({
   tickets,
@@ -98,7 +104,9 @@ export function GoldLoanBoard({
   onTicketsChange,
   onDepositsChange,
   onPlanChange,
+  ref,
 }: {
+  ref?: React.Ref<GoldLoanBoardHandle>;
   tickets: GoldLoanTicket[];
   deposits: SavingsDeposit[];
   plan: GoldPlan;
@@ -113,6 +121,36 @@ export function GoldLoanBoard({
   const [paymentDraft, setPaymentDraft] = useState<PaymentDraft | null>(null);
   const [removing, setRemoving] = useState<{ kind: 'ticket' | 'deposit'; id: string } | null>(null);
   const date = onDate || today;
+
+  function addDeposit() {
+    setDepositDraft({
+      place: DEFAULT_BANK,
+      placeOther: '',
+      amount: '',
+      annualRate: '',
+      term: '1-months',
+      customDays: '',
+      startDate: today,
+      autoRenew: true,
+      accountNumber: '',
+      taxRate: String(DEFAULT_DEPOSIT_TAX),
+      notes: '',
+    });
+  }
+
+  function addTicket() {
+    setTicketDraft({
+      ticketNumber: '',
+      bank: DEFAULT_BANK,
+      principal: '',
+      annualRate: '',
+      startDate: today,
+      maturityDate: '',
+      notes: '',
+    });
+  }
+
+  useImperativeHandle(ref, () => ({ addTicket, addDeposit }));
 
   const loans = loanTotals(tickets, today);
   const loansOn = loanTotals(tickets, date);
@@ -174,7 +212,9 @@ export function GoldLoanBoard({
         ? [Number(depositDraft.customDays), 'days']
         : depositDraft.term.split('-');
     const termLength = Number(length);
+    const taxRate = depositDraft.taxRate.trim() === '' ? undefined : Number(depositDraft.taxRate);
     if (!(amount > 0) || !(annualRate >= 0) || !(termLength > 0)) return;
+    if (taxRate !== undefined && !(taxRate >= 0 && taxRate <= 100)) return;
     const place =
       depositDraft.place === 'Other' ? depositDraft.placeOther.trim() : depositDraft.place;
     const fields = {
@@ -185,6 +225,8 @@ export function GoldLoanBoard({
       termUnit: unit as TermUnit,
       startDate: depositDraft.startDate || today,
       autoRenew: depositDraft.autoRenew,
+      accountNumber: depositDraft.accountNumber.trim() || undefined,
+      taxRate,
       notes: depositDraft.notes.trim() || undefined,
     };
     onDepositsChange(
@@ -238,6 +280,8 @@ export function GoldLoanBoard({
           ),
       startDate: deposit.startDate,
       autoRenew: deposit.autoRenew,
+      accountNumber: deposit.accountNumber ?? '',
+      taxRate: String(deposit.taxRate ?? DEFAULT_DEPOSIT_TAX),
       notes: deposit.notes ?? '',
     });
   }
@@ -255,41 +299,11 @@ export function GoldLoanBoard({
           <p>Loan tickets, savings deposits and the plan to clear the tickets.</p>
         </div>
         <div className="gl-head-actions">
-          <button
-            type="button"
-            className="button button-outline button-sm"
-            onClick={() =>
-              setDepositDraft({
-                place: DEFAULT_BANK,
-                placeOther: '',
-                amount: '',
-                annualRate: '',
-                term: '1-months',
-                customDays: '',
-                startDate: today,
-                autoRenew: true,
-                notes: '',
-              })
-            }
-          >
+          <button type="button" className="button button-outline button-sm" onClick={addDeposit}>
             <PiggyBank size={15} />
             Add deposit
           </button>
-          <button
-            type="button"
-            className="button button-primary button-sm"
-            onClick={() =>
-              setTicketDraft({
-                ticketNumber: '',
-                bank: DEFAULT_BANK,
-                principal: '',
-                annualRate: '',
-                startDate: today,
-                maturityDate: '',
-                notes: '',
-              })
-            }
-          >
+          <button type="button" className="button button-primary button-sm" onClick={addTicket}>
             <Plus size={15} />
             Add ticket
           </button>
@@ -314,8 +328,8 @@ export function GoldLoanBoard({
           <span>Savings today</span>
           <strong title={formatMoney(savings.value)}>{formatMoney(savings.value)}</strong>
           <small>
-            {formatCompactMoney(savings.interestEarned)} interest earned ·{' '}
-            {formatMoney(savings.dailyInterest)} a day
+            {formatCompactMoney(savings.interestEarned)} credited ·{' '}
+            {formatCompactMoney(savings.accrued)} building, after tax
           </small>
         </article>
         <article className="gl-kpi is-cover">
@@ -370,123 +384,131 @@ export function GoldLoanBoard({
           <p className="gl-empty">No tickets yet. Add each gold loan ticket from the bank.</p>
         ) : (
           <ul className="gl-list">
-            {tickets.map((ticket) => {
-              const now = ticketBalance(ticket, today);
-              const then = ticketBalance(ticket, date);
-              const daysLeft = ticket.maturityDate ? daysBetween(today, ticket.maturityDate) : null;
-              return (
-                <li key={ticket.id} className={now.cleared ? 'is-cleared' : ''}>
-                  <div className="gl-item-head">
-                    <div>
-                      <strong>#{ticket.ticketNumber}</strong>
-                      <span>
-                        {ticket.bank} · {ticket.annualRate}% · from {formatDate(ticket.startDate)}
-                      </span>
-                    </div>
-                    {now.cleared ? (
-                      <em className="gl-tag is-good">Cleared</em>
-                    ) : daysLeft !== null ? (
-                      <em
-                        className={`gl-tag ${daysLeft < 0 ? 'is-bad' : daysLeft <= 30 ? 'is-warn' : ''}`}
-                      >
-                        {daysLeft < 0 ? `${-daysLeft}d overdue` : `Matures in ${daysLeft}d`}
-                      </em>
-                    ) : null}
-                  </div>
-                  <dl className="gl-figures">
-                    <div>
-                      <dt>Principal</dt>
-                      <dd>{formatMoney(now.principal)}</dd>
-                    </div>
-                    <div>
-                      <dt>Interest so far</dt>
-                      <dd>{formatMoney(now.interestDue)}</dd>
-                    </div>
-                    <div>
-                      <dt>Per day</dt>
-                      <dd>{formatMoney(now.dailyInterest)}</dd>
-                    </div>
-                    <div>
-                      <dt>Payable today</dt>
-                      <dd className="is-strong">{formatMoney(now.payable)}</dd>
-                    </div>
-                    {date !== today && (
+            {tickets
+              .toSorted(
+                (left, right) =>
+                  Number(ticketBalance(left, today).cleared) -
+                  Number(ticketBalance(right, today).cleared),
+              )
+              .map((ticket) => {
+                const now = ticketBalance(ticket, today);
+                const then = ticketBalance(ticket, date);
+                const daysLeft = ticket.maturityDate
+                  ? daysBetween(today, ticket.maturityDate)
+                  : null;
+                return (
+                  <li key={ticket.id} className={now.cleared ? 'is-cleared' : ''}>
+                    <div className="gl-item-head">
                       <div>
-                        <dt>On {formatDate(date)}</dt>
-                        <dd className="is-strong">{formatMoney(then.payable)}</dd>
+                        <strong>#{ticket.ticketNumber}</strong>
+                        <span>
+                          {ticket.bank} · {ticket.annualRate}% · from {formatDate(ticket.startDate)}
+                        </span>
                       </div>
-                    )}
-                    {now.paid > 0 && (
+                      {now.cleared ? (
+                        <em className="gl-tag is-good">Cleared</em>
+                      ) : daysLeft !== null ? (
+                        <em
+                          className={`gl-tag ${daysLeft < 0 ? 'is-bad' : daysLeft <= 30 ? 'is-warn' : ''}`}
+                        >
+                          {daysLeft < 0 ? `${-daysLeft}d overdue` : `Matures in ${daysLeft}d`}
+                        </em>
+                      ) : null}
+                    </div>
+                    <dl className="gl-figures">
                       <div>
-                        <dt>Paid so far</dt>
-                        <dd>{formatMoney(now.paid)}</dd>
+                        <dt>Principal</dt>
+                        <dd>{formatMoney(now.principal)}</dd>
                       </div>
-                    )}
-                  </dl>
-                  {ticket.notes && <p className="gl-note">{ticket.notes}</p>}
-                  <div className="gl-actions">
-                    {!now.cleared && (
+                      <div>
+                        <dt>Interest so far</dt>
+                        <dd>{formatMoney(now.interestDue)}</dd>
+                      </div>
+                      <div>
+                        <dt>Per day</dt>
+                        <dd>{formatMoney(now.dailyInterest)}</dd>
+                      </div>
+                      <div>
+                        <dt>Payable today</dt>
+                        <dd className="is-strong">{formatMoney(now.payable)}</dd>
+                      </div>
+                      {date !== today && (
+                        <div>
+                          <dt>On {formatDate(date)}</dt>
+                          <dd className="is-strong">{formatMoney(then.payable)}</dd>
+                        </div>
+                      )}
+                      {now.paid > 0 && (
+                        <div>
+                          <dt>Paid so far</dt>
+                          <dd>{formatMoney(now.paid)}</dd>
+                        </div>
+                      )}
+                    </dl>
+                    {ticket.notes && <p className="gl-note">{ticket.notes}</p>}
+                    <div className="gl-actions">
+                      {!now.cleared && (
+                        <button
+                          type="button"
+                          className="button button-outline button-sm"
+                          onClick={() =>
+                            setPaymentDraft({ ticketId: ticket.id, date: today, amount: '' })
+                          }
+                        >
+                          <HandCoins size={14} />
+                          Pay
+                        </button>
+                      )}
+                      {(ticket.payments ?? []).length > 0 && (
+                        <button
+                          type="button"
+                          className="button button-ghost button-sm"
+                          title="Undo the last payment"
+                          onClick={() =>
+                            onTicketsChange(
+                              tickets.map((item) =>
+                                item.id === ticket.id
+                                  ? { ...item, payments: item.payments.slice(0, -1) }
+                                  : item,
+                              ),
+                            )
+                          }
+                        >
+                          <Undo2 size={14} />
+                          Undo payment
+                        </button>
+                      )}
                       <button
                         type="button"
-                        className="button button-outline button-sm"
+                        className="icon-button"
+                        aria-label={`Edit ticket ${ticket.ticketNumber}`}
                         onClick={() =>
-                          setPaymentDraft({ ticketId: ticket.id, date: today, amount: '' })
+                          setTicketDraft({
+                            id: ticket.id,
+                            ticketNumber: ticket.ticketNumber,
+                            bank: ticket.bank,
+                            principal: String(ticket.principal),
+                            annualRate: String(ticket.annualRate),
+                            startDate: ticket.startDate,
+                            maturityDate: ticket.maturityDate ?? '',
+                            notes: ticket.notes ?? '',
+                          })
                         }
                       >
-                        <HandCoins size={14} />
-                        Pay
+                        <Pencil size={15} />
                       </button>
-                    )}
-                    {(ticket.payments ?? []).length > 0 && (
                       <button
                         type="button"
-                        className="button button-ghost button-sm"
-                        title="Undo the last payment"
-                        onClick={() =>
-                          onTicketsChange(
-                            tickets.map((item) =>
-                              item.id === ticket.id
-                                ? { ...item, payments: item.payments.slice(0, -1) }
-                                : item,
-                            ),
-                          )
-                        }
+                        className="icon-button"
+                        aria-label={`Delete ticket ${ticket.ticketNumber}`}
+                        onClick={() => setRemoving({ kind: 'ticket', id: ticket.id })}
                       >
-                        <Undo2 size={14} />
-                        Undo payment
+                        <Trash2 size={15} />
                       </button>
-                    )}
-                    <button
-                      type="button"
-                      className="icon-button"
-                      aria-label={`Edit ticket ${ticket.ticketNumber}`}
-                      onClick={() =>
-                        setTicketDraft({
-                          id: ticket.id,
-                          ticketNumber: ticket.ticketNumber,
-                          bank: ticket.bank,
-                          principal: String(ticket.principal),
-                          annualRate: String(ticket.annualRate),
-                          startDate: ticket.startDate,
-                          maturityDate: ticket.maturityDate ?? '',
-                          notes: ticket.notes ?? '',
-                        })
-                      }
-                    >
-                      <Pencil size={15} />
-                    </button>
-                    <button
-                      type="button"
-                      className="icon-button"
-                      aria-label={`Delete ticket ${ticket.ticketNumber}`}
-                      onClick={() => setRemoving({ kind: 'ticket', id: ticket.id })}
-                    >
-                      <Trash2 size={15} />
-                    </button>
-                  </div>
-                </li>
-              );
-            })}
+                    </div>
+                  </li>
+                );
+              })}
           </ul>
         )}
         {tickets.length > 0 && (
@@ -539,6 +561,7 @@ export function GoldLoanBoard({
                     <div>
                       <strong>{formatMoney(deposit.amount)}</strong>
                       <span>
+                        {deposit.accountNumber ? `#${deposit.accountNumber} · ` : ''}
                         {deposit.place} · {deposit.annualRate}% · {termLabel(deposit)}
                         {deposit.autoRenew ? ' · renews' : ''}
                       </span>
@@ -556,12 +579,18 @@ export function GoldLoanBoard({
                   </div>
                   <dl className="gl-figures">
                     <div>
-                      <dt>Interest earned</dt>
+                      <dt>Balance today</dt>
+                      <dd>{formatMoney(withdrawn ? 0 : position.value)}</dd>
+                    </div>
+                    <div>
+                      <dt>Interest credited</dt>
                       <dd>{formatMoney(position.interestEarned)}</dd>
                     </div>
                     <div>
-                      <dt>Value today</dt>
-                      <dd>{formatMoney(withdrawn ? 0 : position.value)}</dd>
+                      <dt title="Builds day by day; the bank adds it on the maturity date">
+                        Building this term
+                      </dt>
+                      <dd>{formatMoney(withdrawn ? 0 : position.accrued)}</dd>
                     </div>
                     <div>
                       <dt>At maturity</dt>
@@ -614,7 +643,10 @@ export function GoldLoanBoard({
         )}
         {deposits.length > 0 && (
           <footer className="gl-total">
-            <span>{formatCompactMoney(savings.principal)} put in</span>
+            <span>
+              {formatCompactMoney(savings.principal)} put in · bank pays interest at each maturity,
+              after tax
+            </span>
             <strong>
               {date === today
                 ? `Total ${formatMoney(savings.value)}`
@@ -899,6 +931,29 @@ export function GoldLoanBoard({
                 type="date"
                 value={depositDraft.startDate}
                 onChange={(e) => setDepositDraft({ ...depositDraft, startDate: e.target.value })}
+              />
+            </label>
+            <label>
+              <span>Account number</span>
+              <input
+                inputMode="numeric"
+                placeholder="Optional, e.g. 3030907318"
+                value={depositDraft.accountNumber}
+                onChange={(e) =>
+                  setDepositDraft({ ...depositDraft, accountNumber: e.target.value })
+                }
+              />
+            </label>
+            <label>
+              <span>Tax on interest %</span>
+              <input
+                type="number"
+                min="0"
+                max="100"
+                step="0.01"
+                inputMode="decimal"
+                value={depositDraft.taxRate}
+                onChange={(e) => setDepositDraft({ ...depositDraft, taxRate: e.target.value })}
               />
             </label>
             <label className="gl-check">

@@ -35,6 +35,7 @@ const deposit = (patch: Partial<SavingsDeposit> = {}): SavingsDeposit => ({
   termUnit: 'months',
   startDate: '2026-01-01',
   autoRenew: false,
+  taxRate: 0,
   ...patch,
 });
 
@@ -95,32 +96,78 @@ describe('ticketBalance', () => {
 });
 
 describe('depositPosition', () => {
-  it('earns one month at rate ÷ 12 and stops at maturity when not renewing', () => {
+  it('matches the Commercial Bank app: interest credited at maturity, less 10% tax', () => {
+    const today = '2026-12-04';
+    // 3 months at 9.25% from 27 Jun: 92 days → 2,331.51 gross, 233.15 tax.
+    const threeMonth = deposit({
+      amount: 100_000,
+      annualRate: 9.25,
+      termLength: 3,
+      startDate: '2026-06-27',
+      autoRenew: true,
+      taxRate: undefined,
+    });
+    expect(depositPosition(threeMonth, today).value).toBe(102_098.36);
+    // 1 month at 8% from 23 Oct: 31 days → 2,717.81 gross, 271.78 tax.
+    const oneMonth = deposit({
+      amount: 400_000,
+      annualRate: 8,
+      startDate: '2026-10-23',
+      autoRenew: true,
+      taxRate: undefined,
+    });
+    expect(depositPosition(oneMonth, today).value).toBe(402_446.03);
+    // Started 21 Nov, first maturity 21 Dec: nothing credited yet.
+    const fresh = deposit({
+      amount: 300_000,
+      annualRate: 8,
+      startDate: '2026-11-21',
+      autoRenew: true,
+      taxRate: undefined,
+    });
+    const position = depositPosition(fresh, today);
+    expect(position.value).toBe(300_000);
+    expect(position.interestEarned).toBe(0);
+    expect(position.maturityDate).toBe('2026-12-21');
+    // 30 days → 1,972.60 gross, 197.26 tax.
+    expect(position.maturityValue).toBe(301_775.34);
+    expect(position.accrued).toBe(Math.round(((1_775.34 * 13) / 30) * 100) / 100);
+    expect(position.taxRate).toBe(10);
+  });
+
+  it('credits a term that does not renew on its maturity day', () => {
+    // 31 days at 12%: 1,019.18 with no tax.
+    expect(depositPosition(deposit(), '2026-01-31')).toMatchObject({
+      value: 100_000,
+      matured: false,
+    });
     expect(depositPosition(deposit(), '2026-02-01')).toMatchObject({
       maturityDate: '2026-02-01',
-      maturityValue: 101_000,
-      value: 101_000,
+      maturityValue: 101_019.18,
+      value: 101_019.18,
+      accrued: 0,
       matured: true,
     });
-    expect(depositPosition(deposit(), '2026-05-01').value).toBe(101_000);
+    expect(depositPosition(deposit(), '2026-05-01').value).toBe(101_019.18);
   });
 
   it('builds interest day by day inside the term', () => {
     // 100-day term at 7.3%: 100,000 × 7.3% × 100 ÷ 365 = 2,000, i.e. 20 a day.
     const d = deposit({ termLength: 100, termUnit: 'days', annualRate: 7.3 });
     const position = depositPosition(d, '2026-01-26');
-    expect(position.interestEarned).toBe(500);
+    expect(position.accrued).toBe(500);
+    expect(position.value).toBe(100_000);
     expect(position.dailyInterest).toBe(20);
     expect(position.maturityDate).toBe('2026-04-11');
     expect(position.maturityValue).toBe(102_000);
   });
 
-  it('rolls interest into the next term when it renews', () => {
+  it('rolls credited interest into the next term when it renews', () => {
     const d = deposit({ autoRenew: true });
     const position = depositPosition(d, '2026-03-01');
-    expect(position.value).toBe(102_010);
+    // 31 days on 100,000 then 28 days on 101,019.18 at 12%.
+    expect(position.value).toBe(101_949.11);
     expect(position.maturityDate).toBe('2026-04-01');
-    expect(position.maturityValue).toBeCloseTo(102_010 * 1.01, 2);
   });
 
   it('counts nothing before start or after withdrawal', () => {
@@ -138,12 +185,12 @@ describe('depositPosition', () => {
       '2026-02-01',
     );
     expect(totals.principal).toBe(800_000);
-    expect(totals.value).toBe(808_000);
+    expect(totals.value).toBe(808_153.42);
     expect(totals.byPlace[0]).toEqual({
       place: 'Commercial Bank',
       principal: 500_000,
-      value: 505_000,
-      interest: 5_000,
+      value: 505_095.89,
+      interest: 5_095.89,
     });
   });
 });
