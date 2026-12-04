@@ -14,6 +14,7 @@ import {
 import { formatCompactMoney, formatDate, formatMoney } from '@/lib/format';
 import {
   supplierKinds,
+  supplierMonths,
   supplierSummaries,
   type ProjectCost,
   type SupplierKind,
@@ -31,6 +32,14 @@ type ProjectLike = {
   createdAt: string;
   costs?: ProjectCost[];
 };
+
+const monthName = (month: string) =>
+  /^\d{4}-\d{2}$/.test(month)
+    ? new Date(`${month}-01T00:00:00`).toLocaleDateString('en-GB', {
+        month: 'short',
+        year: 'numeric',
+      })
+    : month;
 
 const kindLabels = { All: 'All', Person: 'People', Printer: 'Printers', Company: 'Companies' };
 
@@ -53,7 +62,23 @@ export function SuppliersBoard({
   const [kind, setKind] = useState<'All' | SupplierKind>('All');
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState<string | null>(null);
-  const all = useMemo(() => supplierSummaries(projects), [projects]);
+  /** YYYY-MM, or empty for all time. Orders count in the month their project starts. */
+  const [period, setPeriod] = useState('');
+  const everything = useMemo(() => supplierSummaries(projects), [projects]);
+  const months = useMemo(
+    () =>
+      [...new Set(projects.map((project) => project.createdAt?.slice(0, 7)).filter(Boolean))]
+        .toSorted()
+        .reverse(),
+    [projects],
+  );
+  const all = useMemo(
+    () =>
+      period
+        ? supplierSummaries(projects.filter((project) => project.createdAt?.startsWith(period)))
+        : everything,
+    [everything, period, projects],
+  );
   const clientName = (id: string) => {
     const client = clients.find((item) => item.id === id);
     return client ? client.company.trim() || client.name : '';
@@ -89,8 +114,8 @@ export function SuppliersBoard({
           <span>WORK</span>
           <h1>Suppliers &amp; commission</h1>
           <p>
-            Printers, people and companies you pay for outside work. Add them on a project under
-            &quot;Outside work &amp; commission&quot;.
+            Printers, people and companies you pay for outside work, with every order by month. Add
+            them on a project item with &quot;Printer, person or company does this&quot;.
           </p>
         </div>
       </header>
@@ -127,7 +152,7 @@ export function SuppliersBoard({
           <small>Outside work cost</small>
           <strong>{formatCompactMoney(totals.cost)}</strong>
           <p>
-            {all.length} supplier{all.length === 1 ? '' : 's'} · {jobCount} job
+            {all.length} supplier{all.length === 1 ? '' : 's'} · {jobCount} order
             {jobCount === 1 ? '' : 's'}
           </p>
         </article>
@@ -148,6 +173,20 @@ export function SuppliersBoard({
               </button>
             ))}
           </div>
+          <label className="sup-period">
+            <select
+              value={period}
+              onChange={(event) => setPeriod(event.target.value)}
+              aria-label="Show orders from"
+            >
+              <option value="">All time</option>
+              {months.map((month) => (
+                <option key={month} value={month}>
+                  {monthName(month)}
+                </option>
+              ))}
+            </select>
+          </label>
           <label className="sup-search">
             <Search size={15} aria-hidden="true" />
             <input
@@ -168,7 +207,7 @@ export function SuppliersBoard({
             <p>
               {all.length
                 ? 'Clear the search or filter to see everyone.'
-                : 'Open a project, and under "Outside work & commission" add who does the printing or other work, what the client pays and what you pay them.'}
+                : 'Open a project, add an item, and tap "Printer, person or company does this" to say who does it and what you pay them.'}
             </p>
           </div>
         ) : (
@@ -190,8 +229,9 @@ export function SuppliersBoard({
                     <span className="sup-name">
                       <b>{supplier.name}</b>
                       <small>
-                        {supplier.kind} · {supplier.jobs.length} job
+                        {supplier.kind} · {supplier.jobs.length} order
                         {supplier.jobs.length === 1 ? '' : 's'}
+                        {period ? ` in ${monthName(period)}` : ''}
                       </small>
                     </span>
                     <span className="sup-figure">
@@ -226,10 +266,36 @@ export function SuppliersBoard({
                   </button>
                   {expanded && (
                     <div className="sup-jobs">
+                      {!period && (
+                        <div className="sup-months" aria-label={`${supplier.name} by month`}>
+                          {supplierMonths(
+                            everything.find((item) => item.key === supplier.key)?.jobs ?? [],
+                          )
+                            .slice(0, 6)
+                            .map((entry) => (
+                              <button
+                                key={entry.month}
+                                type="button"
+                                onClick={() => setPeriod(entry.month)}
+                                title={`Show ${monthName(entry.month)} only`}
+                              >
+                                <small>{monthName(entry.month)}</small>
+                                <b>{formatCompactMoney(entry.cost)}</b>
+                                <span>
+                                  {entry.orders} order{entry.orders === 1 ? '' : 's'}
+                                  {entry.due > 0
+                                    ? ` · ${formatCompactMoney(entry.due)} to pay`
+                                    : ' · paid'}
+                                </span>
+                              </button>
+                            ))}
+                        </div>
+                      )}
                       <table>
                         <thead>
                           <tr>
-                            <th>Job</th>
+                            <th>Order</th>
+                            <th>Qty</th>
                             <th>Client pays</th>
                             <th>You pay</th>
                             <th>Commission</th>
@@ -248,6 +314,12 @@ export function SuppliersBoard({
                                       .join(' · ')}
                                   </small>
                                 </button>
+                              </td>
+                              <td data-label="Qty">
+                                {job.qty}
+                                {job.qty > 1 && (
+                                  <small>{formatMoney(job.cost / job.qty)} each</small>
+                                )}
                               </td>
                               <td data-label="Client pays">
                                 {job.charged === undefined ? '—' : formatMoney(job.charged)}

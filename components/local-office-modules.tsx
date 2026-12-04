@@ -77,7 +77,7 @@ import { ConfirmDialog } from './ui/confirm-dialog';
 import { DescriptionAssistant } from './ui/description-assistant';
 import { formatWorkspaceMonth, workspaceToday as today } from '@/lib/workspace-date';
 import { projectValueAfterDiscount } from '@/lib/local-project-finance';
-import { supplierMoney, type ProjectCost } from '@/lib/project-costs';
+import { outsideLines, supplierMoney, type ProjectCost } from '@/lib/project-costs';
 import {
   lineQuantity,
   projectInvoiceRows,
@@ -3496,9 +3496,10 @@ export async function createInvoicePdf(
   // Line items: numbered rows, mono amounts, a soft band on every other row
   const amountX = right;
   const withUnits = hasQuantities(lines);
-  const qtyX = 128;
-  const unitX = 160;
-  const textWidth = withUnits ? 88 : 112;
+  // Room for large amounts: unit prices end well before the amount column starts.
+  const qtyX = 120;
+  const unitX = 152;
+  const textWidth = withUnits ? 78 : 112;
   label('#', left, y);
   label('Description', left + 9, y);
   if (withUnits) {
@@ -5214,7 +5215,7 @@ function ReportsModule({
         clients={clients.map((client) => ({ id: client.id, label: clientLabel(client) }))}
         expected={expected}
         commission={projects.flatMap((project) =>
-          (project.costs ?? [])
+          outsideLines(project.costs)
             .filter((line) => line.charged)
             .map((line) => ({
               date: project.createdAt?.slice(0, 10) || now,

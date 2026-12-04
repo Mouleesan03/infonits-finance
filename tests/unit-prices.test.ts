@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { costDraftsFrom, emptyProjectDraft, parseProjectDraft } from '@/components/project-sheet';
-import { chargedInvoiceRows, cleanCosts } from '@/lib/project-costs';
+import {
+  chargedInvoiceRows,
+  cleanCosts,
+  knownSuppliers,
+  supplierMonths,
+  supplierSummaries,
+} from '@/lib/project-costs';
 import { lineQuantity, projectInvoiceRows } from '@/lib/invoice-lines';
 
 const printLine = {
@@ -8,6 +14,7 @@ const printLine = {
   item: '12 x 18 print',
   supplier: 'ABC Printers',
   kind: 'Printer' as const,
+  outside: true,
   qty: '3',
   cost: '350',
   paid: '',
@@ -46,6 +53,70 @@ describe('unit prices on outside work', () => {
         '2026-12-04',
       ),
     ).toEqual({ error: 'Quantity must be more than zero.' });
+  });
+});
+
+describe('projects priced by item', () => {
+  const own = (id: string, item: string, charged: string, qty: string) => ({
+    ...printLine,
+    id,
+    item,
+    outside: false,
+    supplier: '',
+    cost: '',
+    charged,
+    qty,
+  });
+
+  it('makes the project amount the total of unit price × qty', () => {
+    const result = parseProjectDraft(
+      {
+        ...emptyProjectDraft,
+        project: 'Photo frames',
+        value: '',
+        costs: [
+          own('a', 'Photo Frame Edit', '285', '1026'),
+          own('b', 'Photo Frame Print 12x8', '290', '1025'),
+          { ...printLine, id: 'c', item: 'Photo Frame Print 12x18', charged: '500', qty: '9' },
+        ],
+      },
+      '2026-12-05',
+    );
+    if (!('values' in result)) throw new Error(result.error);
+    expect(result.values.value).toBe(292410 + 297250 + 4500);
+    // Only the printed item has a supplier cost: 9 × 350.
+    expect(result.values.workDue).toBe(3150);
+    const rows = projectInvoiceRows({ id: 'x', ...result.values });
+    expect(rows.map((row) => [row.title, row.unitPrice, row.quantity, row.amount])).toEqual([
+      ['Photo Frame Edit', '285', '1026', '292410'],
+      ['Photo Frame Print 12x8', '290', '1025', '297250'],
+      ['Photo Frame Print 12x18', '500', '9', '4500'],
+    ]);
+  });
+
+  it('ignores supplier fields on items you do yourself', () => {
+    const result = parseProjectDraft(
+      {
+        ...emptyProjectDraft,
+        project: 'Edit',
+        costs: [{ ...own('a', 'Edit', '100', '2'), supplier: 'Old', cost: '40' }],
+      },
+      '2026-12-05',
+    );
+    if (!('values' in result)) throw new Error(result.error);
+    expect(result.values.costs?.[0]).toMatchObject({ supplier: '', cost: 0, charged: 200 });
+    expect(result.values.workDue).toBe(0);
+  });
+
+  it('keeps the old project amount as an item when editing', () => {
+    const lines = costDraftsFrom(
+      cleanCosts([{ ...printLine, qty: 3, cost: 1050, charged: 1500 }]),
+      { value: 5000, title: 'Launch' },
+    );
+    expect(lines.map((line) => [line.item, line.charged, line.outside])).toEqual([
+      ['Launch', '3500', false],
+      ['12 x 18 print', '500', true],
+    ]);
   });
 });
 
@@ -108,5 +179,61 @@ describe('invoice rows from a project', () => {
     expect(lineQuantity('3', '500')).toEqual({ quantity: 3, unitPrice: 500, amount: 1500 });
     expect(lineQuantity('', '500')).toBeNull();
     expect(lineQuantity('0', '500')).toBeNull();
+  });
+});
+
+describe('supplier orders by month', () => {
+  const line = (id: string, cost: number, paid: number, qty = 1) => ({
+    id,
+    item: 'Print',
+    supplier: 'KRS',
+    kind: 'Printer' as const,
+    qty,
+    cost,
+    paid,
+  });
+  const projects = [
+    { createdAt: '2026-12-02', exchangeRate: 1, costs: [line('a', 3150, 0, 9)] },
+    { createdAt: '2026-12-04', exchangeRate: 1, costs: [line('b', 1000, 1000)] },
+    { createdAt: '2026-11-20', exchangeRate: 1, costs: [line('c', 500, 200)] },
+    // Your own items never count as supplier orders.
+    {
+      createdAt: '2026-12-04',
+      exchangeRate: 1,
+      costs: [
+        {
+          id: 'd',
+          item: 'Edit',
+          supplier: '',
+          kind: 'Person' as const,
+          cost: 0,
+          paid: 0,
+          charged: 900,
+        },
+      ],
+    },
+  ];
+
+  it('counts this month’s orders and what is still owed', () => {
+    expect(knownSuppliers(projects, '2026-12')).toEqual([
+      { name: 'KRS', kind: 'Printer', orders: 3, monthOrders: 2, monthCost: 4150, due: 3450 },
+    ]);
+  });
+
+  it('groups one supplier’s orders by month, newest first', () => {
+    const [krs] = supplierSummaries(
+      projects.map((project, index) => ({
+        ...project,
+        id: `p${index}`,
+        project: 'Job',
+        clientId: '',
+        currency: 'LKR',
+        value: 0,
+      })),
+    );
+    expect(supplierMonths(krs.jobs)).toEqual([
+      { month: '2026-12', orders: 2, qty: 10, cost: 4150, paid: 1000, due: 3150 },
+      { month: '2026-11', orders: 1, qty: 1, cost: 500, paid: 200, due: 300 },
+    ]);
   });
 });

@@ -17,12 +17,22 @@ import {
 import { DescriptionAssistant } from './ui/description-assistant';
 import { formatDate, formatMoney } from '@/lib/format';
 import { workspaceToday } from '@/lib/workspace-date';
-import { perUnit, supplierKinds, type ProjectCost, type SupplierKind } from '@/lib/project-costs';
+import {
+  isOutsideWork,
+  perUnit,
+  supplierKinds,
+  type KnownSupplier,
+  type ProjectCost,
+  type SupplierKind,
+} from '@/lib/project-costs';
+import { SupplierPicker } from './supplier-picker';
 
-/** One outside-work line while typing; amounts stay as text. */
+/** One priced item while typing; amounts stay as text. */
 export type CostDraft = {
   id: string;
   item: string;
+  /** A person, printer or company does it for you; else it is your own work. */
+  outside: boolean;
   supplier: string;
   kind: SupplierKind;
   /** How many; empty means 1. */
@@ -39,9 +49,10 @@ export type CostDraft = {
   paidBefore: number;
 };
 
-export const newCostDraft = (): CostDraft => ({
+export const newCostDraft = (outside = false): CostDraft => ({
   id: crypto.randomUUID(),
   item: '',
+  outside,
   supplier: '',
   kind: 'Printer',
   qty: '',
@@ -52,11 +63,19 @@ export const newCostDraft = (): CostDraft => ({
   paidBefore: 0,
 });
 
-export function costDraftsFrom(costs: ProjectCost[] | undefined): CostDraft[] {
+/**
+ * Items to edit. Older projects priced only their outside work, so the rest of the project
+ * amount comes in as one item of your own, and the total stays the same.
+ */
+export function costDraftsFrom(
+  costs: ProjectCost[] | undefined,
+  project?: { value: number; title: string },
+): CostDraft[] {
   const text = (value: number | undefined) => (value ? String(value) : '');
-  return (costs ?? []).map((line) => ({
+  const lines = (costs ?? []).map((line) => ({
     id: line.id,
     item: line.item,
+    outside: isOutsideWork(line),
     supplier: line.supplier,
     kind: line.kind,
     qty: line.qty && line.qty !== 1 ? String(line.qty) : '',
@@ -66,6 +85,12 @@ export function costDraftsFrom(costs: ProjectCost[] | undefined): CostDraft[] {
     paidOn: line.paidOn ?? '',
     paidBefore: line.paid,
   }));
+  if (lines.length && project) {
+    const priced = (costs ?? []).reduce((sum, line) => sum + (line.charged ?? 0), 0);
+    const rest = Math.round((project.value - priced) * 100) / 100;
+    if (rest > 0) lines.unshift({ ...newCostDraft(), item: project.title, charged: String(rest) });
+  }
+  return lines;
 }
 
 /** Form values for adding or editing a project. Numbers stay as text while typing. */
@@ -81,7 +106,7 @@ export type ProjectDraft = {
   advance: string;
   workDue: string;
   workPaid: string;
-  /** Outside work by people, printers or companies. When present, it sets the work cost. */
+  /** Priced items. When present they set the project amount, and outside ones the work cost. */
   costs: CostDraft[];
   recurring: boolean;
   /** YYYY-MM-DD; empty means the default start date. */
@@ -167,9 +192,49 @@ export function parseProjectDraft(
 ): { values: ProjectValues } | { error: string } {
   const project = draft.project.trim();
   if (!project) return { error: 'Add a project name.' };
-  if (draft.value.trim() === '') return { error: 'Add the project amount.' };
+  const costs: ProjectCost[] = [];
+  for (const line of draft.costs) {
+    const item = line.item.trim();
+    // Supplier fields only count while the item is marked as outside work.
+    const supplier = line.outside ? line.supplier.trim() : '';
+    const qty = line.qty.trim() === '' ? 1 : Number(line.qty);
+    const unitCost = line.outside ? amount(line.cost) : 0;
+    const paid = line.outside ? amount(line.paid) : 0;
+    const unitCharged = amount(line.charged);
+    if (!item && !supplier && !unitCost && !paid && !unitCharged) continue;
+    if ([unitCost, paid, unitCharged].some((value) => !Number.isFinite(value) || value < 0))
+      return { error: 'Item prices must be zero or more.' };
+    if (!Number.isFinite(qty) || qty <= 0) return { error: 'Quantity must be more than zero.' };
+    if (!item) return { error: 'Add what each item is.' };
+    // Prices are typed for one unit and saved as totals, so every other total stays the same.
+    const cost = Math.round(unitCost * qty * 100) / 100;
+    const charged = Math.round(unitCharged * qty * 100) / 100;
+    if (line.outside && !supplier) return { error: `Add who does "${item}".` };
+    if (paid > cost) return { error: `Paid to ${supplier} cannot be more than their cost.` };
+    costs.push({
+      id: line.id,
+      item,
+      supplier,
+      kind: line.kind,
+      ...(qty !== 1 ? { qty } : {}),
+      cost,
+      paid,
+      ...(charged ? { charged } : {}),
+      // A changed payment is dated today; an unchanged one keeps its day.
+      ...(paid > 0 && paid !== line.paidBefore
+        ? { paidOn: workspaceToday() }
+        : paid > 0 && line.paidOn
+          ? { paidOn: line.paidOn }
+          : {}),
+    });
+  }
+  // With items, the project amount is their total, so the invoice and the project agree.
+  const itemsTotal =
+    Math.round(costs.reduce((sum, line) => sum + (line.charged ?? 0), 0) * 100) / 100;
+  if (costs.length && itemsTotal <= 0) return { error: 'Add the unit price for each item.' };
+  if (!costs.length && draft.value.trim() === '') return { error: 'Add the project amount.' };
   const numbers = {
-    value: amount(draft.value),
+    value: costs.length ? itemsTotal : amount(draft.value),
     discount: amount(draft.discount),
     advance: amount(draft.advance),
     workDue: amount(draft.workDue),
@@ -185,44 +250,11 @@ export function parseProjectDraft(
   const startDate = draft.startDate || defaultStartDate;
   if (draft.endDate && draft.endDate < startDate)
     return { error: 'The end date cannot be before the start date.' };
-  const costs: ProjectCost[] = [];
-  for (const line of draft.costs) {
-    const item = line.item.trim();
-    const supplier = line.supplier.trim();
-    const qty = line.qty.trim() === '' ? 1 : Number(line.qty);
-    const unitCost = amount(line.cost);
-    const paid = amount(line.paid);
-    const unitCharged = amount(line.charged);
-    if (!item && !supplier && !unitCost && !paid && !unitCharged) continue;
-    if ([unitCost, paid, unitCharged].some((value) => !Number.isFinite(value) || value < 0))
-      return { error: 'Outside work amounts must be zero or more.' };
-    if (!Number.isFinite(qty) || qty <= 0) return { error: 'Quantity must be more than zero.' };
-    // Prices are typed for one unit and saved as totals, so every other total stays the same.
-    const cost = Math.round(unitCost * qty * 100) / 100;
-    const charged = Math.round(unitCharged * qty * 100) / 100;
-    if (!supplier) return { error: 'Add who does each outside work line.' };
-    if (paid > cost) return { error: `Paid to ${supplier} cannot be more than their cost.` };
-    costs.push({
-      id: line.id,
-      item: item || 'Outside work',
-      supplier,
-      kind: line.kind,
-      ...(qty !== 1 ? { qty } : {}),
-      cost,
-      paid,
-      ...(charged ? { charged } : {}),
-      // A changed payment is dated today; an unchanged one keeps its day.
-      ...(paid > 0 && paid !== line.paidBefore
-        ? { paidOn: workspaceToday() }
-        : paid > 0 && line.paidOn
-          ? { paidOn: line.paidOn }
-          : {}),
-    });
-  }
-  if (costs.length) {
-    // The lines decide the work cost, so every total in the app stays in step.
-    numbers.workPaid = costs.reduce((sum, line) => sum + line.paid, 0);
-    numbers.workDue = costs.reduce((sum, line) => sum + line.cost - line.paid, 0);
+  const outside = costs.filter(isOutsideWork);
+  if (outside.length) {
+    // Outside work decides the work cost, so every total in the app stays in step.
+    numbers.workPaid = outside.reduce((sum, line) => sum + line.paid, 0);
+    numbers.workDue = outside.reduce((sum, line) => sum + line.cost - line.paid, 0);
   }
   return {
     values: {
@@ -265,8 +297,8 @@ export function ProjectSheet({
   defaultStartDate: string;
   /** Edit only: money already received through paid invoices, in LKR. */
   invoiceReceivedLkr?: number;
-  /** Suppliers used before, suggested while typing. */
-  suppliers?: { name: string; kind: SupplierKind }[];
+  /** Suppliers used before, to pick from, with this month's orders. */
+  suppliers?: KnownSupplier[];
   onSubmit: (values: ProjectValues) => void;
   onCancel: () => void;
 }) {
@@ -282,37 +314,49 @@ export function ProjectSheet({
   const liveRate = todayRate(draft.currency);
 
   // Live summary, in the project's currency.
-  const value = Math.max(0, amount(draft.value) || 0);
+  const num = (text: string) => Math.max(0, amount(text) || 0);
+  const count = (line: CostDraft) => num(line.qty) || 1;
+  const totalCost = (line: CostDraft) => (line.outside ? num(line.cost) * count(line) : 0);
+  const totalCharged = (line: CostDraft) => num(line.charged) * count(line);
+  const hasLines = draft.costs.length > 0;
+  const itemsTotal =
+    Math.round(draft.costs.reduce((sum, line) => sum + totalCharged(line), 0) * 100) / 100;
+  const value = hasLines ? itemsTotal : num(draft.value);
   const discount = Math.min(value, Math.max(0, amount(draft.discount) || 0));
   const net = value - discount;
   const advance = Math.max(0, amount(draft.advance) || 0);
   const invoiced = rate > 0 ? invoiceReceivedLkr / rate : 0;
   const received = Math.max(advance, invoiced);
   const toCollect = Math.max(0, net - received);
-  const num = (text: string) => Math.max(0, amount(text) || 0);
-  const count = (line: CostDraft) => num(line.qty) || 1;
-  const totalCost = (line: CostDraft) => num(line.cost) * count(line);
-  const totalCharged = (line: CostDraft) => num(line.charged) * count(line);
-  const hasLines = draft.costs.length > 0;
-  const lineCost = draft.costs.reduce((sum, line) => sum + totalCost(line), 0);
-  const linePaid = draft.costs.reduce(
+  const outsideLines = draft.costs.filter((line) => line.outside);
+  const hasOutside = outsideLines.length > 0;
+  const lineCost = outsideLines.reduce((sum, line) => sum + totalCost(line), 0);
+  const linePaid = outsideLines.reduce(
     (sum, line) => sum + Math.min(num(line.paid), totalCost(line)),
     0,
   );
-  const commission = draft.costs.reduce(
+  const commission = outsideLines.reduce(
     (sum, line) => (num(line.charged) ? sum + totalCharged(line) - totalCost(line) : sum),
     0,
   );
-  const clientTotal = draft.costs.reduce((sum, line) => sum + totalCharged(line), 0);
-  const hasCharged = draft.costs.some((line) => num(line.charged) > 0);
-  const workCost = hasLines ? lineCost : num(draft.workDue) + num(draft.workPaid);
+  const hasCharged = outsideLines.some((line) => num(line.charged) > 0);
+  const workCost = hasOutside ? lineCost : num(draft.workDue) + num(draft.workPaid);
   const profit = net - workCost;
-  const listId = `${id}-suppliers`;
   const setLine = (lineId: string, patch: Partial<CostDraft>) =>
     set({ costs: draft.costs.map((line) => (line.id === lineId ? { ...line, ...patch } : line)) });
-  const pickSupplier = (lineId: string, name: string) => {
-    const known = suppliers.find((item) => item.name.toLowerCase() === name.trim().toLowerCase());
-    setLine(lineId, known ? { supplier: name, kind: known.kind } : { supplier: name });
+  const pickSupplier = (lineId: string, name: string, kind?: SupplierKind) =>
+    setLine(lineId, kind ? { supplier: name, kind } : { supplier: name });
+  const removeLine = (lineId: string) => {
+    const rest = draft.costs.filter((line) => line.id !== lineId);
+    // Without items the amount is typed again, so keep the total they made.
+    set(rest.length ? { costs: rest } : { costs: [], value: itemsTotal ? String(itemsTotal) : '' });
+  };
+  /** Switches a project priced as one amount to items, keeping that amount as the first. */
+  const startItems = (outside: boolean) => {
+    const first = newCostDraft();
+    first.item = draft.project.trim();
+    first.charged = num(draft.value) ? draft.value : '';
+    set({ costs: outside ? [first, newCostDraft(true)] : [first] });
   };
   const collected = net > 0 ? Math.min(100, Math.round((received / net) * 100)) : 0;
   const money = (n: number) => formatMoney(n, draft.currency);
@@ -490,16 +534,187 @@ export function ProjectSheet({
                 <CircleDollarSign size={16} />
               </span>
               <div>
-                <h3 id={`${id}-price`}>Price &amp; payments</h3>
-                <p>{draft.recurring ? 'Amount billed each month.' : 'Full value of the job.'}</p>
+                <h3 id={`${id}-price`}>Items &amp; price</h3>
+                <p>
+                  {hasLines
+                    ? 'Unit price × qty for each item. The project amount is their total, and the invoice lists the same items.'
+                    : draft.recurring
+                      ? 'Amount billed each month, or price it item by item.'
+                      : 'Full value of the job, or price it item by item.'}
+                </p>
               </div>
             </header>
+            {hasLines && (
+              <div className="ps-items">
+                <div className="ps-item-labels" aria-hidden="true">
+                  <span>Item</span>
+                  <span>Unit price</span>
+                  <span>Qty</span>
+                  <span>Amount</span>
+                  <span />
+                </div>
+                {draft.costs.map((line, index) => {
+                  const n = index + 1;
+                  const units = count(line);
+                  const cost = totalCost(line);
+                  const charged = totalCharged(line);
+                  const due = Math.max(0, cost - num(line.paid));
+                  return (
+                    <div key={line.id} className={`ps-item${line.outside ? ' is-outside' : ''}`}>
+                      <div className="ps-item-row">
+                        <input
+                          className="ps-item-name"
+                          value={line.item}
+                          onChange={(event) => setLine(line.id, { item: event.target.value })}
+                          placeholder="e.g. Photo frame print 12x18"
+                          aria-label={`Item ${n}`}
+                        />
+                        <MoneyInput
+                          label={`Item ${n}: unit price`}
+                          currency={draft.currency}
+                          value={line.charged}
+                          onChange={(charged) => setLine(line.id, { charged })}
+                        />
+                        <input
+                          className="ps-item-qty"
+                          inputMode="decimal"
+                          value={line.qty}
+                          onChange={(event) =>
+                            setLine(line.id, { qty: event.target.value.replace(/[^\d.]/g, '') })
+                          }
+                          placeholder="Qty"
+                          aria-label={`Item ${n}: quantity`}
+                        />
+                        <output className="ps-item-amount" aria-label={`Item ${n}: amount`}>
+                          {money(charged)}
+                        </output>
+                        <button
+                          type="button"
+                          className="ps-cost-remove"
+                          aria-label={`Remove item ${n}`}
+                          title="Remove item"
+                          onClick={() => removeLine(line.id)}
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      </div>
+                      {line.outside ? (
+                        <div className="ps-item-outside">
+                          <div className="ps-item-outside-head">
+                            <span>
+                              <Wallet size={13} /> Done by
+                            </span>
+                            <div className="ps-cost-kind" role="radiogroup" aria-label="Type">
+                              {supplierKinds.map((kind) => (
+                                <button
+                                  key={kind}
+                                  type="button"
+                                  role="radio"
+                                  aria-checked={line.kind === kind}
+                                  className={line.kind === kind ? 'is-active' : ''}
+                                  onClick={() => setLine(line.id, { kind })}
+                                >
+                                  {kind}
+                                </button>
+                              ))}
+                            </div>
+                            <button
+                              type="button"
+                              className="ps-link"
+                              onClick={() => setLine(line.id, { outside: false })}
+                            >
+                              We do it
+                            </button>
+                          </div>
+                          <div className="ps-grid ps-cost-grid">
+                            <label className="ps-cost-who">
+                              <span>Who does it</span>
+                              <SupplierPicker
+                                value={line.supplier}
+                                suppliers={suppliers}
+                                onChange={(name, kind) => pickSupplier(line.id, name, kind)}
+                              />
+                            </label>
+                            <label>
+                              <span>
+                                You pay <small>each, private</small>
+                              </span>
+                              <MoneyInput
+                                label={`Item ${n}: what you pay them for one`}
+                                currency={draft.currency}
+                                value={line.cost}
+                                onChange={(costText) => setLine(line.id, { cost: costText })}
+                              />
+                            </label>
+                            <label>
+                              <span>Paid so far</span>
+                              <MoneyInput
+                                label={`Item ${n}: paid so far`}
+                                currency={draft.currency}
+                                value={line.paid}
+                                onChange={(paid) => setLine(line.id, { paid })}
+                              />
+                            </label>
+                          </div>
+                          <p className="ps-cost-foot">
+                            {cost > 0 && (
+                              <span>
+                                You pay {units !== 1 && `${units} × ${money(num(line.cost))} = `}
+                                <b>{money(cost)}</b>
+                              </span>
+                            )}
+                            {charged > 0 && cost > 0 && (
+                              <span className={charged - cost < 0 ? 'is-minus' : 'is-good'}>
+                                Commission {money(charged - cost)}
+                                <small> · {Math.round(((charged - cost) / charged) * 100)}%</small>
+                              </span>
+                            )}
+                            <span>
+                              {due > 0
+                                ? `${money(due)} still to pay`
+                                : cost > 0
+                                  ? 'Fully paid'
+                                  : ''}
+                              {cost > 0 && due > 0 && num(line.paid) === 0 && (
+                                <button
+                                  type="button"
+                                  className="ps-link"
+                                  onClick={() => setLine(line.id, { paid: String(cost) })}
+                                >
+                                  Mark paid
+                                </button>
+                              )}
+                            </span>
+                          </p>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          className="ps-item-toggle"
+                          onClick={() => setLine(line.id, { outside: true })}
+                        >
+                          <Plus size={13} /> Printer, person or company does this
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+                <button
+                  type="button"
+                  className="ps-cost-add"
+                  onClick={() => set({ costs: [...draft.costs, newCostDraft()] })}
+                >
+                  <Plus size={15} /> Add item
+                </button>
+              </div>
+            )}
             <div className="ps-grid">
               <label className="ps-wide">
                 <span>
                   {draft.recurring ? 'Monthly amount' : 'Project amount'} <em>*</em>
+                  {hasLines && <small>total of the items</small>}
                 </span>
-                <div className="ps-money">
+                <div className={`ps-money${hasLines ? ' is-total' : ''}`}>
                   <select
                     aria-label="Currency"
                     value={draft.currency}
@@ -514,19 +729,37 @@ export function ProjectSheet({
                       <option key={currency}>{currency}</option>
                     ))}
                   </select>
-                  <input
-                    type="number"
-                    inputMode="decimal"
-                    min="0"
-                    step="0.01"
-                    value={draft.value}
-                    onChange={(event) => set({ value: event.target.value })}
-                    placeholder="0.00"
-                    aria-label={draft.recurring ? 'Monthly amount' : 'Project amount'}
-                    aria-invalid={error === 'Add the project amount.'}
-                  />
+                  {hasLines ? (
+                    <output aria-label={draft.recurring ? 'Monthly amount' : 'Project amount'}>
+                      {itemsTotal.toLocaleString('en-US', {
+                        minimumFractionDigits: 2,
+                        maximumFractionDigits: 2,
+                      })}
+                    </output>
+                  ) : (
+                    <input
+                      type="number"
+                      inputMode="decimal"
+                      min="0"
+                      step="0.01"
+                      value={draft.value}
+                      onChange={(event) => set({ value: event.target.value })}
+                      placeholder="0.00"
+                      aria-label={draft.recurring ? 'Monthly amount' : 'Project amount'}
+                      aria-invalid={error === 'Add the project amount.'}
+                    />
+                  )}
                 </div>
               </label>
+              {!hasLines && (
+                <button
+                  type="button"
+                  className="ps-cost-add ps-wide"
+                  onClick={() => startItems(false)}
+                >
+                  <Plus size={15} /> Price by item (unit price × qty)
+                </button>
+              )}
               {isForeign && (
                 <label className="ps-wide">
                   <span>Exchange rate</span>
@@ -580,187 +813,22 @@ export function ProjectSheet({
             </div>
           </section>
 
-          <section className="ps-card" aria-labelledby={`${id}-cost`}>
-            <header>
-              <span className="ps-card-icon">
-                <Wallet size={16} />
-              </span>
-              <div>
-                <h3 id={`${id}-cost`}>
-                  Outside work &amp; commission <small>optional</small>
-                </h3>
-                <p>
-                  Work a person, printer or company does for this job. Prices are for one unit. The
-                  client price goes on the invoice; what you pay stays private.
-                </p>
-              </div>
-            </header>
-            {hasLines ? (
-              <div className="ps-costs">
-                <datalist id={listId}>
-                  {suppliers.map((item) => (
-                    <option key={item.name} value={item.name} />
-                  ))}
-                </datalist>
-                {draft.costs.map((line, index) => {
-                  const units = count(line);
-                  const cost = totalCost(line);
-                  const charged = totalCharged(line);
-                  const due = Math.max(0, cost - num(line.paid));
-                  const times = (unit: string) =>
-                    units !== 1 && num(unit) ? `${units} × ${money(num(unit))} = ` : '';
-                  return (
-                    <div key={line.id} className="ps-cost">
-                      <div className="ps-cost-head">
-                        <b>{index + 1}</b>
-                        <input
-                          value={line.item}
-                          onChange={(event) => setLine(line.id, { item: event.target.value })}
-                          placeholder="What, e.g. Business card printing"
-                          aria-label={`Line ${index + 1}: what was done`}
-                        />
-                        <div className="ps-cost-kind" role="radiogroup" aria-label="Type">
-                          {supplierKinds.map((kind) => (
-                            <button
-                              key={kind}
-                              type="button"
-                              role="radio"
-                              aria-checked={line.kind === kind}
-                              className={line.kind === kind ? 'is-active' : ''}
-                              onClick={() => setLine(line.id, { kind })}
-                            >
-                              {kind}
-                            </button>
-                          ))}
-                        </div>
-                        <button
-                          type="button"
-                          className="ps-cost-remove"
-                          aria-label={`Remove line ${index + 1}`}
-                          title="Remove line"
-                          onClick={() =>
-                            set({ costs: draft.costs.filter((item) => item.id !== line.id) })
-                          }
-                        >
-                          <Trash2 size={14} />
-                        </button>
-                      </div>
-                      <div className="ps-grid ps-cost-grid">
-                        <label className="ps-cost-who">
-                          <span>Who does it</span>
-                          <input
-                            list={listId}
-                            value={line.supplier}
-                            onChange={(event) => pickSupplier(line.id, event.target.value)}
-                            placeholder="Name of person, printer or company"
-                          />
-                        </label>
-                        <label className="ps-cost-qty">
-                          <span>Qty</span>
-                          <input
-                            inputMode="decimal"
-                            value={line.qty}
-                            onChange={(event) =>
-                              setLine(line.id, { qty: event.target.value.replace(/[^\d.]/g, '') })
-                            }
-                            placeholder="1"
-                            aria-label={`Line ${index + 1}: quantity`}
-                          />
-                        </label>
-                        <label>
-                          <span>
-                            Client price <small>each</small>
-                          </span>
-                          <MoneyInput
-                            label={`Line ${index + 1}: what the client pays for one`}
-                            currency={draft.currency}
-                            value={line.charged}
-                            onChange={(charged) => setLine(line.id, { charged })}
-                          />
-                        </label>
-                        <label>
-                          <span>
-                            You pay <small>each</small>
-                          </span>
-                          <MoneyInput
-                            label={`Line ${index + 1}: what you pay them for one`}
-                            currency={draft.currency}
-                            value={line.cost}
-                            onChange={(costText) => setLine(line.id, { cost: costText })}
-                          />
-                        </label>
-                        <label>
-                          <span>Paid so far</span>
-                          <MoneyInput
-                            label={`Line ${index + 1}: paid so far`}
-                            currency={draft.currency}
-                            value={line.paid}
-                            onChange={(paid) => setLine(line.id, { paid })}
-                          />
-                        </label>
-                      </div>
-                      {units !== 1 && (charged > 0 || cost > 0) && (
-                        <p className="ps-cost-totals">
-                          {charged > 0 && (
-                            <span>
-                              Client: {times(line.charged)}
-                              <b>{money(charged)}</b>
-                            </span>
-                          )}
-                          {cost > 0 && (
-                            <span>
-                              You pay: {times(line.cost)}
-                              <b>{money(cost)}</b>
-                            </span>
-                          )}
-                        </p>
-                      )}
-                      <p className="ps-cost-foot">
-                        {charged > 0 && (
-                          <span className={charged - cost < 0 ? 'is-minus' : 'is-good'}>
-                            Commission {money(charged - cost)}
-                            {charged > 0 && cost > 0 && (
-                              <small> · {Math.round(((charged - cost) / charged) * 100)}%</small>
-                            )}
-                          </span>
-                        )}
-                        <span>
-                          {due > 0 ? `${money(due)} still to pay` : cost > 0 ? 'Fully paid' : ''}
-                          {cost > 0 && due > 0 && num(line.paid) === 0 && (
-                            <button
-                              type="button"
-                              className="ps-link"
-                              onClick={() => setLine(line.id, { paid: String(cost) })}
-                            >
-                              Mark paid
-                            </button>
-                          )}
-                        </span>
-                      </p>
-                    </div>
-                  );
-                })}
-                <button
-                  type="button"
-                  className="ps-cost-add"
-                  onClick={() => set({ costs: [...draft.costs, newCostDraft()] })}
-                >
-                  <Plus size={15} /> Add another line
-                </button>
-                {clientTotal > 0 && Math.abs(clientTotal - value) > 0.005 && (
-                  <p className="ps-cost-match">
-                    Client prices add up to <b>{money(clientTotal)}</b>.{' '}
-                    <button
-                      type="button"
-                      className="ps-link"
-                      onClick={() => set({ value: String(Math.round(clientTotal * 100) / 100) })}
-                    >
-                      Use as project amount
-                    </button>
+          {!hasOutside && (
+            <section className="ps-card" aria-labelledby={`${id}-cost`}>
+              <header>
+                <span className="ps-card-icon">
+                  <Wallet size={16} />
+                </span>
+                <div>
+                  <h3 id={`${id}-cost`}>
+                    Work cost <small>optional</small>
+                  </h3>
+                  <p>
+                    What you pay your team or freelancers for this job. For printing or other
+                    outside work, add it as an item so the commission shows.
                   </p>
-                )}
-              </div>
-            ) : (
+                </div>
+              </header>
               <div className="ps-grid">
                 <label>
                   <span>Still to pay</span>
@@ -783,23 +851,17 @@ export function ProjectSheet({
                 <button
                   type="button"
                   className="ps-cost-add ps-wide"
-                  onClick={() => {
-                    // Carry an existing single work cost into the first line.
-                    const due = num(draft.workDue);
-                    const paid = num(draft.workPaid);
-                    const first = newCostDraft();
-                    if (due + paid > 0) {
-                      first.cost = String(due + paid);
-                      first.paid = paid ? String(paid) : '';
-                    }
-                    set({ costs: [first] });
-                  }}
+                  onClick={() =>
+                    hasLines
+                      ? set({ costs: [...draft.costs, newCostDraft(true)] })
+                      : startItems(true)
+                  }
                 >
-                  <Plus size={15} /> Add who does the work (printer, person or company)
+                  <Plus size={15} /> Add printing or outside work
                 </button>
               </div>
-            )}
-          </section>
+            </section>
+          )}
         </div>
 
         <aside className="ps-summary" aria-label="Project summary">
@@ -855,11 +917,11 @@ export function ProjectSheet({
             </div>
             {workCost > 0 && (
               <div>
-                <dt>{hasLines ? 'Outside work' : 'Work cost'}</dt>
+                <dt>{hasOutside ? 'Outside work' : 'Work cost'}</dt>
                 <dd className="is-minus">−{money(workCost)}</dd>
               </div>
             )}
-            {hasLines && lineCost - linePaid > 0 && (
+            {hasOutside && lineCost - linePaid > 0 && (
               <div>
                 <dt>Still to pay them</dt>
                 <dd>{money(lineCost - linePaid)}</dd>
