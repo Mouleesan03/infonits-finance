@@ -48,6 +48,7 @@ import {
   RotateCcw,
   Search,
   Send,
+  Share2,
   ShieldCheck,
   SlidersHorizontal,
   Sparkles,
@@ -57,6 +58,7 @@ import {
   UsersRound,
   X,
 } from 'lucide-react';
+import { InvoiceShareDialog } from './invoice-share';
 import { Input } from './ui/input';
 import { Select } from './ui/select';
 import { StatusSelect } from './ui/status-select';
@@ -1167,6 +1169,7 @@ function SalesDocuments({
   const [filtersOpen, setFiltersOpen] = useState(true);
   const [paymentTarget, setPaymentTarget] = useState<SalesDocument | null>(null);
   const [reminderTarget, setReminderTarget] = useState<SalesDocument | null>(null);
+  const [shareTarget, setShareTarget] = useState<SalesDocument | null>(null);
   const [reminderCopied, setReminderCopied] = useState(false);
   const [reminderTone, setReminderTone] = useState<'friendly' | 'firm' | 'final'>('friendly');
   const [reminderText, setReminderText] = useState('');
@@ -1699,6 +1702,25 @@ function SalesDocuments({
     const client = clientDetails.get(item.clientId);
     const balance = Math.max(0, documentTotal(item) - paidForInvoice(item.id, payments));
     return `Hello ${client?.name || client?.company || 'there'}, this is a friendly reminder that invoice ${item.number} has a balance of ${item.currency} ${formatNumber(balance)} due on ${formatDate(item.dueDate)}. Please let us know once payment has been arranged. Thank you, Infonits.`;
+  }
+
+  /** The ready-to-send note that goes with a shared invoice or quotation. */
+  function shareMessage(item: SalesDocument) {
+    const client = clientDetails.get(item.clientId);
+    const hello = `Hello ${client?.name || client?.company || 'there'},`;
+    const total = `${item.currency} ${formatNumber(documentTotal(item))}`;
+    if (item.kind === 'Quotation')
+      return `${hello}\n\nPlease find attached our quotation ${item.number} for ${total}${
+        item.dueDate ? `, valid until ${formatDate(item.dueDate)}` : ''
+      }.\n\nLet us know if you have any questions or would like to go ahead.\n\nThank you,\nInfonits`;
+    const balance = Math.max(0, documentTotal(item) - paidForInvoice(item.id, payments));
+    const due =
+      item.status === 'Paid' || balance === 0
+        ? ' This invoice is fully paid. Thank you!'
+        : ` The amount due is ${item.currency} ${formatNumber(balance)}${
+            item.dueDate ? `, payable by ${formatDate(item.dueDate)}` : ''
+          }.`;
+    return `${hello}\n\nPlease find attached invoice ${item.number} for ${total}.${due}\n\nThank you for your business,\nInfonits`;
   }
 
   async function copyReminder(item: SalesDocument) {
@@ -2548,6 +2570,13 @@ function SalesDocuments({
                         <Pencil size={15} />
                       </button>
                       <button
+                        aria-label={`Share ${item.number}`}
+                        title="Share by WhatsApp or email"
+                        onClick={() => setShareTarget(item)}
+                      >
+                        <Share2 size={15} />
+                      </button>
+                      <button
                         aria-label={`Download ${item.number} PDF`}
                         title="Download PDF"
                         onClick={() =>
@@ -2651,6 +2680,13 @@ function SalesDocuments({
                         onClick={() => setPreview(item)}
                       >
                         <Eye size={15} />
+                      </button>
+                      <button
+                        aria-label={`Share ${item.number}`}
+                        title="Share by WhatsApp or email"
+                        onClick={() => setShareTarget(item)}
+                      >
+                        <Share2 size={15} />
                       </button>
                       {kind === 'Invoice' && (
                         <button
@@ -2794,6 +2830,30 @@ function SalesDocuments({
             setPreview(null);
             editDocument(item);
           }}
+          onShare={() => {
+            const item = preview;
+            setPreview(null);
+            setShareTarget(item);
+          }}
+        />
+      )}
+      {shareTarget && (
+        <InvoiceShareDialog
+          title={shareTarget.kind}
+          number={shareTarget.number}
+          contact={clientDetails.get(shareTarget.clientId)}
+          subject={`${shareTarget.kind} ${shareTarget.number} from Infonits`}
+          message={shareMessage(shareTarget)}
+          fileName={invoiceFileName(shareTarget, clientDetails.get(shareTarget.clientId))}
+          makePdf={async () => {
+            const pdf = await createInvoicePdf(
+              shareTarget,
+              clientDetails.get(shareTarget.clientId),
+              projectNames.get(shareTarget.projectId) ?? 'Professional services',
+            );
+            return pdf.output('blob');
+          }}
+          onClose={() => setShareTarget(null)}
         />
       )}
       {paymentTarget && (
@@ -3443,11 +3503,13 @@ function InvoicePreview({
   project,
   onClose,
   onEdit,
+  onShare,
 }: {
   item: SalesDocument;
   client?: ClientRef;
   project: string;
   onClose: () => void;
+  onShare?: () => void;
   onEdit?: () => void;
 }) {
   const total = documentTotal(item);
@@ -3603,6 +3665,11 @@ function InvoicePreview({
           <button className="button button-outline" onClick={onClose}>
             Close
           </button>
+          {onShare && (
+            <button className="button button-outline" onClick={onShare}>
+              <Share2 size={15} /> Share
+            </button>
+          )}
           <button
             className="button button-primary"
             onClick={() => void downloadInvoicePdf(item, client, project)}
@@ -4407,6 +4474,9 @@ function TodoModule({
           if (task) editTask(task);
         }}
         onDelete={(id) => onChange(items.filter((item) => item.id !== id))}
+        onReschedule={(ids, date) =>
+          onChange(items.map((item) => (ids.includes(item.id) ? { ...item, date } : item)))
+        }
       />
 
       {formOpen ? (
