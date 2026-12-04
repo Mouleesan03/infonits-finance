@@ -1105,3 +1105,27 @@ html[data-theme='dark'] .local-project-meta > span.is-recurring {
 html[data-theme='dark'] .ui-form-modal.office-event-modal > .office-event-form > footer {
   border-top-color: #2a2a2a;
 }
+
+/* Projects: three row actions (the row itself opens the details). */
+@media (min-width: 1121px) {
+  .finance-workspace .local-main .local-project-ledger {
+    --sheet-cols: 40px minmax(200px, 2fr) repeat(3, minmax(108px, 1fr)) 120px 112px;
+  }
+  .local-app.finance-workspace .local-main .local-project-record > .local-card-actions {
+    grid-template-columns: repeat(3, 30px);
+    gap: 6px;
+  }
+  .local-app.finance-workspace
+    .local-main
+    .local-project-record
+    > .local-card-actions
+    > :is(button, a)[aria-label] {
+    width: 30px;
+    height: 30px;
+  }
+}
+@media (max-width: 1120px) {
+  .finance-workspace .local-main .local-project-record > .local-card-actions {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
