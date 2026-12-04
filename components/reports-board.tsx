@@ -34,6 +34,14 @@ export type ReportQuote = { clientId: string; issueDate: string; status: string;
 export type ReportProject = { clientId: string; value: number; cost: number };
 export type ReportClient = { id: string; label: string };
 export type ReportExpected = { date: string; amount: number; source: 'invoice' | 'recurring' };
+/** One outside-work line with a client price, in LKR, dated by the project's start. */
+export type ReportCommission = {
+  date: string;
+  supplier: string;
+  kind: string;
+  charged: number;
+  cost: number;
+};
 
 type Period = 'month' | 'quarter' | 'year' | '12m';
 const periodLabels: Record<Period, string> = {
@@ -150,7 +158,9 @@ export function ReportsBoard({
   projects,
   clients,
   expected,
+  commission = [],
 }: {
+  commission?: ReportCommission[];
   today: string;
   money: ReportMoney[];
   invoices: ReportInvoice[];
@@ -304,6 +314,44 @@ export function ReportsBoard({
   });
   const forecastMax = Math.max(1, ...forecast.map((row) => row.invoices + row.recurring));
   const forecastTotal = forecast.reduce((total, row) => total + row.invoices + row.recurring, 0);
+
+  // Commission: what clients pay for outside work minus what suppliers charge.
+  const commissionNow = commission.filter((item) => inRange(item.date, range.start, range.end));
+  const commissionPrev = commission.filter((item) =>
+    inRange(item.date, range.prevStart, range.prevEnd),
+  );
+  const earned = (items: ReportCommission[]) =>
+    items.reduce((total, item) => total + item.charged - item.cost, 0);
+  const commissionTotal = earned(commissionNow);
+  const commissionCharged = commissionNow.reduce((total, item) => total + item.charged, 0);
+  const commissionMargin = commissionCharged
+    ? Math.round((commissionTotal / commissionCharged) * 100)
+    : null;
+  const commissionChange = commissionTotal - earned(commissionPrev);
+  const commissionTrend = months.map((month) => ({
+    month,
+    amount: earned(commission.filter((item) => item.date.startsWith(month))),
+  }));
+  const commissionMax = Math.max(1, ...commissionTrend.map((row) => Math.abs(row.amount)));
+  const bySupplier = [
+    ...commissionNow
+      .reduce((map, item) => {
+        const key = item.supplier.toLowerCase();
+        const entry = map.get(key) ?? {
+          name: item.supplier,
+          kind: item.kind,
+          jobs: 0,
+          charged: 0,
+          amount: 0,
+        };
+        entry.jobs += 1;
+        entry.charged += item.charged;
+        entry.amount += item.charged - item.cost;
+        return map.set(key, entry);
+      }, new Map<string, { name: string; kind: string; jobs: number; charged: number; amount: number }>())
+      .values(),
+  ].toSorted((a, b) => b.amount - a.amount);
+  const supplierMax = Math.max(1, ...bySupplier.map((item) => Math.abs(item.amount)));
 
   // Client table (all time).
   const clientRows = clients
@@ -796,6 +844,101 @@ export function ReportsBoard({
             <span className="is-invoice">Open invoices</span>
             <span className="is-recurring">Recurring</span>
           </div>
+        </article>
+      </section>
+
+      <section className="rep-row rep-row-commission">
+        <article className="rep-card rep-trend">
+          <header>
+            <div>
+              <span className="rep-label">Commission · {periodLabels[period].toLowerCase()}</span>
+              <div className="rep-value">
+                <strong className={commissionTotal < 0 ? 'is-bad' : ''}>
+                  {formatCompactMoney(commissionTotal)}
+                </strong>
+                {commissionMargin !== null && (
+                  <span className="rep-note">
+                    {commissionMargin}% of {formatCompactMoney(commissionCharged)} charged
+                  </span>
+                )}
+              </div>
+            </div>
+            {commissionPrev.length > 0 && (
+              <span className={`rep-chip ${commissionChange < 0 ? 'is-bad' : 'is-good'}`}>
+                {commissionChange >= 0 ? '+' : '−'}
+                {formatCompactMoney(Math.abs(commissionChange))} vs before
+              </span>
+            )}
+          </header>
+          {commission.length ? (
+            <div className="rep-bars">
+              {commissionTrend.map((row) => (
+                <div key={row.month} className={row.month === today.slice(0, 7) ? 'is-now' : ''}>
+                  <div className="rep-bar-pair">
+                    <i
+                      className={row.amount < 0 ? 'is-out' : 'is-in'}
+                      style={{
+                        height: `${Math.max(row.amount ? 3 : 0, (Math.abs(row.amount) / commissionMax) * 100)}%`,
+                      }}
+                      title={`${monthLabel(row.month, true)}: ${formatMoney(row.amount)}`}
+                    />
+                  </div>
+                  <span>{monthLabel(row.month)}</span>
+                  <small className={row.amount < 0 ? 'is-bad' : row.amount > 0 ? 'is-good' : ''}>
+                    {row.amount ? formatCompactMoney(row.amount).replace('LKR ', '') : '—'}
+                  </small>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="rep-empty">
+              No commission yet. On a project, add &quot;Client pays&quot; to an outside work line.
+            </p>
+          )}
+        </article>
+
+        <article className="rep-card rep-suppliers">
+          <header>
+            <div>
+              <span className="rep-label">Commission by supplier</span>
+              <div className="rep-value">
+                <strong>{bySupplier.length}</strong>
+                <span className="rep-note">
+                  {bySupplier.length === 1 ? 'supplier' : 'suppliers'} in this period
+                </span>
+              </div>
+            </div>
+          </header>
+          {bySupplier.length ? (
+            <ul>
+              {bySupplier.slice(0, 6).map((item) => (
+                <li key={item.name}>
+                  <div>
+                    <span>
+                      <b>{item.name}</b>
+                      <small>
+                        {item.kind} · {item.jobs} job{item.jobs === 1 ? '' : 's'}
+                        {item.charged
+                          ? ` · ${Math.round((item.amount / item.charged) * 100)}%`
+                          : ''}
+                      </small>
+                    </span>
+                    <strong className={item.amount < 0 ? 'is-bad' : 'is-good'}>
+                      {formatCompactMoney(item.amount)}
+                    </strong>
+                  </div>
+                  <i>
+                    <b
+                      className={item.amount < 0 ? 'is-bad' : ''}
+                      style={{ width: `${(Math.abs(item.amount) / supplierMax) * 100}%` }}
+                    />
+                  </i>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="rep-empty">No outside work with a client price in this period.</p>
+          )}
         </article>
       </section>
 

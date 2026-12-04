@@ -221,6 +221,52 @@
   color: var(--c-bad);
 }
 
+/* Coming in: invoices on their way to savings */
+.ft-coming {
+  display: flex;
+  grid-column: 1 / -1;
+  flex-wrap: wrap;
+  gap: 10px 18px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 14px;
+  border: 1px dashed var(--c-line);
+  border-left: 3px solid var(--c-accent);
+  border-radius: 14px;
+  background: none;
+  color: var(--c-ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.ft-coming:hover {
+  background: var(--c-hover);
+}
+.ft-coming-label,
+.ft-coming-flow > span {
+  display: grid;
+}
+.ft-coming-label b {
+  font-size: 13.5px;
+}
+.ft-coming small {
+  color: var(--c-muted);
+  font-size: 12px;
+}
+.ft-coming-flow {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  color: var(--c-muted);
+}
+.ft-coming-flow b {
+  color: var(--c-ink);
+  font-size: 15px;
+}
+.ft-coming-flow b.is-good {
+  color: var(--c-good);
+}
+
 /* Section tiles */
 .ft-tiles {
   display: grid;

@@ -16,8 +16,15 @@ import {
   Send,
 } from 'lucide-react';
 import { browserClient } from '@/lib/supabase/browser';
-import { cardInitials, cardSlug, encodePreviewCard, type TeamCard } from '@/lib/team-card';
+import {
+  cardInitials,
+  cardSlug,
+  cleanCardImage,
+  encodePreviewCard,
+  type TeamCard,
+} from '@/lib/team-card';
 import { FormModal } from './ui/form-modal';
+import { CardPhotoInput } from './card-image-inputs';
 
 type Member = { id: string; name: string; role: string; email: string; phone: string };
 type Saved = { id: string; slug: string; published: boolean };
@@ -42,6 +49,9 @@ export function TeamDigitalCard({
   const [role, setRole] = useState(member.role);
   const [company, setCompany] = useState(DEFAULT_COMPANY);
   const [website, setWebsite] = useState(DEFAULT_WEBSITE);
+  const [photo, setPhoto] = useState('');
+  // False until the photo and signature columns exist in the database.
+  const [imagesSaved, setImagesSaved] = useState(true);
   const [saved, setSaved] = useState<Saved | null>(null);
   const [loading, setLoading] = useState(!offline);
   const [busy, setBusy] = useState(false);
@@ -54,22 +64,30 @@ export function TeamDigitalCard({
     setOrigin(window.location.origin);
     if (offline) return;
     let cancelled = false;
-    void browserClient()
-      .from('team_cards')
-      .select('id,slug,published,role,company,website')
-      .eq('member_id', member.id)
-      .maybeSingle()
-      .then(({ data, error: readError }) => {
-        if (cancelled) return;
-        if (readError) setError('Cards are not set up yet. Apply the team cards migration.');
-        if (data) {
-          setSaved({ id: data.id, slug: data.slug, published: data.published });
-          setRole(data.role || member.role);
-          setCompany(data.company || DEFAULT_COMPANY);
-          setWebsite(data.website ?? DEFAULT_WEBSITE);
-        }
-        setLoading(false);
-      });
+    const base = 'id,slug,published,role,company,website';
+    const read = (fields: string) =>
+      browserClient().from('team_cards').select(fields).eq('member_id', member.id).maybeSingle();
+    void (async () => {
+      let result = await read(`${base},photo`);
+      let withImages = true;
+      if (result.error) {
+        withImages = false;
+        result = await read(base);
+      }
+      if (cancelled) return;
+      setImagesSaved(withImages);
+      if (result.error) setError('Cards are not set up yet. Apply the team cards migration.');
+      const data = result.data as unknown as
+        (Saved & { role: string; company: string; website: string } & Partial<TeamCard>) | null;
+      if (data) {
+        setSaved({ id: data.id, slug: data.slug, published: data.published });
+        setRole(data.role || member.role);
+        setCompany(data.company || DEFAULT_COMPANY);
+        setWebsite(data.website ?? DEFAULT_WEBSITE);
+        setPhoto(cleanCardImage(data.photo));
+      }
+      setLoading(false);
+    })();
     return () => {
       cancelled = true;
     };
@@ -84,16 +102,45 @@ export function TeamDigitalCard({
       email: member.email.trim(),
       phone: member.phone.trim(),
       website: website.trim(),
+      photo,
+      // Signatures are no longer shown; saving clears any old one.
+      signature: '',
     }),
-    [company, member.email, member.name, member.phone, role, saved?.slug, website],
+    [company, member.email, member.name, member.phone, photo, role, saved?.slug, website],
   );
 
   const live = !!saved?.published;
+  // Preview only: the dev server keeps the card, so the link stays short and QR-friendly.
+  const [kept, setKept] = useState('');
+  const keptKey = saved && live ? JSON.stringify({ ...card, slug: saved.slug }) : '';
+  useEffect(() => {
+    if (!offline || !keptKey) return;
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      void fetch('/api/card-preview', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: keptKey,
+      })
+        .then((response) => {
+          if (!cancelled) setKept(response.ok ? keptKey : '');
+        })
+        .catch(() => {
+          if (!cancelled) setKept('');
+        });
+    }, 250);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [keptKey, offline]);
+
   const url = useMemo(() => {
     if (!saved || !origin) return '';
     const base = `${origin}/card/${saved.slug}`;
-    return offline ? `${base}?d=${encodePreviewCard(card)}` : base;
-  }, [card, offline, origin, saved]);
+    if (!offline || (kept && kept === keptKey)) return base;
+    return `${base}?d=${encodePreviewCard(card)}`;
+  }, [card, kept, keptKey, offline, origin, saved]);
 
   useEffect(() => {
     if (!url || !live) {
@@ -106,9 +153,14 @@ export function TeamDigitalCard({
       margin: 1,
       errorCorrectionLevel: 'M',
       color: { dark: '#0b1f3a', light: '#ffffff' },
-    }).then((value) => {
-      if (!cancelled) setQr(value);
-    });
+    })
+      .then((value) => {
+        if (!cancelled) setQr(value);
+      })
+      // A preview link that carries a photo is too long for a QR code.
+      .catch(() => {
+        if (!cancelled) setQr('');
+      });
     return () => {
       cancelled = true;
     };
@@ -133,6 +185,7 @@ export function TeamDigitalCard({
       email: card.email,
       phone: card.phone,
       website: card.website,
+      ...(imagesSaved ? { photo: card.photo, signature: card.signature } : {}),
       published: true,
     };
     const db = browserClient();
@@ -205,14 +258,32 @@ export function TeamDigitalCard({
       <div className="dcard-modal-body">
         <section className="dcard-preview" aria-label="Card preview">
           <article className={`dcard is-mini ${live ? '' : 'is-draft'}`}>
-            <header className="dcard-band">
-              <span className="dcard-company">{card.company || 'Business card'}</span>
-              <span className="dcard-chip">{live ? 'Digital ID' : 'Draft'}</span>
+            <header className="dcard-hero">
+              <div className="dcard-hero-top">
+                {/infonits/i.test(card.company) ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    className="dcard-logo"
+                    src="/infonits-white-logo.png"
+                    alt={card.company}
+                    width={96}
+                    height={22}
+                  />
+                ) : (
+                  <span className="dcard-company">{card.company || 'Business card'}</span>
+                )}
+                <span className="dcard-chip">{live ? 'Digital ID' : 'Draft'}</span>
+              </div>
+              <div className="dcard-portrait">
+                {card.photo ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={card.photo} alt="" width={96} height={96} />
+                ) : (
+                  <span aria-hidden="true">{cardInitials(card.name)}</span>
+                )}
+              </div>
             </header>
             <div className="dcard-body">
-              <span className="dcard-avatar" aria-hidden="true">
-                {cardInitials(card.name)}
-              </span>
               <h3>{card.name || 'Name'}</h3>
               <p className="dcard-role">{card.role || 'Role'}</p>
               <div className="dcard-actions is-static" aria-hidden="true">
@@ -242,7 +313,9 @@ export function TeamDigitalCard({
                   // eslint-disable-next-line @next/next/no-img-element
                   <img src={qr} alt={`QR code for ${card.name}'s card`} width={148} height={148} />
                 ) : (
-                  <span className="dcard-qr-empty">QR appears after publishing</span>
+                  <span className="dcard-qr-empty">
+                    {live ? 'QR is on the live card' : 'QR appears after publishing'}
+                  </span>
                 )}
               </div>
             </div>
@@ -251,6 +324,7 @@ export function TeamDigitalCard({
 
         <section className="dcard-side">
           <div className="dcard-fields">
+            <CardPhotoInput value={photo} initials={cardInitials(card.name)} onChange={setPhoto} />
             <label>
               <span>Title on card</span>
               <input
@@ -275,6 +349,11 @@ export function TeamDigitalCard({
                 maxLength={300}
               />
             </label>
+            {!imagesSaved && photo ? (
+              <p className="dcard-error">
+                The photo needs the new card migration in Supabase before they can be saved.
+              </p>
+            ) : null}
             <p className="dcard-hint">
               Phone and email come from the member&apos;s profile.
               {!card.email && !card.phone ? ' Add at least one before publishing.' : ''}
@@ -315,6 +394,13 @@ export function TeamDigitalCard({
               <>
                 <a className="button button-outline" href={url} target="_blank" rel="noreferrer">
                   <ExternalLink size={15} /> Open
+                </a>
+                <a
+                  className="button button-outline"
+                  href={url.replace(`/card/${saved?.slug}`, `/card/${saved?.slug}/image`)}
+                  download={`${saved?.slug ?? 'card'}-card.png`}
+                >
+                  <Download size={15} /> Card image
                 </a>
                 {qr ? (
                   <a

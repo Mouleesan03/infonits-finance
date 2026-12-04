@@ -2,10 +2,12 @@ import type { Metadata } from 'next';
 import { headers } from 'next/headers';
 import { notFound } from 'next/navigation';
 import QRCode from 'qrcode';
-import { Globe, Mail, MessageCircle, Phone, UserPlus } from 'lucide-react';
+import { Download, Globe, Mail, MessageCircle, Phone, UserPlus, Wallet } from 'lucide-react';
 import { cardInitials, websiteHref, whatsappHref } from '@/lib/team-card';
 import { findPublishedCard } from '@/lib/team-card-server';
+import { walletConfig } from '@/lib/apple-wallet';
 import { CardShareButton } from '@/components/card-share-button';
+import { CardHomeScreen } from '@/components/card-home-screen';
 
 export const dynamic = 'force-dynamic';
 
@@ -20,12 +22,21 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
   const card = await findPublishedCard(slug, d);
   if (!card) return { title: 'Card not found', robots: { index: false } };
   const title = [card.name, card.company].filter(Boolean).join(' · ');
+  const query = d ? `?d=${encodeURIComponent(d)}` : '';
   return {
     title,
     description: [card.role, card.company].filter(Boolean).join(' at ') || 'Digital business card',
     robots: { index: false, follow: false },
+    // Saved to an iPhone home screen, the card opens full screen with the portrait as its icon.
+    appleWebApp: {
+      title: card.name.split(' ')[0] || card.name,
+      statusBarStyle: 'black-translucent',
+    },
+    icons: card.photo ? { apple: `/card/${slug}/photo${query}` } : undefined,
   };
 }
+
+const isInfonits = (company: string) => /infonits/i.test(company);
 
 export default async function CardPage({ params, searchParams }: Props) {
   const { slug } = await params;
@@ -40,25 +51,52 @@ export default async function CardPage({ params, searchParams }: Props) {
   const proto =
     head.get('x-forwarded-proto') ??
     (host.startsWith('localhost') || host.startsWith('127.') ? 'http' : 'https');
-  const qr = await QRCode.toString(`${proto}://${host}${path}`, {
-    type: 'svg',
-    margin: 0,
-    errorCorrectionLevel: 'M',
-  });
+  // Preview links carry the whole card, photo included, and can be too long for a QR code.
+  let qr = '';
+  try {
+    qr = await QRCode.toString(`${proto}://${host}${path}`, {
+      type: 'svg',
+      margin: 0,
+      errorCorrectionLevel: 'M',
+    });
+  } catch {
+    qr = '';
+  }
   const wa = whatsappHref(card.phone);
   const site = websiteHref(card.website);
+  const firstName = card.name.split(' ')[0] || card.name;
+  const wallet = Boolean(walletConfig());
 
   return (
     <main className="dcard-page">
       <article className="dcard">
-        <header className="dcard-band">
-          <span className="dcard-company">{card.company || 'Business card'}</span>
-          <span className="dcard-chip">Digital ID</span>
+        <header className="dcard-hero">
+          <div className="dcard-hero-top">
+            {isInfonits(card.company) ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                className="dcard-logo"
+                src="/infonits-white-logo.png"
+                alt={card.company}
+                width={112}
+                height={26}
+              />
+            ) : (
+              <span className="dcard-company">{card.company || 'Business card'}</span>
+            )}
+            <span className="dcard-chip">Digital ID</span>
+          </div>
+          <div className="dcard-portrait">
+            {card.photo ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={card.photo} alt={card.name} width={132} height={132} />
+            ) : (
+              <span aria-hidden="true">{cardInitials(card.name)}</span>
+            )}
+          </div>
         </header>
+
         <div className="dcard-body">
-          <span className="dcard-avatar" aria-hidden="true">
-            {cardInitials(card.name)}
-          </span>
           <h1>{card.name}</h1>
           {card.role ? <p className="dcard-role">{card.role}</p> : null}
           {card.company ? <p className="dcard-org">{card.company}</p> : null}
@@ -90,10 +128,22 @@ export default async function CardPage({ params, searchParams }: Props) {
             ) : null}
           </nav>
 
+          <a className="dcard-save" href={`/card/${slug}/vcard${query}`}>
+            <UserPlus size={18} /> Save {firstName} to contacts
+          </a>
+
+          {wallet ? (
+            <a className="dcard-wallet" href={`/card/${slug}/wallet`}>
+              <Wallet size={18} /> Add to Apple Wallet
+            </a>
+          ) : null}
+
           <dl className="dcard-facts">
             {card.phone ? (
               <div>
-                <dt>Phone</dt>
+                <dt>
+                  <Phone size={15} aria-hidden="true" /> Mobile
+                </dt>
                 <dd>
                   <a href={`tel:${card.phone}`}>{card.phone}</a>
                 </dd>
@@ -101,7 +151,9 @@ export default async function CardPage({ params, searchParams }: Props) {
             ) : null}
             {card.email ? (
               <div>
-                <dt>Email</dt>
+                <dt>
+                  <Mail size={15} aria-hidden="true" /> Email
+                </dt>
                 <dd>
                   <a href={`mailto:${card.email}`}>{card.email}</a>
                 </dd>
@@ -109,7 +161,9 @@ export default async function CardPage({ params, searchParams }: Props) {
             ) : null}
             {site ? (
               <div>
-                <dt>Website</dt>
+                <dt>
+                  <Globe size={15} aria-hidden="true" /> Website
+                </dt>
                 <dd>
                   <a href={site} target="_blank" rel="noreferrer">
                     {card.website.replace(/^https?:\/\//, '')}
@@ -119,23 +173,35 @@ export default async function CardPage({ params, searchParams }: Props) {
             ) : null}
           </dl>
 
+
           <div className="dcard-buttons">
-            <a className="dcard-save" href={`/card/${slug}/vcard${query}`}>
-              <UserPlus size={17} /> Save contact
-            </a>
             <CardShareButton title={card.name} path={path} />
+            <a
+              className="dcard-share"
+              href={`/card/${slug}/image${query}`}
+              download={`${slug}-card.png`}
+            >
+              <Download size={17} /> Download card
+            </a>
+            <CardHomeScreen name={card.name} />
           </div>
 
-          <figure className="dcard-qr">
-            <span
-              className="dcard-qr-code"
-              role="img"
-              aria-label="QR code for this card"
-              dangerouslySetInnerHTML={{ __html: qr }}
-            />
-            <figcaption>Scan to open this card</figcaption>
-          </figure>
+          {qr ? (
+            <figure className="dcard-qr">
+              <span
+                className="dcard-qr-code"
+                role="img"
+                aria-label="QR code for this card"
+                dangerouslySetInnerHTML={{ __html: qr }}
+              />
+              <figcaption>Scan to open this card</figcaption>
+            </figure>
+          ) : null}
         </div>
+        <footer className="dcard-foot">
+          {card.company || 'Digital business card'}
+          {site ? ` · ${card.website.replace(/^https?:\/\//, '')}` : ''}
+        </footer>
       </article>
     </main>
   );

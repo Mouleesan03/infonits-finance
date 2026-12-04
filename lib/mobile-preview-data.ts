@@ -76,6 +76,28 @@ export function buildMobilePreviewData(reference = new Date()) {
       workPaid: 35000,
       status: 'Partial',
       createdAt: shiftDays(reference, -28),
+      // Outside work with commission, so Suppliers, Bills to pay and Reports have data.
+      costs: [
+        {
+          id: 'preview-cost-1',
+          item: 'Brochure printing',
+          supplier: 'ABC Printers',
+          kind: 'Printer' as const,
+          cost: 30000,
+          paid: 30000,
+          charged: 45000,
+          paidOn: shiftDays(reference, -5),
+        },
+        {
+          id: 'preview-cost-2',
+          item: 'Product photography',
+          supplier: 'Nimal Perera',
+          kind: 'Person' as const,
+          cost: 50000,
+          paid: 5000,
+          charged: 60000,
+        },
+      ],
     },
     {
       id: 'preview-project-2',

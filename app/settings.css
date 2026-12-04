@@ -552,3 +552,87 @@
     grid-column: 1 / -1;
   }
 }
+
+/* Two-step sign-in */
+.set-2fa-badge {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--c-surface-2);
+  color: var(--c-muted);
+  font-size: 11px;
+  font-weight: 700;
+  vertical-align: 1px;
+}
+.set-2fa-badge.is-on {
+  background: color-mix(in srgb, var(--c-good) 14%, transparent);
+  color: var(--c-good);
+}
+.set-2fa-setup ol {
+  display: grid;
+  gap: 16px;
+  margin: 4px 0 0;
+  padding: 14px 16px 14px 34px;
+  border: 1px solid var(--c-line);
+  border-radius: 14px;
+  background: var(--c-surface-2);
+  color: var(--c-ink);
+  font-size: 13.5px;
+}
+.set-2fa-setup li {
+  display: grid;
+  gap: 10px;
+  justify-items: start;
+}
+.set-2fa-setup img {
+  padding: 8px;
+  border: 1px solid var(--c-line);
+  border-radius: 12px;
+  background: #fff;
+}
+.set-2fa-secret {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  color: var(--c-muted);
+  font-size: 12.5px;
+}
+.set-2fa-secret code {
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: var(--c-surface);
+  color: var(--c-ink);
+  font-size: 12px;
+  word-break: break-all;
+}
+.set-2fa-secret button {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  padding: 2px 8px;
+  border: 1px solid var(--c-line);
+  border-radius: 7px;
+  background: var(--c-surface);
+  color: var(--c-ink);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.set-2fa-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.set-2fa-confirm input {
+  width: 150px;
+  font-size: 17px;
+  text-align: center;
+}
+
+/* Cards keep their full height; the panel scrolls instead of squeezing them. */
+.set-panel {
+  grid-auto-rows: max-content;
+}

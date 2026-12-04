@@ -210,7 +210,11 @@ export function FinanceBoard({
     const sorted = [...byCategory.entries()].toSorted((a, b) => b[1] - a[1]);
     const top = sorted.slice(0, 5);
     const rest = sorted.slice(5).reduce((sum, [, value]) => sum + value, 0);
-    const slices = rest ? [...top, ['Other', rest] as [string, number]] : top;
+    // Fold the small categories into "Other", joining an existing "Other" slice if there is one.
+    const slices: [string, number][] = top.map(([label, value]) =>
+      label === 'Other' ? [label, value + rest] : [label, value],
+    );
+    if (rest && !top.some(([label]) => label === 'Other')) slices.push(['Other', rest]);
     const total = slices.reduce((sum, [, value]) => sum + value, 0);
     const ends = slices.reduce<number[]>(
       (list, [, value]) => [...list, (list.at(-1) ?? 0) + (total ? (value / total) * 100 : 0)],

@@ -25,6 +25,7 @@ import { isSixDigitPin, pinCredential } from '@/lib/auth';
 import { maximumSessionAgeMs, sessionExpiresAt } from '@/lib/session-security';
 import { browserClient } from '@/lib/supabase/browser';
 import { ConfirmDialog } from './ui/confirm-dialog';
+import { AuthenticatorSettings } from './authenticator-settings';
 
 export type SettingsPreferences = {
   businessName: string;
@@ -170,10 +171,7 @@ export function WorkspaceSettingsPage({
           </header>
         )}
         {tab === 'appearance' && (
-          <SettingsCard
-            title="Theme"
-            description="Choose how the workspace looks on this device."
-          >
+          <SettingsCard title="Theme" description="Choose how the workspace looks on this device.">
             <div className="set-theme-options" role="radiogroup" aria-label="Theme">
               {(
                 [
@@ -480,6 +478,7 @@ function SecurityPanel({
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const [confirmGlobal, setConfirmGlobal] = useState(false);
+  const [twoStep, setTwoStep] = useState<boolean | null>(null);
 
   useEffect(() => {
     const { protocol, hostname } = window.location;
@@ -587,6 +586,14 @@ function SecurityPanel({
 
   const checks = [
     { ok: true, label: '6-digit PIN sign-in', detail: 'Your PIN is never stored in plain text.' },
+    {
+      ok: twoStep !== false,
+      label: twoStep === false ? 'Two-step sign-in is off' : 'Two-step sign-in',
+      detail:
+        twoStep === false
+          ? 'Turn on the authenticator app below, so a PIN alone cannot open the workspace.'
+          : 'Sign-in asks for a code from your authenticator app.',
+    },
     {
       ok: true,
       label: `Sessions end after ${sessionHours} hours`,
@@ -757,6 +764,13 @@ function SecurityPanel({
             <AlertTriangle size={15} /> {error}
           </p>
         )}
+      </SettingsCard>
+
+      <SettingsCard
+        title="Two-step sign-in"
+        description="A code from an app on your phone, asked after the PIN."
+      >
+        <AuthenticatorSettings preview={preview} onStatus={setTwoStep} />
       </SettingsCard>
 
       <SettingsCard

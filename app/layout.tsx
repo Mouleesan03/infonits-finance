@@ -22,6 +22,8 @@ import './todo.css';
 import './finance-board.css';
 import './gold-loan.css';
 import './finance-overview.css';
+import './invoice-share.css';
+import './suppliers.css';
 import './controls.css';
 import './social.css';
 import './reports.css';
