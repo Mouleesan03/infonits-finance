@@ -809,3 +809,157 @@ html[data-theme='dark'] .dcard-image-actions button {
 .dcard-wallet:hover {
   background: #1f1f1f;
 }
+
+/* ---------- Public card: compact ID layout that fits one phone screen ---------- */
+.dcard-page:has(.dcard.is-public) {
+  padding: 16px 14px calc(16px + env(safe-area-inset-bottom));
+}
+.dcard.is-public {
+  text-align: left;
+}
+.dcard.is-public .dcard-hero {
+  height: auto;
+  padding: 16px 18px 20px;
+}
+.dcard-ident {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  margin-top: 16px;
+}
+.dcard.is-public .dcard-portrait {
+  position: static;
+  flex: none;
+  width: 84px;
+  height: 84px;
+  border: 3px solid rgb(255 255 255 / 92%);
+  box-shadow: 0 8px 20px rgb(0 0 0 / 25%);
+  font-size: 28px;
+  transform: none;
+}
+.dcard-ident-text {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.dcard.is-public h1 {
+  color: #fff;
+  font-size: 20px;
+  letter-spacing: -0.01em;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+.dcard.is-public .dcard-role {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  color: rgb(255 255 255 / 80%);
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.35;
+}
+.dcard.is-public .dcard-org {
+  color: #ffb59a;
+  font-size: 12px;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+}
+.dcard.is-public .dcard-body {
+  justify-items: stretch;
+  gap: 12px;
+  padding: 16px 16px 16px;
+}
+.dcard.is-public .dcard-actions {
+  margin: 0;
+  gap: 8px;
+}
+.dcard.is-public .dcard-actions > a {
+  max-width: none;
+  gap: 4px;
+  padding: 10px 4px 8px;
+  border-radius: 14px;
+  font-size: 11.5px;
+}
+.dcard-main-buttons {
+  display: grid;
+  gap: 8px;
+}
+.dcard-main-buttons.has-wallet {
+  grid-template-columns: 1fr 1fr;
+}
+.dcard.is-public .dcard-save,
+.dcard.is-public .dcard-wallet {
+  width: 100%;
+  height: 48px;
+  margin: 0;
+  padding: 0 10px;
+  font-size: 14.5px;
+  white-space: nowrap;
+}
+.dcard-contact {
+  display: grid;
+  gap: 12px;
+  align-items: center;
+  padding: 10px 12px;
+  border: 1px solid #eef0f3;
+  border-radius: 16px;
+  background: #fafbfc;
+}
+.dcard-contact.has-qr {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.dcard.is-public .dcard-facts {
+  margin: 0;
+}
+.dcard.is-public .dcard-facts > div {
+  grid-template-columns: 18px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  padding: 7px 0;
+}
+.dcard.is-public .dcard-facts dt {
+  color: #1b5694;
+}
+.dcard.is-public .dcard-facts dd {
+  font-size: 13.5px;
+}
+.dcard.is-public .dcard-qr {
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  width: auto;
+  text-align: center;
+}
+.dcard.is-public .dcard-qr-code {
+  width: 96px;
+  height: 96px;
+  padding: 6px;
+  border-radius: 12px;
+}
+.dcard.is-public .dcard-qr figcaption {
+  font-size: 11px;
+}
+.dcard.is-public .dcard-buttons {
+  grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
+  margin: 0;
+}
+.dcard.is-public .dcard-buttons :is(.dcard-share, .dcard-home) {
+  height: 40px;
+  padding: 0 8px;
+  border-radius: 12px;
+  font-size: 13px;
+  gap: 6px;
+}
+.dcard.is-public .dcard-foot {
+  padding: 10px 16px 12px;
+  text-align: center;
+  font-size: 11.5px;
+}
+html[data-theme='dark'] .dcard-contact {
+  border-color: #2a2a2a;
+  background: #1c1c1c;
+}

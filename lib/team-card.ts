@@ -152,3 +152,19 @@ export function decodePreviewCard(value: string): TeamCard | null {
     return null;
   }
 }
+
+/** A long headline cut to fit the banner: whole "|" parts first, else whole words. */
+export function shortRole(role: string, max: number) {
+  const text = role.trim();
+  if (text.length <= max) return text;
+  const parts = text.split(/\s*\|\s*/);
+  let kept = '';
+  for (const part of parts) {
+    const next = kept ? `${kept} | ${part}` : part;
+    if (next.length > max) break;
+    kept = next;
+  }
+  if (kept) return kept;
+  const cut = text.slice(0, max - 1);
+  return `${cut.slice(0, cut.lastIndexOf(' ') > 0 ? cut.lastIndexOf(' ') : cut.length)}…`;
+}
