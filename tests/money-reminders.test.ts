@@ -70,7 +70,8 @@ describe('moneyReminders', () => {
       ['deposit-d1', '2026-12-20', true],
       ['deposit-d2', '2026-12-20', false],
     ]);
-    expect(list[0].amount).toBe(101_000);
+    // 30 days at 12% = 986.30, less 10% tax.
+    expect(list[0].amount).toBe(100_887.67);
   });
 
   it('shows what is left with a person, overdue first', () => {
