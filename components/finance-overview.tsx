@@ -194,7 +194,7 @@ export function FinanceOverview({
   today: string;
   onOpen: (tab: FinanceTab) => void;
 }) {
-  const cash = cashHolding(entries).cash;
+  const { cash, opening } = cashHolding(entries);
   const loans = loanTotals(tickets, today);
   const savings = savingsTotals(deposits, today);
   const people = peopleSummary(personLoans);
@@ -208,7 +208,6 @@ export function FinanceOverview({
   const have = [
     { label: 'Cash in hand', value: cash, tab: 'cash' as const },
     { label: 'Savings', value: savings.value, tab: 'loans' as const },
-    { label: 'Invoices to collect', value: collect, tab: 'cash' as const },
     { label: 'People owe me', value: people.owedToMe, tab: 'people' as const },
   ];
   const owe = [
@@ -219,6 +218,9 @@ export function FinanceOverview({
   const haveTotal = have.reduce((sum, row) => sum + row.value, 0);
   const oweTotal = owe.reduce((sum, row) => sum + row.value, 0);
   const net = haveTotal - oweTotal;
+  // Invoice money is not in hand yet; once collected it goes into savings.
+  const savingsAfterCollect = savings.value + collect;
+  const netAfterCollect = net + collect;
 
   const attention: AttentionItem[] = [
     ...moneyDueWithin(
@@ -246,15 +248,16 @@ export function FinanceOverview({
         tone: 'info' as const,
         tab: 'loans' as const,
       })),
+    // Invoices that are late or due within a week.
     ...toCollect
-      .filter((item) => item.date && item.date < today)
+      .filter((item) => item.date && daysBetween(today, item.date) <= 7)
       .map((item) => ({
         id: item.id,
         date: item.date,
         title: `Collect from ${item.label}`,
         detail: item.detail,
         amount: item.value,
-        tone: 'urgent' as const,
+        tone: item.date! < today ? ('urgent' as const) : ('warning' as const),
         tab: 'cash' as const,
       })),
     ...toPay
@@ -285,6 +288,14 @@ export function FinanceOverview({
               ? 'You owe more than you have. The gap is shown below.'
               : 'You have more than you owe.'}
           </small>
+          {collect > 0 && (
+            <small>
+              After invoices are collected:{' '}
+              <b className={netAfterCollect < 0 ? 'is-bad' : 'is-good'}>
+                {formatCompactMoney(netAfterCollect)}
+              </b>
+            </small>
+          )}
         </header>
         <div className="ft-balance">
           {[
@@ -314,6 +325,27 @@ export function FinanceOverview({
             </div>
           ))}
         </div>
+        {collect > 0 && (
+          <button type="button" className="ft-coming" onClick={() => onOpen('cash')}>
+            <span className="ft-coming-label">
+              <b>Coming in</b>
+              <small>Invoices to collect, then into savings</small>
+            </span>
+            <span className="ft-coming-flow">
+              <span>
+                <small>Invoices</small>
+                <b title={formatMoney(collect)}>+{formatCompactMoney(collect)}</b>
+              </span>
+              <ArrowRight size={15} aria-hidden="true" />
+              <span>
+                <small>Savings after collecting</small>
+                <b className="is-good" title={formatMoney(savingsAfterCollect)}>
+                  {formatCompactMoney(savingsAfterCollect)}
+                </b>
+              </span>
+            </span>
+          </button>
+        )}
       </section>
 
       <section className="ft-tiles" aria-label="Sections">
@@ -326,7 +358,9 @@ export function FinanceOverview({
             {formatCompactMoney(cash)}
           </strong>
           <small>
-            {formatCompactMoney(collect)} to collect · {formatCompactMoney(pay)} to pay
+            {opening === 0 && cash < 0
+              ? 'No starting balance set, so this only counts recorded money'
+              : `${formatCompactMoney(collect)} to collect · ${formatCompactMoney(pay)} to pay`}
           </small>
           <ArrowRight size={15} className="ft-tile-go" />
         </button>
