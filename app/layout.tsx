@@ -39,6 +39,7 @@ import './workspace-polish.css';
 import './agent-leads.css';
 import './team-card.css';
 import './team-polish.css';
+import './mobile-app.css';
 import { DeploymentRefresh } from '@/components/deployment-refresh';
 import { ServiceWorkerRegister } from '@/components/service-worker-register';
 

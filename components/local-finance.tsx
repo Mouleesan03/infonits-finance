@@ -1688,7 +1688,7 @@ export function LocalFinance() {
               <b>{attentionTotal}</b>
             </button>
             <button
-              className={section === 'calendar' ? 'active' : ''}
+              className={section === 'calendar' ? 'active is-desktop-only' : 'is-desktop-only'}
               onClick={() => changeSection('calendar')}
             >
               <CalendarDays size={19} />
@@ -1710,7 +1710,7 @@ export function LocalFinance() {
           </SidebarGroup>
           <SidebarGroup label="Sales">
             <button
-              className={section === 'leads' ? 'active' : ''}
+              className={section === 'leads' ? 'active is-desktop-only' : 'is-desktop-only'}
               onClick={() => changeSection('leads')}
             >
               <RadioTower size={19} />
@@ -1732,7 +1732,7 @@ export function LocalFinance() {
               <span>Invoices</span>
             </button>
             <button
-              className={section === 'quotations' ? 'active' : ''}
+              className={section === 'quotations' ? 'active is-desktop-only' : 'is-desktop-only'}
               onClick={() => changeSection('quotations')}
             >
               <FileCheck2 size={19} />
@@ -1749,21 +1749,21 @@ export function LocalFinance() {
               <b title="Active projects for the selected month">{activeProjects.length}</b>
             </button>
             <button
-              className={section === 'suppliers' ? 'active' : ''}
+              className={section === 'suppliers' ? 'active is-desktop-only' : 'is-desktop-only'}
               onClick={() => changeSection('suppliers')}
             >
               <Truck size={19} />
               <span>Suppliers</span>
             </button>
             <button
-              className={section === 'team' ? 'active' : ''}
+              className={section === 'team' ? 'active is-desktop-only' : 'is-desktop-only'}
               onClick={() => changeSection('team')}
             >
               <UsersRound size={19} />
               <span>Team</span>
             </button>
             <button
-              className={section === 'posts' ? 'active' : ''}
+              className={section === 'posts' ? 'active is-desktop-only' : 'is-desktop-only'}
               onClick={() => changeSection('posts')}
             >
               <MessagesSquare size={19} />
@@ -1787,16 +1787,16 @@ export function LocalFinance() {
               {billsToPay ? <b title="Bills to pay">{billsToPay}</b> : null}
             </button>
             <button
-              className={section === 'reports' ? 'active' : ''}
+              className={section === 'reports' ? 'active is-desktop-only' : 'is-desktop-only'}
               onClick={() => changeSection('reports')}
             >
               <PieChart size={19} />
               <span>Reports</span>
             </button>
           </SidebarGroup>
-          <SidebarGroup label="Admin">
+          <SidebarGroup label="Admin" desktopOnly>
             <button
-              className={section === 'renewals' ? 'active' : ''}
+              className={section === 'renewals' ? 'active is-desktop-only' : 'is-desktop-only'}
               onClick={() => changeSection('renewals')}
             >
               <Globe2 size={19} />
@@ -2370,29 +2370,28 @@ export function LocalFinance() {
             <span>Home</span>
           </button>
           <button
-            className={section === 'projects' ? 'active' : ''}
-            onClick={() => changeSection('projects')}
-          >
-            <BriefcaseBusiness size={20} />
-            <span>Projects</span>
-          </button>
-          <button className="add" aria-label="Quick add" onClick={() => setQuickAddOpen(true)}>
-            <Plus size={24} />
-          </button>
-          <button
             className={section === 'invoices' ? 'active' : ''}
             onClick={() => changeSection('invoices')}
           >
             <FileText size={20} />
             <span>Invoices</span>
           </button>
+          <button className="add" aria-label="Quick add" onClick={() => setQuickAddOpen(true)}>
+            <Plus size={24} />
+          </button>
           <button
-            className={menuOpen ? 'active' : ''}
-            aria-expanded={menuOpen}
-            onClick={() => setMenuOpen((open) => !open)}
+            className={section === 'projects' ? 'active' : ''}
+            onClick={() => changeSection('projects')}
           >
-            <Menu size={20} />
-            <span>More</span>
+            <BriefcaseBusiness size={20} />
+            <span>Projects</span>
+          </button>
+          <button
+            className={section === 'payments' ? 'active' : ''}
+            onClick={() => changeSection('payments')}
+          >
+            <CircleDollarSign size={20} />
+            <span>Money</span>
           </button>
         </nav>
       </div>
@@ -2472,9 +2471,22 @@ export function LocalFinance() {
   );
 }
 
-function SidebarGroup({ label, children }: { label: string; children: React.ReactNode }) {
+function SidebarGroup({
+  label,
+  desktopOnly = false,
+  children,
+}: {
+  label: string;
+  /** Hidden on phones, where only the everyday sections are kept. */
+  desktopOnly?: boolean;
+  children: React.ReactNode;
+}) {
   return (
-    <section className="local-nav-group is-open">
+    <section
+      className={
+        desktopOnly ? 'local-nav-group is-open is-desktop-only' : 'local-nav-group is-open'
+      }
+    >
       <div className="local-nav-group-toggle">
         <span>{label}</span>
       </div>
@@ -3602,6 +3614,35 @@ function Dashboard({
           </button>
         </div>
       </header>
+      {/* Phone only: the four numbers that matter, each one tap from its page. */}
+      <section className="dash-phone-kpis" aria-label="Key numbers">
+        <button type="button" className="is-collect" onClick={() => onSection('invoices')}>
+          <span>To collect</span>
+          <strong title={money(outstandingTotal)}>{compactMoney(outstandingTotal)}</strong>
+          <small>
+            {overdueTotal > 0 ? `${compactMoney(overdueTotal)} overdue` : 'Nothing overdue'}
+          </small>
+        </button>
+        <button type="button" className="is-received" onClick={() => onSection('payments')}>
+          <span>Received</span>
+          <strong title={projectMoney(activeProjectTotals.received)}>
+            {compactMoney(activeProjectTotals.received)}
+          </strong>
+          <small>{collectionRate}% of this month</small>
+        </button>
+        <button type="button" className="is-costs" onClick={() => onSection('expenses')}>
+          <span>Costs</span>
+          <strong title={money(totalOutcome)}>{compactMoney(totalOutcome)}</strong>
+          <small>Team and running</small>
+        </button>
+        <button type="button" className="is-cash" onClick={() => onSection('payments')}>
+          <span>Cash in hand</span>
+          <strong className={cash.inHand < 0 ? 'is-negative' : ''} title={money(cash.inHand)}>
+            {compactMoney(cash.inHand)}
+          </strong>
+          <small>{cash.toPay > 0 ? `${compactMoney(cash.toPay)} to pay` : 'All paid'}</small>
+        </button>
+      </section>
       <section className="dash-attention" aria-labelledby="dash-attention-title">
         <header>
           <h2 id="dash-attention-title">Needs attention</h2>
