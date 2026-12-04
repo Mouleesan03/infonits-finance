@@ -1,12 +1,12 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import {
   AlertTriangle,
+  CalendarCheck,
   CalendarDays,
   Check,
   ChevronDown,
-  CircleDot,
   Flag,
   FolderKanban,
   Pencil,
@@ -89,64 +89,97 @@ function initials(name: string) {
     .join('');
 }
 
-/** Today's focus ring plus the counts that need attention. */
-function TodoFocus({ tasks, today }: { tasks: TodoView[]; today: string }) {
+type Focus = 'all' | 'overdue' | 'today' | 'week' | 'high';
+
+function inFocus(task: TodoView, focus: Focus, today: string) {
+  if (focus === 'overdue') return task.date < today;
+  if (focus === 'today') return task.date === today;
+  if (focus === 'week') return task.date >= today && task.date <= addDays(today, 7);
+  if (focus === 'high') return task.priority === 'High';
+  return true;
+}
+
+function longDate(date: string) {
+  return new Date(`${date}T00:00:00Z`).toLocaleDateString('en-GB', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    timeZone: 'UTC',
+  });
+}
+
+const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
+
+/** One line that says what matters now, plus counts that double as filters. */
+function TodoFocus({
+  tasks,
+  today,
+  focus,
+  onFocus,
+}: {
+  tasks: TodoView[];
+  today: string;
+  focus: Focus;
+  onFocus: (focus: Focus) => void;
+}) {
   const dueToday = tasks.filter((task) => task.date === today);
   const doneToday = dueToday.filter((task) => task.completed).length;
   const open = tasks.filter((task) => !task.completed);
-  const overdue = open.filter((task) => task.date < today).length;
-  const high = open.filter((task) => task.priority === 'High').length;
-  const week = open.filter((task) => task.date >= today && task.date <= addDays(today, 7)).length;
-  const progress = dueToday.length ? doneToday / dueToday.length : 0;
-  const circumference = 2 * Math.PI * 26;
-  const message = !dueToday.length
-    ? 'Nothing is due today.'
-    : doneToday === dueToday.length
-      ? 'Everything for today is done.'
-      : `${dueToday.length - doneToday} left for today.`;
+  const count = (key: Focus) => open.filter((task) => inFocus(task, key, today)).length;
+  const overdue = count('overdue');
+  const leftToday = dueToday.length - doneToday;
+  const headline = overdue
+    ? `${plural(overdue, 'overdue task')} to clear first`
+    : leftToday
+      ? `${plural(leftToday, 'task')} left for today`
+      : dueToday.length
+        ? 'Everything for today is done'
+        : open.length
+          ? 'Nothing due today. Plan ahead.'
+          : 'You are all caught up';
+  const stats: { key: Focus; label: string; icon: React.ReactNode; tone?: string }[] = [
+    { key: 'overdue', label: 'Overdue', icon: <AlertTriangle size={15} />, tone: 'bad' },
+    { key: 'today', label: 'Today', icon: <CalendarCheck size={15} />, tone: 'accent' },
+    { key: 'week', label: 'Next 7 days', icon: <CalendarDays size={15} /> },
+    { key: 'high', label: 'High priority', icon: <Flag size={15} />, tone: 'warn' },
+  ];
 
   return (
     <section className="todo-focus" aria-label="Task summary">
-      <div className="todo-focus-main">
-        <svg viewBox="0 0 64 64" className="todo-ring" aria-hidden="true">
-          <circle cx="32" cy="32" r="26" className="todo-ring-track" />
-          <circle
-            cx="32"
-            cy="32"
-            r="26"
-            className="todo-ring-value"
-            strokeDasharray={circumference}
-            strokeDashoffset={circumference * (1 - progress)}
-          />
-        </svg>
-        <div>
-          <span>Today</span>
-          <strong>
-            {doneToday}
-            <small> / {dueToday.length}</small>
-          </strong>
-          <p>{message}</p>
-        </div>
+      <div className="todo-focus-text">
+        <span>{longDate(today)}</span>
+        <strong className={overdue ? 'is-bad' : ''}>{headline}</strong>
+        {dueToday.length > 0 && (
+          <div
+            className="todo-progress"
+            aria-label={`${doneToday} of ${dueToday.length} done today`}
+          >
+            <i style={{ width: `${(doneToday / dueToday.length) * 100}%` }} />
+            <small>
+              {doneToday} of {dueToday.length} done today
+            </small>
+          </div>
+        )}
       </div>
-      <div className={`todo-focus-stat ${overdue ? 'is-bad' : ''}`}>
-        <AlertTriangle size={16} aria-hidden="true" />
-        <strong>{overdue}</strong>
-        <span>Overdue</span>
-      </div>
-      <div className="todo-focus-stat">
-        <CalendarDays size={16} aria-hidden="true" />
-        <strong>{week}</strong>
-        <span>Next 7 days</span>
-      </div>
-      <div className={`todo-focus-stat ${high ? 'is-warn' : ''}`}>
-        <Flag size={16} aria-hidden="true" />
-        <strong>{high}</strong>
-        <span>High priority</span>
-      </div>
-      <div className="todo-focus-stat">
-        <CircleDot size={16} aria-hidden="true" />
-        <strong>{open.length}</strong>
-        <span>Open in total</span>
+      <div className="todo-focus-stats">
+        {stats.map((stat) => {
+          const value = count(stat.key);
+          return (
+            <button
+              key={stat.key}
+              type="button"
+              aria-pressed={focus === stat.key}
+              className={`todo-stat ${value && stat.tone ? `is-${stat.tone}` : ''} ${
+                focus === stat.key ? 'active' : ''
+              }`}
+              onClick={() => onFocus(focus === stat.key ? 'all' : stat.key)}
+            >
+              <span aria-hidden="true">{stat.icon}</span>
+              <strong>{value}</strong>
+              <small>{stat.label}</small>
+            </button>
+          );
+        })}
       </div>
     </section>
   );
@@ -163,11 +196,13 @@ function QuickAdd({
   const [title, setTitle] = useState('');
   const [date, setDate] = useState(today);
   const [priority, setPriority] = useState<TodoPriority>('Medium');
+  const picker = useRef<HTMLInputElement>(null);
   const shortcuts = [
     { label: 'Today', value: today },
     { label: 'Tomorrow', value: addDays(today, 1) },
     { label: 'Next week', value: addDays(today, 7) },
   ];
+  const custom = !shortcuts.some((shortcut) => shortcut.value === date);
 
   function submit(event: React.FormEvent) {
     event.preventDefault();
@@ -175,7 +210,16 @@ function QuickAdd({
     if (!value) return;
     onAdd({ title: value, date: date || today, priority });
     setTitle('');
+    setDate(today);
     setPriority('Medium');
+  }
+
+  function openPicker() {
+    try {
+      picker.current?.showPicker();
+    } catch {
+      picker.current?.focus();
+    }
   }
 
   return (
@@ -186,32 +230,48 @@ function QuickAdd({
       <input
         value={title}
         onChange={(event) => setTitle(event.target.value)}
-        placeholder="Add a task and press Enter"
+        placeholder="What needs doing? Type and press Enter"
         aria-label="New task"
         maxLength={160}
       />
       <div className="todo-quick-options">
-        {shortcuts.map((shortcut) => (
+        <div className="todo-quick-dates" role="group" aria-label="Due date">
+          {shortcuts.map((shortcut) => (
+            <button
+              key={shortcut.label}
+              type="button"
+              aria-pressed={date === shortcut.value}
+              className={date === shortcut.value ? 'active' : ''}
+              onClick={() => setDate(shortcut.value)}
+            >
+              {shortcut.label}
+            </button>
+          ))}
           <button
-            key={shortcut.label}
             type="button"
-            className={date === shortcut.value ? 'active' : ''}
-            onClick={() => setDate(shortcut.value)}
+            className={`todo-quick-pick ${custom ? 'active' : ''}`}
+            aria-label="Pick a date"
+            title="Pick a date"
+            onClick={openPicker}
           >
-            {shortcut.label}
+            <CalendarDays size={14} aria-hidden="true" />
+            {custom && date ? dateLabel(date, today) : null}
           </button>
-        ))}
-        <input
-          type="date"
-          value={date}
-          aria-label="Due date"
-          onChange={(event) => setDate(event.target.value)}
-        />
+          <input
+            ref={picker}
+            type="date"
+            className="todo-quick-date"
+            value={date}
+            tabIndex={-1}
+            aria-hidden="true"
+            onChange={(event) => setDate(event.target.value || today)}
+          />
+        </div>
         <button
           type="button"
           className={`todo-quick-priority is-${priority.toLowerCase()}`}
           aria-label={`Priority ${priority}. Click to change`}
-          title="Priority"
+          title="Priority: click to change"
           onClick={() =>
             setPriority(priority === 'Medium' ? 'High' : priority === 'High' ? 'Low' : 'Medium')
           }
@@ -232,14 +292,17 @@ function TodoRow({
   onToggle,
   onEdit,
   onDelete,
+  onMoveToday,
 }: {
   task: TodoView;
   today: string;
   onToggle: () => void;
   onEdit: () => void;
   onDelete: () => void;
+  onMoveToday?: () => void;
 }) {
   const late = !task.completed && task.date < today;
+  const daysLate = late ? -dayDiff(task.date, today) : 0;
   return (
     <li className={`todo-row is-${task.priority.toLowerCase()} ${task.completed ? 'is-done' : ''}`}>
       <button
@@ -276,15 +339,32 @@ function TodoRow({
       )}
       <time dateTime={task.date} className={late ? 'is-late' : ''}>
         {dateLabel(task.date, today)}
+        {late && <small>{daysLate === 1 ? '1 day late' : `${daysLate} days late`}</small>}
       </time>
-      <span
-        className={`todo-avatar ${task.assignee ? '' : 'is-empty'}`}
-        title={task.assignee ?? 'Unassigned'}
-        aria-label={task.assignee ? `Assigned to ${task.assignee}` : 'Unassigned'}
-      >
-        {task.assignee ? initials(task.assignee) : <UserRound size={13} />}
-      </span>
+      {task.assignee ? (
+        <span
+          className="todo-avatar"
+          title={task.assignee}
+          aria-label={`Assigned to ${task.assignee}`}
+        >
+          {initials(task.assignee)}
+        </span>
+      ) : (
+        <span className="todo-avatar is-empty" aria-hidden="true" />
+      )}
       <span className="todo-row-actions">
+        {late && onMoveToday && (
+          <button
+            type="button"
+            className="is-move"
+            aria-label={`Move ${task.title} to today`}
+            title="Move to today"
+            onClick={onMoveToday}
+          >
+            <CalendarCheck size={14} />
+            <span>Today</span>
+          </button>
+        )}
         <button type="button" aria-label={`Edit ${task.title}`} title="Edit" onClick={onEdit}>
           <Pencil size={14} />
         </button>
@@ -310,6 +390,7 @@ export function TodoBoard({
   onToggle,
   onEdit,
   onDelete,
+  onReschedule,
 }: {
   tasks: TodoView[];
   today: string;
@@ -318,8 +399,11 @@ export function TodoBoard({
   onToggle: (id: string) => void;
   onEdit: (id: string) => void;
   onDelete: (id: string) => void;
+  /** Moves the given tasks to a new due date. */
+  onReschedule?: (ids: string[], date: string) => void;
 }) {
   const [view, setView] = useState<'open' | 'done'>('open');
+  const [focus, setFocus] = useState<Focus>('all');
   const [query, setQuery] = useState('');
   const [priority, setPriority] = useState<'All' | TodoPriority>('All');
   const [person, setPerson] = useState('');
@@ -329,6 +413,7 @@ export function TodoBoard({
   const needle = query.trim().toLowerCase();
   const matches = tasks.filter(
     (task) =>
+      inFocus(task, focus, today) &&
       (priority === 'All' || task.priority === priority) &&
       (!person || (person === '__none' ? !task.assignee : task.assignee === person)) &&
       (!needle ||
@@ -353,7 +438,7 @@ export function TodoBoard({
         ),
     }))
     .filter((group) => group.tasks.length);
-  const filtered = Boolean(needle || priority !== 'All' || person);
+  const filtered = Boolean(needle || priority !== 'All' || person || focus !== 'all');
 
   const row = (task: TodoView) => (
     <TodoRow
@@ -363,12 +448,21 @@ export function TodoBoard({
       onToggle={() => onToggle(task.id)}
       onEdit={() => onEdit(task.id)}
       onDelete={() => onDelete(task.id)}
+      onMoveToday={onReschedule ? () => onReschedule([task.id], today) : undefined}
     />
   );
 
   return (
     <div className="todo-board">
-      <TodoFocus tasks={tasks} today={today} />
+      <TodoFocus
+        tasks={tasks}
+        today={today}
+        focus={focus}
+        onFocus={(next) => {
+          setFocus(next);
+          setView('open');
+        }}
+      />
       <QuickAdd today={today} onAdd={onQuickAdd} />
 
       <section className="todo-panel">
@@ -437,18 +531,35 @@ export function TodoBoard({
           groups.length ? (
             groups.map((group) => (
               <div key={group.key} className={`todo-group is-${group.key}`}>
-                <button
-                  type="button"
-                  className="todo-group-head"
-                  aria-expanded={!collapsed[group.key]}
-                  onClick={() =>
-                    setCollapsed((current) => ({ ...current, [group.key]: !current[group.key] }))
-                  }
-                >
-                  <ChevronDown size={15} aria-hidden="true" />
-                  <span>{groupTitles[group.key]}</span>
-                  <b>{group.tasks.length}</b>
-                </button>
+                <div className="todo-group-bar">
+                  <button
+                    type="button"
+                    className="todo-group-head"
+                    aria-expanded={!collapsed[group.key]}
+                    onClick={() =>
+                      setCollapsed((current) => ({ ...current, [group.key]: !current[group.key] }))
+                    }
+                  >
+                    <ChevronDown size={15} aria-hidden="true" />
+                    <span>{groupTitles[group.key]}</span>
+                    <b>{group.tasks.length}</b>
+                  </button>
+                  {group.key === 'overdue' && onReschedule && (
+                    <button
+                      type="button"
+                      className="todo-group-action"
+                      onClick={() =>
+                        onReschedule(
+                          group.tasks.map((task) => task.id),
+                          today,
+                        )
+                      }
+                    >
+                      <CalendarCheck size={14} aria-hidden="true" />
+                      Move all to today
+                    </button>
+                  )}
+                </div>
                 {!collapsed[group.key] && <ul>{group.tasks.map(row)}</ul>}
               </div>
             ))
@@ -463,6 +574,20 @@ export function TodoBoard({
                   ? 'Clear the search or filters to see everything.'
                   : 'Add a task above. It shows on the calendar on its due date.'}
               </p>
+              {filtered && (
+                <button
+                  type="button"
+                  className="todo-more"
+                  onClick={() => {
+                    setFocus('all');
+                    setQuery('');
+                    setPriority('All');
+                    setPerson('');
+                  }}
+                >
+                  Clear filters
+                </button>
+              )}
             </div>
           )
         ) : done.length ? (
