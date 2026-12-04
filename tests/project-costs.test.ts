@@ -1,0 +1,102 @@
+import { describe, expect, it } from 'vitest';
+import { cleanCosts, costTotals, knownSuppliers, supplierSummaries } from '../lib/project-costs';
+
+const base = {
+  clientId: 'c1',
+  currency: 'LKR',
+  exchangeRate: 1,
+  value: 0,
+  discount: 0,
+  createdAt: '2026-12-01',
+};
+
+describe('project costs', () => {
+  it('works out the commission on a printing job', () => {
+    const totals = costTotals([
+      {
+        id: 'a',
+        item: 'Printing',
+        supplier: 'ABC Printers',
+        kind: 'Printer',
+        cost: 100,
+        paid: 40,
+        charged: 150,
+      },
+    ]);
+    expect(totals).toEqual({ cost: 100, paid: 40, due: 60, charged: 150, commission: 50 });
+  });
+
+  it('cleans stored lines and drops empty ones', () => {
+    expect(
+      cleanCosts([
+        { id: 'a', item: ' Printing ', supplier: 'ABC', kind: 'Printer', cost: '100', paid: 500 },
+        { id: 'b', item: '', supplier: '', cost: 0 },
+        { item: 'Design', supplier: 'Nimal', kind: 'Alien', cost: 20, charged: 0 },
+      ]),
+    ).toEqual([
+      { id: 'a', item: 'Printing', supplier: 'ABC', kind: 'Printer', cost: 100, paid: 100 },
+      { id: 'cost-2', item: 'Design', supplier: 'Nimal', kind: 'Company', cost: 20, paid: 0 },
+    ]);
+    expect(cleanCosts(undefined)).toBeUndefined();
+    expect(cleanCosts([])).toBeUndefined();
+  });
+
+  it('groups jobs by supplier in LKR', () => {
+    const summaries = supplierSummaries([
+      {
+        ...base,
+        id: 'p1',
+        project: 'Cards',
+        costs: [
+          {
+            id: 'a',
+            item: 'Printing',
+            supplier: 'ABC Printers',
+            kind: 'Printer',
+            cost: 100,
+            paid: 100,
+            charged: 150,
+          },
+        ],
+      },
+      {
+        ...base,
+        id: 'p2',
+        project: 'Banner',
+        currency: 'USD',
+        exchangeRate: 300,
+        createdAt: '2026-12-03',
+        costs: [
+          {
+            id: 'b',
+            item: 'Banner print',
+            supplier: 'abc printers',
+            kind: 'Printer',
+            cost: 2,
+            paid: 0,
+          },
+          {
+            id: 'c',
+            item: 'Design',
+            supplier: 'Nimal',
+            kind: 'Person',
+            cost: 1,
+            paid: 0,
+            charged: 3,
+          },
+        ],
+      },
+    ]);
+    expect(summaries.map((item) => item.name)).toEqual(['ABC Printers', 'Nimal']);
+    expect(summaries[0]).toMatchObject({
+      cost: 700,
+      paid: 100,
+      due: 600,
+      charged: 150,
+      commission: 50,
+    });
+    expect(summaries[0].jobs.map((job) => job.projectId)).toEqual(['p2', 'p1']);
+    expect(summaries[1]).toMatchObject({ cost: 300, due: 300, charged: 900, commission: 600 });
+    expect(knownSuppliers([{ costs: summaries.length ? undefined : [] }])).toEqual([]);
+  });
+});

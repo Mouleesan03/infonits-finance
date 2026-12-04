@@ -1,0 +1,310 @@
+/* Suppliers & commission */
+.sup-board {
+  display: grid;
+  gap: 16px;
+}
+.sup-head span {
+  color: var(--c-muted);
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+.sup-head h1 {
+  margin: 2px 0 4px;
+  color: var(--c-ink);
+  font-size: 24px;
+  font-weight: 750;
+  letter-spacing: -0.02em;
+}
+.sup-head p {
+  margin: 0;
+  color: var(--c-muted);
+  font-size: 13.5px;
+}
+.sup-kpis {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.sup-kpis article {
+  display: grid;
+  gap: 2px;
+  padding: 14px 16px;
+  border: 1px solid var(--c-line);
+  border-radius: 16px;
+  background: var(--c-surface);
+}
+.sup-kpi-icon {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  margin-bottom: 6px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--c-good) 12%, transparent);
+  color: var(--c-good);
+}
+.sup-kpi-icon.is-warn {
+  background: color-mix(in srgb, var(--c-warn) 13%, transparent);
+  color: var(--c-warn);
+}
+.sup-kpi-icon.is-muted {
+  background: var(--c-surface-2);
+  color: var(--c-muted);
+}
+.sup-kpis small {
+  color: var(--c-muted);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.sup-kpis strong {
+  color: var(--c-ink);
+  font-size: 22px;
+  font-weight: 750;
+  letter-spacing: -0.01em;
+}
+.sup-kpis p {
+  margin: 0;
+  color: var(--c-muted);
+  font-size: 12px;
+}
+.sup-board .is-good {
+  color: var(--c-good);
+}
+.sup-board .is-bad {
+  color: var(--c-bad);
+}
+.sup-board .is-warn {
+  color: var(--c-warn);
+}
+.sup-board .is-muted {
+  color: var(--c-muted);
+}
+.sup-panel {
+  border: 1px solid var(--c-line);
+  border-radius: 16px;
+  background: var(--c-surface);
+  overflow: hidden;
+}
+.sup-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--c-line);
+}
+.sup-kinds {
+  display: inline-flex;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--c-surface-2);
+}
+.sup-kinds button {
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--c-muted);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 650;
+  cursor: pointer;
+}
+.sup-kinds button.active {
+  background: var(--c-surface);
+  box-shadow: 0 1px 3px var(--c-shadow);
+  color: var(--c-ink);
+}
+.sup-search {
+  display: flex;
+  flex: 0 1 280px;
+  gap: 8px;
+  align-items: center;
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--c-line);
+  border-radius: 9px;
+  color: var(--c-muted);
+}
+.sup-search input {
+  flex: 1;
+  min-width: 0;
+  height: auto !important;
+  min-height: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  outline: 0;
+  background: none !important;
+  box-shadow: none !important;
+  color: var(--c-ink);
+  font: inherit;
+  font-size: 13px;
+}
+.sup-list {
+  margin: 0;
+  padding: 6px;
+  list-style: none;
+}
+.sup-list > li + li {
+  border-top: 1px solid var(--c-line);
+}
+.sup-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1.6fr) repeat(3, minmax(90px, 1fr)) auto;
+  gap: 14px;
+  align-items: center;
+  width: 100%;
+  padding: 12px 10px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: var(--c-ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.sup-row:hover {
+  background: var(--c-hover);
+}
+.sup-avatar {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
+  background: color-mix(in srgb, var(--c-accent) 12%, transparent);
+  color: var(--c-accent);
+}
+.sup-avatar.is-printer {
+  background: rgb(217 119 6 / 0.14);
+  color: #d97706;
+}
+.sup-avatar.is-person {
+  background: rgb(124 58 237 / 0.12);
+  color: #7c3aed;
+}
+.sup-name,
+.sup-figure {
+  display: grid;
+  min-width: 0;
+}
+.sup-name b {
+  overflow: hidden;
+  font-size: 14.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sup-name small,
+.sup-figure small {
+  color: var(--c-muted);
+  font-size: 12px;
+}
+.sup-figure {
+  text-align: right;
+}
+.sup-figure b {
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.sup-chevron {
+  color: var(--c-muted);
+  transition: transform 0.15s;
+}
+.is-open .sup-chevron {
+  transform: rotate(180deg);
+}
+.sup-jobs {
+  margin: 0 10px 12px 62px;
+  overflow-x: auto;
+  border: 1px solid var(--c-line);
+  border-radius: 12px;
+}
+.sup-jobs table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.sup-jobs th {
+  padding: 8px 12px;
+  background: var(--c-surface-2);
+  color: var(--c-muted);
+  font-size: 11.5px;
+  font-weight: 700;
+  text-align: right;
+  white-space: nowrap;
+}
+.sup-jobs th:first-child,
+.sup-jobs td:first-child {
+  text-align: left;
+}
+.sup-jobs td {
+  padding: 9px 12px;
+  border-top: 1px solid var(--c-line);
+  color: var(--c-ink);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.sup-jobs td button {
+  display: grid;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.sup-jobs td button:hover b {
+  color: var(--c-accent);
+  text-decoration: underline;
+}
+.sup-jobs td small {
+  color: var(--c-muted);
+  font-size: 12px;
+  white-space: normal;
+}
+.sup-empty {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  padding: 44px 20px;
+  text-align: center;
+}
+.sup-empty span {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  margin-bottom: 4px;
+  border-radius: 50%;
+  background: var(--c-surface-2);
+  color: var(--c-muted);
+}
+.sup-empty strong {
+  color: var(--c-ink);
+}
+.sup-empty p {
+  max-width: 460px;
+  margin: 0;
+  color: var(--c-muted);
+  font-size: 13px;
+}
+@media (max-width: 860px) {
+  .sup-kpis {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .sup-row {
+    grid-template-columns: auto minmax(0, 1fr) auto auto auto;
+    gap: 10px;
+  }
+  /* Phones: keep "To pay" and "Commission", drop the cost column. */
+  .sup-row > .sup-figure:nth-child(3) {
+    display: none;
+  }
+  .sup-jobs {
+    margin-left: 10px;
+  }
+}

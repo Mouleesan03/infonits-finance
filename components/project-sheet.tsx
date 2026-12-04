@@ -11,10 +11,46 @@ import {
   Plus,
   RefreshCw,
   Repeat2,
+  Trash2,
   Wallet,
 } from 'lucide-react';
 import { DescriptionAssistant } from './ui/description-assistant';
 import { formatDate, formatMoney } from '@/lib/format';
+import { supplierKinds, type ProjectCost, type SupplierKind } from '@/lib/project-costs';
+
+/** One outside-work line while typing; amounts stay as text. */
+export type CostDraft = {
+  id: string;
+  item: string;
+  supplier: string;
+  kind: SupplierKind;
+  cost: string;
+  paid: string;
+  charged: string;
+};
+
+export const newCostDraft = (): CostDraft => ({
+  id: crypto.randomUUID(),
+  item: '',
+  supplier: '',
+  kind: 'Printer',
+  cost: '',
+  paid: '',
+  charged: '',
+});
+
+export function costDraftsFrom(costs: ProjectCost[] | undefined): CostDraft[] {
+  const text = (value: number | undefined) => (value ? String(value) : '');
+  return (costs ?? []).map((line) => ({
+    id: line.id,
+    item: line.item,
+    supplier: line.supplier,
+    kind: line.kind,
+    cost: text(line.cost),
+    paid: text(line.paid),
+    charged: text(line.charged),
+  }));
+}
 
 /** Form values for adding or editing a project. Numbers stay as text while typing. */
 export type ProjectDraft = {
@@ -29,6 +65,8 @@ export type ProjectDraft = {
   advance: string;
   workDue: string;
   workPaid: string;
+  /** Outside work by people, printers or companies. When present, it sets the work cost. */
+  costs: CostDraft[];
   recurring: boolean;
   /** YYYY-MM-DD; empty means the default start date. */
   startDate: string;
@@ -49,6 +87,7 @@ export type ProjectValues = {
   advance: number;
   workDue: number;
   workPaid: number;
+  costs?: ProjectCost[];
   recurring: boolean;
   /** Start date (YYYY-MM-DD). */
   createdAt: string;
@@ -68,6 +107,7 @@ export const emptyProjectDraft: ProjectDraft = {
   advance: '',
   workDue: '',
   workPaid: '',
+  costs: [],
   recurring: false,
   startDate: '',
   endDate: '',
@@ -129,6 +169,33 @@ export function parseProjectDraft(
   const startDate = draft.startDate || defaultStartDate;
   if (draft.endDate && draft.endDate < startDate)
     return { error: 'The end date cannot be before the start date.' };
+  const costs: ProjectCost[] = [];
+  for (const line of draft.costs) {
+    const item = line.item.trim();
+    const supplier = line.supplier.trim();
+    const cost = amount(line.cost);
+    const paid = amount(line.paid);
+    const charged = amount(line.charged);
+    if (!item && !supplier && !cost && !paid && !charged) continue;
+    if ([cost, paid, charged].some((value) => !Number.isFinite(value) || value < 0))
+      return { error: 'Outside work amounts must be zero or more.' };
+    if (!supplier) return { error: 'Add who does each outside work line.' };
+    if (paid > cost) return { error: `Paid to ${supplier} cannot be more than their cost.` };
+    costs.push({
+      id: line.id,
+      item: item || 'Outside work',
+      supplier,
+      kind: line.kind,
+      cost,
+      paid,
+      ...(charged ? { charged } : {}),
+    });
+  }
+  if (costs.length) {
+    // The lines decide the work cost, so every total in the app stays in step.
+    numbers.workPaid = costs.reduce((sum, line) => sum + line.paid, 0);
+    numbers.workDue = costs.reduce((sum, line) => sum + line.cost - line.paid, 0);
+  }
   return {
     values: {
       project,
@@ -138,6 +205,7 @@ export function parseProjectDraft(
       currency: draft.currency,
       exchangeRate,
       ...numbers,
+      costs: costs.length ? costs : undefined,
       recurring: draft.recurring,
       createdAt: startDate,
       startMonth: startDate.slice(0, 7),
@@ -155,6 +223,7 @@ export function ProjectSheet({
   rates,
   defaultStartDate,
   invoiceReceivedLkr = 0,
+  suppliers = [],
   onSubmit,
   onCancel,
 }: {
@@ -168,6 +237,8 @@ export function ProjectSheet({
   defaultStartDate: string;
   /** Edit only: money already received through paid invoices, in LKR. */
   invoiceReceivedLkr?: number;
+  /** Suppliers used before, suggested while typing. */
+  suppliers?: { name: string; kind: SupplierKind }[];
   onSubmit: (values: ProjectValues) => void;
   onCancel: () => void;
 }) {
@@ -190,9 +261,27 @@ export function ProjectSheet({
   const invoiced = rate > 0 ? invoiceReceivedLkr / rate : 0;
   const received = Math.max(advance, invoiced);
   const toCollect = Math.max(0, net - received);
-  const workCost =
-    Math.max(0, amount(draft.workDue) || 0) + Math.max(0, amount(draft.workPaid) || 0);
+  const num = (text: string) => Math.max(0, amount(text) || 0);
+  const hasLines = draft.costs.length > 0;
+  const lineCost = draft.costs.reduce((sum, line) => sum + num(line.cost), 0);
+  const linePaid = draft.costs.reduce(
+    (sum, line) => sum + Math.min(num(line.paid), num(line.cost)),
+    0,
+  );
+  const commission = draft.costs.reduce(
+    (sum, line) => (num(line.charged) ? sum + num(line.charged) - num(line.cost) : sum),
+    0,
+  );
+  const hasCharged = draft.costs.some((line) => num(line.charged) > 0);
+  const workCost = hasLines ? lineCost : num(draft.workDue) + num(draft.workPaid);
   const profit = net - workCost;
+  const listId = `${id}-suppliers`;
+  const setLine = (lineId: string, patch: Partial<CostDraft>) =>
+    set({ costs: draft.costs.map((line) => (line.id === lineId ? { ...line, ...patch } : line)) });
+  const pickSupplier = (lineId: string, name: string) => {
+    const known = suppliers.find((item) => item.name.toLowerCase() === name.trim().toLowerCase());
+    setLine(lineId, known ? { supplier: name, kind: known.kind } : { supplier: name });
+  };
   const collected = net > 0 ? Math.min(100, Math.round((received / net) * 100)) : 0;
   const money = (n: number) => formatMoney(n, draft.currency);
   const lkr = (n: number) => formatMoney(n * rate);
@@ -466,31 +555,173 @@ export function ProjectSheet({
               </span>
               <div>
                 <h3 id={`${id}-cost`}>
-                  Work cost <small>optional</small>
+                  Outside work &amp; commission <small>optional</small>
                 </h3>
-                <p>What you pay others for this job, such as freelancers or printing.</p>
+                <p>
+                  Work a person, printer or company does for this job. Add what you charge the
+                  client for it to see your commission.
+                </p>
               </div>
             </header>
-            <div className="ps-grid">
-              <label>
-                <span>Still to pay</span>
-                <MoneyInput
-                  label="Work cost still to pay"
-                  currency={draft.currency}
-                  value={draft.workDue}
-                  onChange={(workDue) => set({ workDue })}
-                />
-              </label>
-              <label>
-                <span>Already paid</span>
-                <MoneyInput
-                  label="Work cost already paid"
-                  currency={draft.currency}
-                  value={draft.workPaid}
-                  onChange={(workPaid) => set({ workPaid })}
-                />
-              </label>
-            </div>
+            {hasLines ? (
+              <div className="ps-costs">
+                <datalist id={listId}>
+                  {suppliers.map((item) => (
+                    <option key={item.name} value={item.name} />
+                  ))}
+                </datalist>
+                {draft.costs.map((line, index) => {
+                  const cost = num(line.cost);
+                  const charged = num(line.charged);
+                  const due = Math.max(0, cost - num(line.paid));
+                  return (
+                    <div key={line.id} className="ps-cost">
+                      <div className="ps-cost-head">
+                        <b>{index + 1}</b>
+                        <input
+                          value={line.item}
+                          onChange={(event) => setLine(line.id, { item: event.target.value })}
+                          placeholder="What, e.g. Business card printing"
+                          aria-label={`Line ${index + 1}: what was done`}
+                        />
+                        <div className="ps-cost-kind" role="radiogroup" aria-label="Type">
+                          {supplierKinds.map((kind) => (
+                            <button
+                              key={kind}
+                              type="button"
+                              role="radio"
+                              aria-checked={line.kind === kind}
+                              className={line.kind === kind ? 'is-active' : ''}
+                              onClick={() => setLine(line.id, { kind })}
+                            >
+                              {kind}
+                            </button>
+                          ))}
+                        </div>
+                        <button
+                          type="button"
+                          className="ps-cost-remove"
+                          aria-label={`Remove line ${index + 1}`}
+                          title="Remove line"
+                          onClick={() =>
+                            set({ costs: draft.costs.filter((item) => item.id !== line.id) })
+                          }
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      </div>
+                      <div className="ps-grid ps-cost-grid">
+                        <label className="ps-cost-who">
+                          <span>Who does it</span>
+                          <input
+                            list={listId}
+                            value={line.supplier}
+                            onChange={(event) => pickSupplier(line.id, event.target.value)}
+                            placeholder="Name of person, printer or company"
+                          />
+                        </label>
+                        <label>
+                          <span>
+                            Client pays <small>optional</small>
+                          </span>
+                          <MoneyInput
+                            label={`Line ${index + 1}: what the client pays`}
+                            currency={draft.currency}
+                            value={line.charged}
+                            onChange={(charged) => setLine(line.id, { charged })}
+                          />
+                        </label>
+                        <label>
+                          <span>You pay them</span>
+                          <MoneyInput
+                            label={`Line ${index + 1}: what you pay them`}
+                            currency={draft.currency}
+                            value={line.cost}
+                            onChange={(costText) => setLine(line.id, { cost: costText })}
+                          />
+                        </label>
+                        <label>
+                          <span>Paid so far</span>
+                          <MoneyInput
+                            label={`Line ${index + 1}: paid so far`}
+                            currency={draft.currency}
+                            value={line.paid}
+                            onChange={(paid) => setLine(line.id, { paid })}
+                          />
+                        </label>
+                      </div>
+                      <p className="ps-cost-foot">
+                        {charged > 0 && (
+                          <span className={charged - cost < 0 ? 'is-minus' : 'is-good'}>
+                            Commission {money(charged - cost)}
+                            {charged > 0 && cost > 0 && (
+                              <small> · {Math.round(((charged - cost) / charged) * 100)}%</small>
+                            )}
+                          </span>
+                        )}
+                        <span>
+                          {due > 0 ? `${money(due)} still to pay` : cost > 0 ? 'Fully paid' : ''}
+                          {cost > 0 && due > 0 && num(line.paid) === 0 && (
+                            <button
+                              type="button"
+                              className="ps-link"
+                              onClick={() => setLine(line.id, { paid: line.cost })}
+                            >
+                              Mark paid
+                            </button>
+                          )}
+                        </span>
+                      </p>
+                    </div>
+                  );
+                })}
+                <button
+                  type="button"
+                  className="ps-cost-add"
+                  onClick={() => set({ costs: [...draft.costs, newCostDraft()] })}
+                >
+                  <Plus size={15} /> Add another line
+                </button>
+              </div>
+            ) : (
+              <div className="ps-grid">
+                <label>
+                  <span>Still to pay</span>
+                  <MoneyInput
+                    label="Work cost still to pay"
+                    currency={draft.currency}
+                    value={draft.workDue}
+                    onChange={(workDue) => set({ workDue })}
+                  />
+                </label>
+                <label>
+                  <span>Already paid</span>
+                  <MoneyInput
+                    label="Work cost already paid"
+                    currency={draft.currency}
+                    value={draft.workPaid}
+                    onChange={(workPaid) => set({ workPaid })}
+                  />
+                </label>
+                <button
+                  type="button"
+                  className="ps-cost-add ps-wide"
+                  onClick={() => {
+                    // Carry an existing single work cost into the first line.
+                    const due = num(draft.workDue);
+                    const paid = num(draft.workPaid);
+                    const first = newCostDraft();
+                    if (due + paid > 0) {
+                      first.cost = String(due + paid);
+                      first.paid = paid ? String(paid) : '';
+                    }
+                    set({ costs: [first] });
+                  }}
+                >
+                  <Plus size={15} /> Add who does the work (printer, person or company)
+                </button>
+              </div>
+            )}
           </section>
         </div>
 
@@ -547,8 +778,20 @@ export function ProjectSheet({
             </div>
             {workCost > 0 && (
               <div>
-                <dt>Work cost</dt>
+                <dt>{hasLines ? 'Outside work' : 'Work cost'}</dt>
                 <dd className="is-minus">−{money(workCost)}</dd>
+              </div>
+            )}
+            {hasLines && lineCost - linePaid > 0 && (
+              <div>
+                <dt>Still to pay them</dt>
+                <dd>{money(lineCost - linePaid)}</dd>
+              </div>
+            )}
+            {hasCharged && (
+              <div>
+                <dt>Commission</dt>
+                <dd className={commission < 0 ? 'is-minus' : 'is-good'}>{money(commission)}</dd>
               </div>
             )}
             <div className="is-total">

@@ -60,6 +60,7 @@ import {
   UserCircle2,
   Users,
   UsersRound,
+  Truck,
   Wallet,
   X,
 } from 'lucide-react';
@@ -93,11 +94,14 @@ import {
   type BriefingItem,
 } from './daily-briefing';
 import {
+  costDraftsFrom,
   emptyProjectDraft,
   ProjectSheet,
   type ProjectDraft,
   type ProjectValues,
 } from './project-sheet';
+import { SuppliersBoard } from './suppliers-board';
+import { cleanCosts, knownSuppliers, type ProjectCost } from '@/lib/project-costs';
 import { DescriptionAssistant } from './ui/description-assistant';
 import { formatWorkspaceMonth, workspaceToday as today } from '@/lib/workspace-date';
 import { advanceRecurringDate, type RecurringFrequency } from '@/lib/recurring';
@@ -148,6 +152,7 @@ type Section =
   | 'clients'
   | 'leads'
   | 'expenses'
+  | 'suppliers'
   | 'settings'
   | OfficeSection;
 export type WorkspacePreferences = {
@@ -197,6 +202,8 @@ type LocalRow = {
   phase?: string;
   /** Optional deadline or planned finish (YYYY-MM-DD), shown on the calendar. */
   endDate?: string;
+  /** Outside work by people, printers or companies; sets workDue and workPaid. */
+  costs?: ProjectCost[];
 };
 type LocalExpense = ExpenseRecord;
 type FxRate = { date: string; base: string; quote: string; rate: number };
@@ -303,6 +310,7 @@ const previewSections: Section[] = [
   'invoices',
   'quotations',
   'projects',
+  'suppliers',
   'team',
   'posts',
   'payments',
@@ -620,6 +628,7 @@ export function LocalFinance() {
               typeof row.endDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(row.endDate)
                 ? row.endDate
                 : undefined,
+            costs: cleanCosts(row.costs),
           }))
           .filter(
             (row) =>
@@ -1723,6 +1732,13 @@ export function LocalFinance() {
               <b title="Active projects for the selected month">{activeProjects.length}</b>
             </button>
             <button
+              className={section === 'suppliers' ? 'active' : ''}
+              onClick={() => changeSection('suppliers')}
+            >
+              <Truck size={19} />
+              <span>Suppliers</span>
+            </button>
+            <button
               className={section === 'team' ? 'active' : ''}
               onClick={() => changeSection('team')}
             >
@@ -2056,6 +2072,13 @@ export function LocalFinance() {
               />
             )}
 
+            {section === 'suppliers' && (
+              <SuppliersBoard
+                projects={rows}
+                clients={clients}
+                onOpenProject={(id) => setSelectedProjectId(id)}
+              />
+            )}
             {section === 'projects' && (
               <>
                 <PageHeading
@@ -2097,6 +2120,7 @@ export function LocalFinance() {
                       currencies={currencies}
                       rates={fxRates}
                       defaultStartDate={month === today().slice(0, 7) ? today() : `${month}-01`}
+                      suppliers={knownSuppliers(rows)}
                       onSubmit={addProject}
                       onCancel={() => setProjectFormOpen(false)}
                     />
@@ -2157,6 +2181,7 @@ export function LocalFinance() {
                   <ProjectTable
                     key={`${month}-${projectTab}-${projectQuery}-${projectSort}`}
                     rows={filteredProjects}
+                    suppliers={knownSuppliers(rows)}
                     totals={
                       projectTab === 'active' && !projectSearch
                         ? activeProjectTotals
@@ -2292,6 +2317,7 @@ export function LocalFinance() {
               'clients',
               'leads',
               'expenses',
+              'suppliers',
               'settings',
             ].includes(section) && (
               <LocalOfficeModule
@@ -3812,6 +3838,7 @@ function projectDraftFromRow(row: LocalRow): ProjectDraft {
     advance: text(row.advance),
     workDue: text(row.workDue),
     workPaid: text(row.workPaid),
+    costs: costDraftsFrom(row.costs),
     recurring: row.recurring,
     startDate: row.createdAt,
     endDate: row.endDate ?? '',
@@ -3823,12 +3850,14 @@ function ProjectEditDialog({
   row,
   clients,
   rates,
+  suppliers,
   onSave,
   onClose,
 }: {
   row: LocalRow;
   clients: LocalClient[];
   rates: Record<string, number>;
+  suppliers: ReturnType<typeof knownSuppliers>;
   onSave: (values: ProjectValues) => void;
   onClose: () => void;
 }) {
@@ -3852,6 +3881,7 @@ function ProjectEditDialog({
         rates={rates}
         defaultStartDate={row.createdAt}
         invoiceReceivedLkr={received > advanceLkr + 0.5 ? received : 0}
+        suppliers={suppliers}
         onSubmit={onSave}
         onCancel={onClose}
       />
@@ -3865,6 +3895,7 @@ function ProjectTable({
   emptyLabel,
   clients,
   rates,
+  suppliers,
   onUpdate,
   onView,
   onInvoice,
@@ -3875,6 +3906,7 @@ function ProjectTable({
   emptyLabel: string;
   clients: LocalClient[];
   rates: Record<string, number>;
+  suppliers: ReturnType<typeof knownSuppliers>;
   onUpdate: (id: string, patch: Partial<LocalRow>) => void;
   onView: (id: string) => void;
   onInvoice: (row: LocalRow) => void;
@@ -4042,6 +4074,7 @@ function ProjectTable({
           row={editingRow}
           clients={clients}
           rates={rates}
+          suppliers={suppliers}
           onSave={(values) => {
             onUpdate(editingRow.id, values);
             setEditingId(null);
