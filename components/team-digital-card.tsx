@@ -24,7 +24,7 @@ import {
   type TeamCard,
 } from '@/lib/team-card';
 import { FormModal } from './ui/form-modal';
-import { CardPhotoInput, CardSignatureInput } from './card-image-inputs';
+import { CardPhotoInput } from './card-image-inputs';
 
 type Member = { id: string; name: string; role: string; email: string; phone: string };
 type Saved = { id: string; slug: string; published: boolean };
@@ -50,7 +50,6 @@ export function TeamDigitalCard({
   const [company, setCompany] = useState(DEFAULT_COMPANY);
   const [website, setWebsite] = useState(DEFAULT_WEBSITE);
   const [photo, setPhoto] = useState('');
-  const [signature, setSignature] = useState('');
   // False until the photo and signature columns exist in the database.
   const [imagesSaved, setImagesSaved] = useState(true);
   const [saved, setSaved] = useState<Saved | null>(null);
@@ -69,7 +68,7 @@ export function TeamDigitalCard({
     const read = (fields: string) =>
       browserClient().from('team_cards').select(fields).eq('member_id', member.id).maybeSingle();
     void (async () => {
-      let result = await read(`${base},photo,signature`);
+      let result = await read(`${base},photo`);
       let withImages = true;
       if (result.error) {
         withImages = false;
@@ -86,7 +85,6 @@ export function TeamDigitalCard({
         setCompany(data.company || DEFAULT_COMPANY);
         setWebsite(data.website ?? DEFAULT_WEBSITE);
         setPhoto(cleanCardImage(data.photo));
-        setSignature(cleanCardImage(data.signature));
       }
       setLoading(false);
     })();
@@ -105,19 +103,10 @@ export function TeamDigitalCard({
       phone: member.phone.trim(),
       website: website.trim(),
       photo,
-      signature,
+      // Signatures are no longer shown; saving clears any old one.
+      signature: '',
     }),
-    [
-      company,
-      member.email,
-      member.name,
-      member.phone,
-      photo,
-      role,
-      saved?.slug,
-      signature,
-      website,
-    ],
+    [company, member.email, member.name, member.phone, photo, role, saved?.slug, website],
   );
 
   const live = !!saved?.published;
@@ -360,11 +349,9 @@ export function TeamDigitalCard({
                 maxLength={300}
               />
             </label>
-            <CardSignatureInput value={signature} onChange={setSignature} />
-            {!imagesSaved && (photo || signature) ? (
+            {!imagesSaved && photo ? (
               <p className="dcard-error">
-                Photo and signature need the new card migration in Supabase before they can be
-                saved.
+                The photo needs the new card migration in Supabase before they can be saved.
               </p>
             ) : null}
             <p className="dcard-hint">
