@@ -11,6 +11,7 @@ import {
   Globe2,
   HandCoins,
   ListTodo,
+  MessageCircle,
   Receipt,
   RefreshCw,
   Repeat2,
@@ -44,6 +45,8 @@ export type AttentionItem = {
   /** Money still to collect or pay, in the workspace currency. */
   amount?: number;
   section: string;
+  /** Optional one-click WhatsApp reminder link (wa.me with the message filled in). */
+  remind?: string;
 };
 
 export type AttentionHealth = {
@@ -240,7 +243,7 @@ export function AttentionBoard({
                     {shown.map((item) => {
                       const { Icon, label } = kinds[item.kind];
                       return (
-                        <li key={item.id}>
+                        <li key={item.id} className={item.remind ? 'has-remind' : undefined}>
                           <button type="button" onClick={() => onSection(item.section)}>
                             <span className={`att-icon is-${kinds[item.kind].group}`}>
                               <Icon size={16} />
@@ -254,6 +257,17 @@ export function AttentionBoard({
                             <span className={`att-due is-${when}`}>{item.dateLabel}</span>
                             <ArrowUpRight size={15} className="att-go" />
                           </button>
+                          {item.remind && (
+                            <a
+                              className="att-remind"
+                              href={item.remind}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              title="Send a payment reminder on WhatsApp"
+                            >
+                              <MessageCircle size={14} /> Remind
+                            </a>
+                          )}
                         </li>
                       );
                     })}

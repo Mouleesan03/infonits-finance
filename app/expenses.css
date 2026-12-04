@@ -712,3 +712,14 @@
   border-radius: 9px;
   font-size: 12.5px;
 }
+/* Suppliers still owed on projects: a reminder, not an error. */
+.exp-notice.is-suppliers {
+  border-color: color-mix(in srgb, var(--c-warn) 35%, var(--c-line));
+  background: color-mix(in srgb, var(--c-warn) 7%, var(--c-surface));
+}
+.exp-notice.is-suppliers strong {
+  color: var(--c-warn);
+}
+.exp-notice + .exp-notice {
+  margin-top: -4px;
+}

@@ -58,7 +58,8 @@ import {
   UsersRound,
   X,
 } from 'lucide-react';
-import { InvoiceShareDialog } from './invoice-share';
+import { InvoiceShareDialog, whatsappNumber } from './invoice-share';
+import { invoiceReminderMessage } from '@/lib/invoice-reminder';
 import { Input } from './ui/input';
 import { Select } from './ui/select';
 import { StatusSelect } from './ui/status-select';
@@ -76,6 +77,7 @@ import { ConfirmDialog } from './ui/confirm-dialog';
 import { DescriptionAssistant } from './ui/description-assistant';
 import { formatWorkspaceMonth, workspaceToday as today } from '@/lib/workspace-date';
 import { projectValueAfterDiscount } from '@/lib/local-project-finance';
+import { supplierMoney, type ProjectCost } from '@/lib/project-costs';
 import { type InvoiceLine } from '@/lib/invoice-lines';
 import { type CareSite, WebsiteCareBoard } from './website-care-board';
 import {
@@ -146,6 +148,7 @@ type ProjectRef = {
   createdAt?: string;
   endDate?: string;
   completedMonth?: string;
+  costs?: ProjectCost[];
 };
 type OperatingExpense = {
   id: string;
@@ -1701,7 +1704,14 @@ function SalesDocuments({
   function paymentReminder(item: SalesDocument) {
     const client = clientDetails.get(item.clientId);
     const balance = Math.max(0, documentTotal(item) - paidForInvoice(item.id, payments));
-    return `Hello ${client?.name || client?.company || 'there'}, this is a friendly reminder that invoice ${item.number} has a balance of ${item.currency} ${formatNumber(balance)} due on ${formatDate(item.dueDate)}. Please let us know once payment has been arranged. Thank you, Infonits.`;
+    return invoiceReminderMessage({
+      name: client?.name || client?.company,
+      number: item.number,
+      currency: item.currency,
+      balance,
+      dueDate: item.dueDate,
+      today: today(),
+    });
   }
 
   /** The ready-to-send note that goes with a shared invoice or quotation. */
@@ -3024,24 +3034,29 @@ function SalesDocuments({
                 >
                   <Copy size={16} /> {reminderCopied ? 'Copied' : 'Copy message'}
                 </button>
-                {clientDetails.get(reminderTarget.clientId)?.phone ? (
-                  <button
-                    type="button"
-                    className="button button-primary"
-                    onClick={() => {
-                      const phone = clientDetails
-                        .get(reminderTarget.clientId)!
-                        .phone!.replace(/\D/g, '');
-                      window.open(
-                        `https://wa.me/${phone}?text=${encodeURIComponent(reminderText || paymentReminder(reminderTarget))}`,
-                        '_blank',
-                        'noopener,noreferrer',
-                      );
-                    }}
+                {clientDetails.get(reminderTarget.clientId)?.email ? (
+                  <a
+                    className="button button-outline"
+                    href={`mailto:${clientDetails.get(reminderTarget.clientId)!.email}?subject=${encodeURIComponent(`Payment reminder: invoice ${reminderTarget.number}`)}&body=${encodeURIComponent(reminderText || paymentReminder(reminderTarget))}`}
                   >
-                    <Send size={16} /> Open WhatsApp
-                  </button>
+                    <Mail size={16} /> Email
+                  </a>
                 ) : null}
+                {(() => {
+                  const client = clientDetails.get(reminderTarget.clientId);
+                  const phone = whatsappNumber(client?.phone, client?.country);
+                  return (
+                    <a
+                      className="button button-primary"
+                      href={`https://wa.me/${phone}?text=${encodeURIComponent(reminderText || paymentReminder(reminderTarget))}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      title={phone ? undefined : 'No phone saved: WhatsApp lets you pick the chat'}
+                    >
+                      <Send size={16} /> Send on WhatsApp
+                    </a>
+                  );
+                })()}
               </footer>
             </div>
           </section>
@@ -3783,18 +3798,22 @@ function PaymentsModule({
         status: 'Paid' as const,
       })),
       // Only work cost already paid is money out; what is still owed shows under "To pay".
-      ...projects
-        .filter((project) => project.workPaid > 0)
-        .map((project) => ({
-          id: `work-${project.id}`,
+      // Each supplier line is its own entry, dated the day it was paid.
+      ...supplierMoney(projects, today())
+        .filter((line) => line.paid > 0)
+        .map((line) => ({
+          id: `work-${line.id}`,
           type: 'Expense' as const,
-          category: 'Project work',
-          note: project.project,
+          category: line.kind === 'Team' ? 'Project work' : 'Suppliers',
+          note:
+            line.kind === 'Team'
+              ? line.project
+              : `${line.supplier} · ${line.item} · ${line.project}`,
           // Work cost is stored in the project's own currency.
-          amount: project.workPaid,
-          currency: project.currency,
-          exchangeRate: project.exchangeRate || 1,
-          date: project.createdAt?.slice(0, 10) || today(),
+          amount: line.paid,
+          currency: line.currency,
+          exchangeRate: line.exchangeRate,
+          date: line.paidOn,
           status: 'Paid' as const,
         })),
     ],
@@ -3853,13 +3872,16 @@ function PaymentsModule({
   ];
   const toPay: UpcomingItem[] = [
     ...billsDue,
-    ...projects
-      .filter((project) => project.workDue > 0)
-      .map((project) => ({
-        id: `pay-work-${project.id}`,
-        label: project.project,
-        detail: 'Team or freelancer still to pay',
-        value: lkr(project.workDue, project.exchangeRate || 1),
+    ...supplierMoney(projects, today())
+      .filter((line) => line.due > 0)
+      .map((line) => ({
+        id: `pay-work-${line.id}`,
+        label: line.kind === 'Team' ? line.project : line.supplier,
+        detail:
+          line.kind === 'Team'
+            ? 'Team or freelancer still to pay'
+            : `${line.item} · ${line.project}`,
+        value: lkr(line.due, line.exchangeRate),
       })),
     ...items
       .filter((item) => item.type === 'Expense' && item.status === 'Pending')
@@ -4981,15 +5003,15 @@ function ReportsModule({
       amount: lkr(item.amount, item.exchangeRate),
       category: item.category || 'Running costs',
     })),
-    // Work paid to the team counts against the month the project started.
-    ...projects
-      .filter((project) => project.workPaid > 0)
-      .map((project) => ({
-        date: project.createdAt?.slice(0, 10) || now,
+    // Work paid out counts in the month it was paid (or the project's start for older records).
+    ...supplierMoney(projects, now)
+      .filter((line) => line.paid > 0)
+      .map((line) => ({
+        date: line.paidOn,
         type: 'out' as const,
-        amount: lkr(project.workPaid, project.exchangeRate),
-        category: 'Team & freelancers',
-        clientId: project.clientId,
+        amount: lkr(line.paid, line.exchangeRate),
+        category: line.kind === 'Team' ? 'Team & freelancers' : 'Suppliers',
+        clientId: line.clientId,
       })),
   ];
   const invoices: ReportInvoice[] = documents
@@ -5051,6 +5073,17 @@ function ReportsModule({
         }))}
         clients={clients.map((client) => ({ id: client.id, label: clientLabel(client) }))}
         expected={expected}
+        commission={projects.flatMap((project) =>
+          (project.costs ?? [])
+            .filter((line) => line.charged)
+            .map((line) => ({
+              date: project.createdAt?.slice(0, 10) || now,
+              supplier: line.supplier || 'Not named',
+              kind: line.kind,
+              charged: lkr(line.charged ?? 0, project.exchangeRate),
+              cost: lkr(line.cost, project.exchangeRate),
+            })),
+        )}
       />
     </>
   );

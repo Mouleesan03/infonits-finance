@@ -103,6 +103,9 @@ type Props = {
   onFormOpenChange: (open: boolean) => void;
   onMonthChange: (month: string) => void;
   onChange: (update: (current: ExpenseRecord[]) => ExpenseRecord[]) => void;
+  /** Money still owed to suppliers and freelancers on projects, in LKR. */
+  supplierDues?: { name: string; amount: number }[];
+  onOpenSuppliers?: () => void;
 };
 
 type View = 'month' | 'bills' | 'once';
@@ -132,6 +135,8 @@ export function ExpenseBoard({
   onFormOpenChange,
   onMonthChange,
   onChange,
+  supplierDues = [],
+  onOpenSuppliers,
 }: Props) {
   const [view, setView] = useState<View>('month');
   const [editing, setEditing] = useState<ExpenseRecord | null>(null);
@@ -338,6 +343,27 @@ export function ExpenseBoard({
           >
             Open {formatWorkspaceMonth(earlierUnpaid[0].month)}
           </button>
+        </div>
+      )}
+
+      {view === 'month' && supplierDues.length > 0 && (
+        <div className="exp-notice is-suppliers" role="status">
+          <strong>
+            {compact(supplierDues.reduce((sum, item) => sum + item.amount, 0))} still to pay{' '}
+            {supplierDues.length === 1 ? 'a supplier' : `${supplierDues.length} suppliers`}
+          </strong>
+          <span>
+            {supplierDues
+              .slice(0, 3)
+              .map((item) => `${item.name} · ${compact(item.amount)}`)
+              .join(', ')}
+            {supplierDues.length > 3 ? ` and ${supplierDues.length - 3} more` : ''}
+          </span>
+          {onOpenSuppliers && (
+            <button type="button" className="button button-outline" onClick={onOpenSuppliers}>
+              Open suppliers
+            </button>
+          )}
         </div>
       )}
 

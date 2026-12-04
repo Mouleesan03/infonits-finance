@@ -19,6 +19,8 @@ export type ProjectCost = {
   paid: number;
   /** Optional: what you charge the client for this line, in the project's currency. */
   charged?: number;
+  /** Day of the latest payment to them (YYYY-MM-DD), so it lands in the right month. */
+  paidOn?: string;
 };
 
 const money = (value: unknown) => {
@@ -45,6 +47,9 @@ export function cleanCosts(value: unknown): ProjectCost[] | undefined {
         cost,
         paid: Math.min(cost, money(line.paid)),
         ...(charged ? { charged } : {}),
+        ...(typeof line.paidOn === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(line.paidOn)
+          ? { paidOn: line.paidOn }
+          : {}),
       };
     })
     .filter((line) => line.item || line.supplier || line.cost);
@@ -76,8 +81,8 @@ type ProjectLike = {
   currency: string;
   exchangeRate: number;
   value: number;
-  discount: number;
-  createdAt: string;
+  discount?: number;
+  createdAt?: string;
   costs?: ProjectCost[];
 };
 
@@ -137,7 +142,7 @@ export function supplierSummaries(projects: ProjectLike[]): SupplierSummary[] {
         projectId: project.id,
         project: project.phase ? `${project.project} · ${project.phase}` : project.project,
         clientId: project.clientId,
-        date: project.createdAt,
+        date: project.createdAt ?? '',
         item: line.item,
         currency: project.currency,
         cost,
@@ -172,4 +177,72 @@ export function knownSuppliers(projects: Pick<ProjectLike, 'costs'>[]) {
       if (line.supplier)
         names.set(line.supplier.toLowerCase(), { name: line.supplier, kind: line.kind });
   return [...names.values()].toSorted((a, b) => a.name.localeCompare(b.name));
+}
+
+/**
+ * Money going out to suppliers, one entry per cost line. Projects with no lines but a
+ * work cost typed as a single figure count as one entry for "Team or freelancer".
+ * Amounts stay in the project's currency; multiply by exchangeRate for LKR.
+ */
+export type SupplierMoney = {
+  id: string;
+  projectId: string;
+  project: string;
+  clientId: string;
+  supplier: string;
+  kind: SupplierKind | 'Team';
+  item: string;
+  currency: string;
+  exchangeRate: number;
+  paid: number;
+  due: number;
+  charged?: number;
+  /** When the paid part went out: the line's payment day, else the project's start. */
+  paidOn: string;
+};
+
+type WorkLike = Pick<
+  ProjectLike,
+  'id' | 'project' | 'clientId' | 'currency' | 'exchangeRate' | 'createdAt' | 'costs'
+> & {
+  workDue: number;
+  workPaid: number;
+};
+
+export function supplierMoney(projects: WorkLike[], today: string): SupplierMoney[] {
+  return projects.flatMap((project): SupplierMoney[] => {
+    const start = project.createdAt?.slice(0, 10) || today;
+    const base = {
+      projectId: project.id,
+      project: project.project,
+      clientId: project.clientId,
+      currency: project.currency,
+      exchangeRate: project.exchangeRate || 1,
+    };
+    if (project.costs?.length)
+      return project.costs.map((line) => ({
+        ...base,
+        id: `${project.id}-${line.id}`,
+        supplier: line.supplier || 'Not named',
+        kind: line.kind,
+        item: line.item,
+        paid: Math.min(line.cost, line.paid),
+        due: Math.max(0, line.cost - line.paid),
+        charged: line.charged,
+        paidOn: line.paidOn || start,
+      }));
+    if (!(project.workPaid > 0) && !(project.workDue > 0)) return [];
+    return [
+      {
+        ...base,
+        id: `${project.id}-work`,
+        supplier: 'Team or freelancer',
+        kind: 'Team' as const,
+        item: 'Project work',
+        paid: Math.max(0, project.workPaid || 0),
+        due: Math.max(0, project.workDue || 0),
+        paidOn: start,
+      },
+    ];
+  });
 }

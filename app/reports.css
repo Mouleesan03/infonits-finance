@@ -233,6 +233,66 @@
 .rep-row-trend {
   grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr) minmax(0, 0.9fr);
 }
+.rep-row-commission {
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1.9fr);
+}
+
+/* Commission by supplier */
+.rep-suppliers ul {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.rep-suppliers li > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.rep-suppliers li span {
+  display: grid;
+  min-width: 0;
+}
+.rep-suppliers li span b {
+  overflow: hidden;
+  color: var(--c-ink);
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rep-suppliers li small {
+  color: var(--c-muted);
+  font-size: 11.5px;
+}
+.rep-suppliers li strong {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.rep-suppliers li strong.is-good {
+  color: var(--c-good);
+}
+.rep-suppliers li strong.is-bad {
+  color: var(--c-bad);
+}
+.rep-suppliers li > i {
+  display: block;
+  height: 6px;
+  margin-top: 6px;
+  overflow: hidden;
+  border-radius: 99px;
+  background: var(--c-surface-2, var(--c-hover));
+}
+.rep-suppliers li > i b {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--c-good);
+}
+.rep-suppliers li > i b.is-bad {
+  background: var(--c-bad);
+}
 
 /* Legend */
 .rep-legend {
@@ -824,10 +884,12 @@
   .rep-row-3 > :last-child {
     grid-column: 1 / -1;
   }
-  .rep-row-trend {
+  .rep-row-trend,
+  .rep-row-commission {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .rep-trend {
+  .rep-trend,
+  .rep-row-commission .rep-suppliers {
     grid-column: 1 / -1;
   }
 }
@@ -850,7 +912,8 @@
     overflow-x: auto;
   }
   .rep-row-3,
-  .rep-row-trend {
+  .rep-row-trend,
+  .rep-row-commission {
     grid-template-columns: minmax(0, 1fr);
   }
   .rep-kpis {

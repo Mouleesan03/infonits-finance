@@ -66,6 +66,8 @@ import {
 } from 'lucide-react';
 import type { OfficeSection } from './local-office-modules';
 import { AttentionBoard, type AttentionHealth, type AttentionItem } from './attention-board';
+import { whatsappNumber } from './invoice-share';
+import { invoiceReminderMessage } from '@/lib/invoice-reminder';
 import { lastCloudSyncKey, LocalCloudSync } from './local-cloud-sync';
 import { buildMobilePreviewData, mobilePreviewSeedVersion } from '@/lib/mobile-preview-data';
 import {
@@ -101,7 +103,7 @@ import {
   type ProjectValues,
 } from './project-sheet';
 import { SuppliersBoard } from './suppliers-board';
-import { cleanCosts, knownSuppliers, type ProjectCost } from '@/lib/project-costs';
+import { cleanCosts, knownSuppliers, supplierMoney, type ProjectCost } from '@/lib/project-costs';
 import { DescriptionAssistant } from './ui/description-assistant';
 import { formatWorkspaceMonth, workspaceToday as today } from '@/lib/workspace-date';
 import { advanceRecurringDate, type RecurringFrequency } from '@/lib/recurring';
@@ -1075,9 +1077,18 @@ export function LocalFinance() {
     return { inHand: moneyIn - moneyOut, toPay, topCategory, topValue: topValue ?? 0 };
   }, [billsDueItems, effectiveRows, expenses, month, officeOverview, paidExpenses]);
 
+  const supplierDueList = useMemo(() => supplierDues(effectiveRows), [effectiveRows]);
+  const suppliersOwed = useMemo(() => {
+    const dues = supplierDueList;
+    return {
+      count: dues.length,
+      amount: dues.reduce((sum, item) => sum + item.amount, 0),
+      top: dues[0]?.name,
+    };
+  }, [supplierDueList]);
   const attentionTotal = useMemo(
-    () => buildAttentionItems(officeOverview, clients, expenses, preferences).length,
-    [officeOverview, clients, expenses, preferences],
+    () => buildAttentionItems(officeOverview, clients, expenses, preferences, effectiveRows).length,
+    [officeOverview, clients, expenses, preferences, effectiveRows],
   );
   const notifications = useMemo(() => {
     if (!preferences.notificationsEnabled) return [];
@@ -2047,6 +2058,7 @@ export function LocalFinance() {
                 onCreate={() => setQuickAddOpen(true)}
                 onSection={changeSection}
                 onInvoiceView={(id) => openDashboardInvoice(id, 'view')}
+                suppliersOwed={suppliersOwed}
               />
             )}
 
@@ -2056,6 +2068,7 @@ export function LocalFinance() {
                 clients={clients}
                 expenses={expenses}
                 preferences={preferences}
+                rows={effectiveRows}
                 onSection={changeSection}
               />
             )}
@@ -2306,6 +2319,8 @@ export function LocalFinance() {
                   onFormOpenChange={setExpenseFormOpen}
                   onMonthChange={(value) => setViewedMonth(value === currentMonth ? '' : value)}
                   onChange={setExpenses}
+                  supplierDues={supplierDueList}
+                  onOpenSuppliers={() => changeSection('suppliers')}
                 />
               </>
             )}
@@ -2945,11 +2960,39 @@ function ProjectDetail({
 }
 
 /** Everything that needs attention: shared by the Attention page and the sidebar badge. */
+/** What is still owed to suppliers, one entry per supplier, biggest first (LKR). */
+function supplierDues(rows: LocalRow[]) {
+  const bySupplier = new Map<
+    string,
+    { key: string; name: string; amount: number; items: string[]; projects: Set<string> }
+  >();
+  for (const line of supplierMoney(
+    rows.map((row) => ({ ...row, project: projectLabel(row) })),
+    today(),
+  )) {
+    if (line.due <= 0) continue;
+    const key = line.kind === 'Team' ? `team-${line.projectId}` : line.supplier.toLowerCase();
+    const entry = bySupplier.get(key) ?? {
+      key,
+      name: line.kind === 'Team' ? `Team on ${line.project}` : line.supplier,
+      amount: 0,
+      items: [],
+      projects: new Set<string>(),
+    };
+    entry.amount += localValue(line.due, line.exchangeRate);
+    if (line.kind !== 'Team' && !entry.items.includes(line.item)) entry.items.push(line.item);
+    entry.projects.add(line.project);
+    bySupplier.set(key, entry);
+  }
+  return [...bySupplier.values()].toSorted((a, b) => b.amount - a.amount);
+}
+
 function buildAttentionItems(
   office: OfficeOverview,
   clients: LocalClient[],
   expenses: LocalExpense[],
   preferences: WorkspacePreferences,
+  rows: LocalRow[] = [],
 ): AttentionItem[] {
   const now = new Date(`${today()}T00:00:00`).getTime();
   const day = 86_400_000;
@@ -2981,8 +3024,22 @@ function buildAttentionItems(
           localValue(item.amount, item.exchangeRate) - invoicePaid(item.id),
         );
         const urgent = due < now;
+        const client = clients.find((entry) => entry.id === item.clientId);
+        const phone = whatsappNumber(client?.phone, client?.country);
+        const message = invoiceReminderMessage({
+          name: client?.name || client?.company,
+          number: item.number,
+          // The balance is kept in LKR; the client sees it in the invoice's own currency.
+          currency: item.currency,
+          balance:
+            Math.round((balance / (item.currency === 'LKR' ? 1 : item.exchangeRate || 1)) * 100) /
+            100,
+          dueDate: item.dueDate,
+          today: today(),
+        });
         return {
           id: `invoice-${item.id}`,
+          remind: phone ? `https://wa.me/${phone}?text=${encodeURIComponent(message)}` : undefined,
           kind: 'invoice' as const,
           title: urgent ? `${item.number} is overdue` : `${item.number} needs payment`,
           detail: `${clientNames.get(item.clientId ?? '') ?? 'Unknown client'} · ${compactMoney(balance)}`,
@@ -3014,6 +3071,17 @@ function buildAttentionItems(
           section: 'payments',
         };
       }),
+    ...supplierDues(rows).map((supplier) => ({
+      id: `supplier-${supplier.key}`,
+      kind: 'bill' as const,
+      title: `Pay ${supplier.name}`,
+      detail: `${[...supplier.items, ...supplier.projects].slice(0, 2).join(' · ')} · ${compactMoney(supplier.amount)}`,
+      date: now,
+      dateLabel: 'To pay',
+      urgent: false,
+      amount: supplier.amount,
+      section: 'suppliers',
+    })),
     ...moneyDueWithin(moneyReminders(office, today()), today(), 30).map((item) => {
       const due = dayOf(item.date);
       const urgent = item.overdue || item.tone === 'urgent';
@@ -3192,12 +3260,14 @@ function AttentionCenter({
   clients,
   expenses,
   preferences,
+  rows,
   onSection,
 }: {
   office: OfficeOverview;
   clients: LocalClient[];
   expenses: LocalExpense[];
   preferences: WorkspacePreferences;
+  rows: LocalRow[];
   onSection: (section: Section) => void;
 }) {
   const [lastCloudSync, setLastCloudSync] = useState('');
@@ -3213,8 +3283,8 @@ function AttentionCenter({
   const now = new Date(`${today()}T00:00:00`).getTime();
   const day = 86_400_000;
   const items = useMemo(
-    () => buildAttentionItems(office, clients, expenses, preferences),
-    [office, clients, expenses, preferences],
+    () => buildAttentionItems(office, clients, expenses, preferences, rows),
+    [office, clients, expenses, preferences, rows],
   );
   const lastCloudSyncTime = lastCloudSync ? Date.parse(lastCloudSync) : 0;
   const health: AttentionHealth = {
@@ -3319,7 +3389,9 @@ function Dashboard({
   onSection,
   onInvoiceView,
   cash,
+  suppliersOwed,
 }: {
+  suppliersOwed: { count: number; amount: number; top?: string };
   totals: {
     otherIncome: number;
     work: number;
@@ -3447,6 +3519,19 @@ function Dashboard({
       tone: lateRenewals ? 'urgent' : upcomingRenewals.length ? 'waiting' : 'clear',
       section: 'renewals' as Section,
     },
+    // Only when a supplier is still owed money, so the row stays short.
+    ...(suppliersOwed.count
+      ? [
+          {
+            id: 'suppliers',
+            label: 'Suppliers to pay',
+            count: suppliersOwed.count,
+            detail: `${compactMoney(suppliersOwed.amount)} owed${suppliersOwed.top ? ` · ${suppliersOwed.top}` : ''}`,
+            tone: 'waiting',
+            section: 'suppliers' as Section,
+          },
+        ]
+      : []),
     // Only when a loan, deposit or person-money date is close, so the row stays short.
     ...(moneyDue.length
       ? [

@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { DescriptionAssistant } from './ui/description-assistant';
 import { formatDate, formatMoney } from '@/lib/format';
+import { workspaceToday } from '@/lib/workspace-date';
 import { supplierKinds, type ProjectCost, type SupplierKind } from '@/lib/project-costs';
 
 /** One outside-work line while typing; amounts stay as text. */
@@ -27,6 +28,10 @@ export type CostDraft = {
   cost: string;
   paid: string;
   charged: string;
+  /** Day of the latest payment, kept until "paid so far" changes. */
+  paidOn: string;
+  /** "Paid so far" when the form opened, to spot a new payment. */
+  paidBefore: number;
 };
 
 export const newCostDraft = (): CostDraft => ({
@@ -37,6 +42,8 @@ export const newCostDraft = (): CostDraft => ({
   cost: '',
   paid: '',
   charged: '',
+  paidOn: '',
+  paidBefore: 0,
 });
 
 export function costDraftsFrom(costs: ProjectCost[] | undefined): CostDraft[] {
@@ -49,6 +56,8 @@ export function costDraftsFrom(costs: ProjectCost[] | undefined): CostDraft[] {
     cost: text(line.cost),
     paid: text(line.paid),
     charged: text(line.charged),
+    paidOn: line.paidOn ?? '',
+    paidBefore: line.paid,
   }));
 }
 
@@ -189,6 +198,12 @@ export function parseProjectDraft(
       cost,
       paid,
       ...(charged ? { charged } : {}),
+      // A changed payment is dated today; an unchanged one keeps its day.
+      ...(paid > 0 && paid !== line.paidBefore
+        ? { paidOn: workspaceToday() }
+        : paid > 0 && line.paidOn
+          ? { paidOn: line.paidOn }
+          : {}),
     });
   }
   if (costs.length) {
