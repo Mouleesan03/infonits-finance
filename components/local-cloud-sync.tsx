@@ -161,6 +161,85 @@ export function resolveCloudSnapshot(
   return mergeSnapshots(remote, local, baseline);
 }
 
+/** The calls writeMerged makes, so tests can pass a stand-in for Supabase. */
+type DbError = { message: string; code?: string } | null;
+export type WorkspaceTable = {
+  from(table: 'local_workspaces'): {
+    select(columns: string): {
+      eq(
+        column: string,
+        value: string,
+      ): {
+        maybeSingle(): PromiseLike<{
+          data: { data: unknown; updated_at: string } | null;
+          error: DbError;
+        }>;
+      };
+    };
+    insert(row: { user_id: string; data: Snapshot }): PromiseLike<{ error: DbError }>;
+    update(row: { data: Snapshot }): {
+      eq(
+        column: string,
+        value: string,
+      ): {
+        eq(
+          column: string,
+          value: string,
+        ): {
+          select(columns: string): {
+            maybeSingle(): PromiseLike<{ data: unknown; error: DbError }>;
+          };
+        };
+      };
+    };
+  };
+};
+
+/**
+ * Saves this device's copy without overwriting what others wrote since the last sync:
+ * reads the cloud row, merges it with the local copy against the last synced baseline,
+ * and writes only if the row is unchanged since it was read (compare-and-set on
+ * updated_at). The server writes agent and monitoring data into the same row, so a
+ * blind upsert from a stale tab would revert it.
+ */
+export async function writeMerged(
+  db: WorkspaceTable,
+  userId: string,
+  local: Snapshot,
+  baseline: Snapshot | null,
+) {
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    const { data, error } = await db
+      .from('local_workspaces')
+      .select('data, updated_at')
+      .eq('user_id', userId)
+      .maybeSingle();
+    if (error) return { error, resolved: local };
+    const remote = data?.data ? (data.data as Snapshot) : null;
+    const resolved = resolveCloudSnapshot(remote, local, baseline);
+    if (remote && sameSnapshot(resolved, remote)) return { error: null, resolved };
+    if (!data) {
+      const { error: insertError } = await db
+        .from('local_workspaces')
+        .insert({ user_id: userId, data: resolved });
+      if (!insertError) return { error: null, resolved };
+      if (insertError.code === '23505') continue; // Another tab created it first.
+      return { error: insertError, resolved };
+    }
+    const { data: updated, error: updateError } = await db
+      .from('local_workspaces')
+      .update({ data: resolved })
+      .eq('user_id', userId)
+      .eq('updated_at', data.updated_at)
+      .select('user_id')
+      .maybeSingle();
+    if (updateError) return { error: updateError, resolved };
+    if (updated) return { error: null, resolved };
+    // The row changed between read and write (a heartbeat, another tab): merge again.
+  }
+  return { error: new Error('The cloud copy kept changing. Retrying.'), resolved: local };
+}
+
 function saveSnapshot(snapshot: Snapshot) {
   localStorage.setItem(financeKey, JSON.stringify(snapshot.finance));
   localStorage.setItem(officeKey, JSON.stringify(snapshot.office));
@@ -199,6 +278,20 @@ export function LocalCloudSync() {
       );
     }
 
+    /**
+     * After a save, brings in what the merge took from the cloud. Edits made on this device
+     * while saving are kept: the saved copy is merged into the current one, with the copy
+     * that was sent as the common base.
+     */
+    function applyMerged(sent: Snapshot, resolved: Snapshot) {
+      if (sameSnapshot(resolved, sent)) return;
+      const current = localSnapshot();
+      const next = resolveCloudSnapshot(resolved, current, sent);
+      if (sameSnapshot(next, current)) return;
+      saveSnapshot(next);
+      window.dispatchEvent(new Event('infonits:cloud-update'));
+    }
+
     async function pushLocal() {
       if (pushing.current) return false;
       pushing.current = true;
@@ -212,9 +305,12 @@ export function LocalCloudSync() {
       setStatus('syncing');
       const pushVersion = changeVersion.current;
       const snapshot = localSnapshot();
-      const { error } = await db
-        .from('local_workspaces')
-        .upsert({ user_id: user.id, data: snapshot }, { onConflict: 'user_id' });
+      const { error, resolved } = await writeMerged(
+        db as unknown as WorkspaceTable,
+        user.id,
+        snapshot,
+        readBaseline(),
+      );
       if (!active) {
         pushing.current = false;
         return false;
@@ -224,7 +320,8 @@ export function LocalCloudSync() {
         setMessage('Cloud sync failed. Your changes are safe here and will retry automatically.');
       } else {
         dirty.current = changeVersion.current !== pushVersion;
-        rememberSynced(snapshot);
+        rememberSynced(resolved);
+        applyMerged(snapshot, resolved);
         setMessage('');
         markCloudSync();
       }
@@ -271,14 +368,19 @@ export function LocalCloudSync() {
       localStorage.setItem(workspaceOwnerKey, user.id);
       const local = localSnapshot();
       const remote = data?.data ? (data.data as Snapshot) : null;
-      const resolved = resolveCloudSnapshot(remote, local, readBaseline());
-      const localChanged = !sameSnapshot(resolved, local);
+      let resolved = resolveCloudSnapshot(remote, local, readBaseline());
       const remoteChanged = !remote || !sameSnapshot(resolved, remote);
-      const saved = remoteChanged
-        ? await db
-            .from('local_workspaces')
-            .upsert({ user_id: user.id, data: resolved }, { onConflict: 'user_id' })
-        : { error: null };
+      let saved: { error: unknown } = { error: null };
+      if (remoteChanged) {
+        const written = await writeMerged(
+          db as unknown as WorkspaceTable,
+          user.id,
+          local,
+          readBaseline(),
+        );
+        saved = written;
+        resolved = written.resolved;
+      }
       if (!active) {
         pulling.current = false;
         return;
@@ -295,10 +397,7 @@ export function LocalCloudSync() {
       setStatus('synced');
       markCloudSync();
       pulling.current = false;
-      if (localChanged) {
-        saveSnapshot(resolved);
-        window.dispatchEvent(new Event('infonits:cloud-update'));
-      }
+      applyMerged(local, resolved);
     }
 
     const schedulePush = () => {
