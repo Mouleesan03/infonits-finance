@@ -13,7 +13,7 @@ async function asset(origin: string, path: string) {
   return response.arrayBuffer();
 }
 
-/** The card as a PNG to save, print or post: photo, details, signature and QR code. */
+/** The card as a PNG to save, print or post: photo, details and QR code. */
 export async function GET(request: Request, { params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const requestUrl = new URL(request.url);
@@ -189,32 +189,10 @@ export async function GET(request: Request, { params }: { params: Promise<{ slug
           flex: 1,
           display: 'flex',
           alignItems: 'flex-end',
-          justifyContent: 'space-between',
+          justifyContent: 'center',
           padding: '0 64px 56px',
         }}
       >
-        <div style={{ display: 'flex', flexDirection: 'column', maxWidth: 560 }}>
-          {card.signature ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
-              src={card.signature}
-              alt=""
-              style={{ maxWidth: 440, maxHeight: 150, objectFit: 'contain' }}
-            />
-          ) : null}
-          <div
-            style={{
-              display: 'flex',
-              flexDirection: 'column',
-              borderTop: card.signature ? '2px solid #d4d4d4' : 'none',
-              paddingTop: 14,
-              marginTop: 8,
-            }}
-          >
-            <span style={{ fontSize: 30, fontWeight: 700 }}>{card.name}</span>
-            {card.role ? <span style={{ fontSize: 24, color: '#737373' }}>{card.role}</span> : null}
-          </div>
-        </div>
         {qr ? (
           <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
             {/* eslint-disable-next-line @next/next/no-img-element */}
