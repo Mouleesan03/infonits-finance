@@ -2,9 +2,10 @@ import type { Metadata } from 'next';
 import { headers } from 'next/headers';
 import { notFound } from 'next/navigation';
 import QRCode from 'qrcode';
-import { Globe, Mail, MessageCircle, Phone, UserPlus } from 'lucide-react';
+import { Download, Globe, Mail, MessageCircle, Phone, UserPlus, Wallet } from 'lucide-react';
 import { cardInitials, websiteHref, whatsappHref } from '@/lib/team-card';
 import { findPublishedCard } from '@/lib/team-card-server';
+import { walletConfig } from '@/lib/apple-wallet';
 import { CardShareButton } from '@/components/card-share-button';
 import { CardHomeScreen } from '@/components/card-home-screen';
 
@@ -64,6 +65,7 @@ export default async function CardPage({ params, searchParams }: Props) {
   const wa = whatsappHref(card.phone);
   const site = websiteHref(card.website);
   const firstName = card.name.split(' ')[0] || card.name;
+  const wallet = Boolean(walletConfig());
 
   return (
     <main className="dcard-page">
@@ -130,6 +132,12 @@ export default async function CardPage({ params, searchParams }: Props) {
             <UserPlus size={18} /> Save {firstName} to contacts
           </a>
 
+          {wallet ? (
+            <a className="dcard-wallet" href={`/card/${slug}/wallet`}>
+              <Wallet size={18} /> Add to Apple Wallet
+            </a>
+          ) : null}
+
           <dl className="dcard-facts">
             {card.phone ? (
               <div>
@@ -178,6 +186,13 @@ export default async function CardPage({ params, searchParams }: Props) {
 
           <div className="dcard-buttons">
             <CardShareButton title={card.name} path={path} />
+            <a
+              className="dcard-share"
+              href={`/card/${slug}/image${query}`}
+              download={`${slug}-card.png`}
+            >
+              <Download size={17} /> Download card
+            </a>
             <CardHomeScreen name={card.name} />
           </div>
 

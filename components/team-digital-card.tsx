@@ -121,11 +121,37 @@ export function TeamDigitalCard({
   );
 
   const live = !!saved?.published;
+  // Preview only: the dev server keeps the card, so the link stays short and QR-friendly.
+  const [kept, setKept] = useState('');
+  const keptKey = saved && live ? JSON.stringify({ ...card, slug: saved.slug }) : '';
+  useEffect(() => {
+    if (!offline || !keptKey) return;
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      void fetch('/api/card-preview', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: keptKey,
+      })
+        .then((response) => {
+          if (!cancelled) setKept(response.ok ? keptKey : '');
+        })
+        .catch(() => {
+          if (!cancelled) setKept('');
+        });
+    }, 250);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [keptKey, offline]);
+
   const url = useMemo(() => {
     if (!saved || !origin) return '';
     const base = `${origin}/card/${saved.slug}`;
-    return offline ? `${base}?d=${encodePreviewCard(card)}` : base;
-  }, [card, offline, origin, saved]);
+    if (!offline || (kept && kept === keptKey)) return base;
+    return `${base}?d=${encodePreviewCard(card)}`;
+  }, [card, kept, keptKey, offline, origin, saved]);
 
   useEffect(() => {
     if (!url || !live) {
@@ -387,6 +413,13 @@ export function TeamDigitalCard({
               <>
                 <a className="button button-outline" href={url} target="_blank" rel="noreferrer">
                   <ExternalLink size={15} /> Open
+                </a>
+                <a
+                  className="button button-outline"
+                  href={url.replace(`/card/${saved?.slug}`, `/card/${saved?.slug}/image`)}
+                  download={`${saved?.slug ?? 'card'}-card.png`}
+                >
+                  <Download size={15} /> Card image
                 </a>
                 {qr ? (
                   <a

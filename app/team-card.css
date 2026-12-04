@@ -196,6 +196,7 @@ html[data-theme='dark'] .dcard-page {
   color: #fff;
 }
 .dcard-share {
+  white-space: nowrap;
   border: 1px solid #ebebeb;
   background: #fff;
   color: #171717;
@@ -877,4 +878,24 @@ html[data-theme='dark'] .dcard-sign-preview {
 }
 .dcard.is-mini.is-draft .dcard-hero {
   background: linear-gradient(160deg, #6b7280 0%, #374151 100%);
+}
+
+/* Apple Wallet: black, like Apple's own "Add to Apple Wallet" badge. */
+.dcard-wallet {
+  width: 100%;
+  height: 50px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 8px;
+  border-radius: 14px;
+  background: #000;
+  color: #fff;
+  font-size: 15px;
+  font-weight: 600;
+  text-decoration: none;
+}
+.dcard-wallet:hover {
+  background: #1f1f1f;
 }

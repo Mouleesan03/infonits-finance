@@ -123,25 +123,31 @@ export function encodePreviewCard(card: TeamCard) {
   return toBase64Url({ ...card, photo: '', signature: '' });
 }
 
+/** Checks a card that came from outside (a preview link or the preview store). */
+export function cleanPreviewCard(value: unknown): TeamCard | null {
+  if (!value || typeof value !== 'object') return null;
+  const data = value as Partial<TeamCard>;
+  if (typeof data.name !== 'string' || !data.name) return null;
+  const text = (key: keyof TeamCard) =>
+    typeof data[key] === 'string' ? (data[key] as string).slice(0, 300) : '';
+  return {
+    slug: text('slug'),
+    name: text('name'),
+    role: text('role'),
+    company: text('company'),
+    email: text('email'),
+    phone: text('phone'),
+    website: text('website'),
+    photo: cleanCardImage(data.photo),
+    signature: cleanCardImage(data.signature),
+  };
+}
+
 export function decodePreviewCard(value: string): TeamCard | null {
   try {
     const binary = atob(value.replace(/-/g, '+').replace(/_/g, '/'));
     const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
-    const data = JSON.parse(new TextDecoder().decode(bytes)) as Partial<TeamCard>;
-    if (typeof data.name !== 'string' || !data.name) return null;
-    const text = (key: keyof TeamCard) =>
-      typeof data[key] === 'string' ? (data[key] as string).slice(0, 300) : '';
-    return {
-      slug: text('slug'),
-      name: text('name'),
-      role: text('role'),
-      company: text('company'),
-      email: text('email'),
-      phone: text('phone'),
-      website: text('website'),
-      photo: cleanCardImage(data.photo),
-      signature: cleanCardImage(data.signature),
-    };
+    return cleanPreviewCard(JSON.parse(new TextDecoder().decode(bytes)));
   } catch {
     return null;
   }
