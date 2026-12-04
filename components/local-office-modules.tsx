@@ -78,7 +78,12 @@ import { DescriptionAssistant } from './ui/description-assistant';
 import { formatWorkspaceMonth, workspaceToday as today } from '@/lib/workspace-date';
 import { projectValueAfterDiscount } from '@/lib/local-project-finance';
 import { supplierMoney, type ProjectCost } from '@/lib/project-costs';
-import { type InvoiceLine } from '@/lib/invoice-lines';
+import {
+  lineQuantity,
+  projectInvoiceRows,
+  type InvoiceDraftLine,
+  type InvoiceLine,
+} from '@/lib/invoice-lines';
 import { type CareSite, WebsiteCareBoard } from './website-care-board';
 import {
   CalendarBoard,
@@ -248,13 +253,7 @@ type WorkspaceUser = {
   access: string;
   status: 'Active' | 'Inactive';
 };
-type DraftLine = {
-  id: string;
-  projectId: string;
-  title?: string;
-  description: string;
-  amount: string;
-};
+type DraftLine = InvoiceDraftLine;
 type CalendarEvent = {
   id: string;
   title: string;
@@ -1144,6 +1143,8 @@ function SalesDocuments({
       serviceMonth: '',
       dueDate: addDays(issueDate, kind === 'Quotation' ? 30 : 10),
       amount: '',
+      quantity: '',
+      unitPrice: '',
       currency: 'LKR',
       status: kind === 'Invoice' ? 'Pending' : 'Draft',
       taxRate: '0',
@@ -1203,6 +1204,8 @@ function SalesDocuments({
       serviceMonth: item.serviceMonth ?? '',
       dueDate: item.dueDate,
       amount: String(firstLine ? firstLine.amount : item.amount),
+      quantity: firstLine?.quantity ? String(firstLine.quantity) : '',
+      unitPrice: firstLine?.quantity ? String(firstLine.unitPrice ?? '') : '',
       currency: item.currency,
       status: item.status,
       taxRate: String(item.taxRate ?? 0),
@@ -1218,6 +1221,8 @@ function SalesDocuments({
         title: line.title && line.title !== projectNames.get(line.projectId) ? line.title : '',
         description: line.description,
         amount: String(line.amount),
+        quantity: line.quantity ? String(line.quantity) : '',
+        unitPrice: line.quantity ? String(line.unitPrice ?? '') : '',
       })),
       subject: item.subject ?? '',
       summary: item.summary ?? '',
@@ -1247,17 +1252,24 @@ function SalesDocuments({
   function updateInvoiceLine(id: string, patch: Partial<DraftLine>) {
     setDraft((current) => ({
       ...current,
-      extraLines: current.extraLines.map((line) => {
-        if (line.id !== id) return line;
-        const next = { ...line, ...patch };
+      extraLines: current.extraLines.flatMap((line) => {
+        if (line.id !== id) return [line];
+        const next = withLineAmount({ ...line, ...patch });
         if (patch.projectId !== undefined) {
           const project = projects.find((item) => item.id === patch.projectId);
+          // Printing and other priced work comes in as its own rows with quantity and unit price.
+          if (project?.costs?.some((cost) => (cost.charged ?? 0) > 0)) {
+            const [first, ...rest] = projectInvoiceRows(project);
+            return [{ ...first, id: line.id }, ...rest];
+          }
           if (project) {
             next.description = project.note ?? next.description;
             next.amount = String(Math.max(0, project.value - (project.discount ?? 0)));
+            next.quantity = '';
+            next.unitPrice = '';
           }
         }
-        return next;
+        return [next];
       }),
     }));
   }
@@ -1270,20 +1282,30 @@ function SalesDocuments({
 
   function applyProject(projectId: string) {
     const project = projects.find((item) => item.id === projectId);
-    setDraft((current) =>
-      project
-        ? {
-            ...current,
-            projectId,
-            clientId: project.clientId || current.clientId,
-            amount: String(project.value),
-            currency: project.currency,
-            description: project.note ?? '',
-            discount: String(project.discount ?? 0),
-            advance: String(project.recurring ? 0 : (project.advance ?? 0)),
-          }
-        : { ...current, projectId },
-    );
+    setDraft((current) => {
+      if (!project) return { ...current, projectId };
+      const [first, ...rest] = projectInvoiceRows(project);
+      return {
+        ...current,
+        projectId,
+        clientId: project.clientId || current.clientId,
+        amount: first.amount,
+        quantity: first.quantity ?? '',
+        unitPrice: first.unitPrice ?? '',
+        lineTitle: first.title ?? '',
+        currency: project.currency,
+        description: first.description,
+        discount: String(project.discount ?? 0),
+        advance: String(project.recurring ? 0 : (project.advance ?? 0)),
+        // Rows from the project picked before make way for this project's rows.
+        extraLines: [
+          ...current.extraLines.filter(
+            (line) => line.projectId !== projectId && line.projectId !== current.projectId,
+          ),
+          ...rest,
+        ],
+      };
+    });
   }
 
   useEffect(() => {
@@ -1366,16 +1388,22 @@ function SalesDocuments({
 
   function submit(event: React.FormEvent) {
     event.preventDefault();
-    const firstAmount = Number(draft.amount);
+    const firstCount = lineQuantity(draft.quantity, draft.unitPrice);
+    const firstAmount = firstCount ? firstCount.amount : Number(draft.amount);
     const extraLines = draft.extraLines
-      .map((line) => ({ ...line, value: Number(line.amount) }))
+      .map((line) => {
+        const count = lineQuantity(line.quantity, line.unitPrice);
+        return { ...line, count, value: count ? count.amount : Number(line.amount) };
+      })
       .filter((line) => line.projectId || line.value > 0);
     if (extraLines.some((line) => !Number.isFinite(line.value) || line.value <= 0)) return;
     const amount = firstAmount + extraLines.reduce((sum, line) => sum + line.value, 0);
     if (!draft.clientId || !draft.issueDate || !Number.isFinite(firstAmount) || firstAmount <= 0)
       return;
+    const unitFields = (count: ReturnType<typeof lineQuantity>) =>
+      count ? { quantity: count.quantity, unitPrice: count.unitPrice } : {};
     const lineItems: InvoiceLine[] | undefined =
-      extraLines.length || draft.lineTitle.trim() || kind === 'Quotation'
+      extraLines.length || draft.lineTitle.trim() || firstCount || kind === 'Quotation'
         ? [
             {
               id: 'line-1',
@@ -1386,6 +1414,7 @@ function SalesDocuments({
                 'Professional services',
               description: draft.description.trim(),
               amount: firstAmount,
+              ...unitFields(firstCount),
             },
             ...extraLines.map((line) => ({
               id: line.id,
@@ -1394,6 +1423,7 @@ function SalesDocuments({
                 line.title?.trim() || projectNames.get(line.projectId) || 'Additional services',
               description: line.description.trim(),
               amount: line.value,
+              ...unitFields(line.count),
             })),
           ]
         : undefined;
@@ -2259,9 +2289,39 @@ function SalesDocuments({
                     min="0"
                     step="0.01"
                     value={draft.amount}
+                    readOnly={Boolean(lineQuantity(draft.quantity, draft.unitPrice))}
                     onChange={(e) => setDraft({ ...draft, amount: e.target.value })}
                   />
                 </label>
+                <div className="inv-unit-fields">
+                  <label>
+                    <span>Qty</span>
+                    <input
+                      type="number"
+                      min="0"
+                      step="any"
+                      placeholder="—"
+                      value={draft.quantity}
+                      onChange={(e) =>
+                        setDraft(withLineAmount({ ...draft, quantity: e.target.value }))
+                      }
+                    />
+                  </label>
+                  <label>
+                    <span>Unit price</span>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      placeholder="—"
+                      value={draft.unitPrice}
+                      onChange={(e) =>
+                        setDraft(withLineAmount({ ...draft, unitPrice: e.target.value }))
+                      }
+                    />
+                  </label>
+                  <small>Optional. Fill both for items like prints or T-shirts.</small>
+                </div>
                 <label className="wide">
                   <span>{`${kind} description`}</span>
                   <textarea
@@ -2314,6 +2374,32 @@ function SalesDocuments({
                             placeholder={projectNames.get(line.projectId) ?? 'Additional services'}
                           />
                         </label>
+                        <label className="inv-line-qty">
+                          <span>Qty</span>
+                          <input
+                            type="number"
+                            min="0"
+                            step="any"
+                            placeholder="—"
+                            value={line.quantity ?? ''}
+                            onChange={(event) =>
+                              updateInvoiceLine(line.id, { quantity: event.target.value })
+                            }
+                          />
+                        </label>
+                        <label className="inv-line-qty">
+                          <span>Unit price</span>
+                          <input
+                            type="number"
+                            min="0"
+                            step="0.01"
+                            placeholder="—"
+                            value={line.unitPrice ?? ''}
+                            onChange={(event) =>
+                              updateInvoiceLine(line.id, { unitPrice: event.target.value })
+                            }
+                          />
+                        </label>
                         <label>
                           <span>Amount</span>
                           <input
@@ -2321,6 +2407,7 @@ function SalesDocuments({
                             min="0"
                             step="0.01"
                             value={line.amount}
+                            readOnly={Boolean(lineQuantity(line.quantity, line.unitPrice))}
                             onChange={(event) =>
                               updateInvoiceLine(line.id, { amount: event.target.value })
                             }
@@ -3163,16 +3250,39 @@ function loadInvoiceFonts() {
   return invoiceFontCache;
 }
 
-/** The rows an invoice prints: one per project, or a single row for older invoices. */
-function invoiceLines(item: SalesDocument, project: string) {
-  if (item.items && item.items.length > 1)
+/** Keeps a row's amount equal to quantity × unit price while both are filled in. */
+function withLineAmount<T extends { amount: string; quantity?: string; unitPrice?: string }>(
+  line: T,
+): T {
+  const count = lineQuantity(line.quantity, line.unitPrice);
+  return count ? { ...line, amount: String(count.amount) } : line;
+}
+
+type PrintedLine = {
+  title: string;
+  description: string;
+  amount: number;
+  quantity?: number;
+  unitPrice?: number;
+};
+
+/** The rows an invoice prints: one per project or item, or a single row for older invoices. */
+function invoiceLines(item: SalesDocument, project: string): PrintedLine[] {
+  if (item.items?.length)
     return item.items.map((line) => ({
       title: line.title || project,
       description: line.description,
       amount: line.amount,
+      quantity: line.quantity,
+      unitPrice: line.unitPrice,
     }));
   return [{ title: project, description: item.description ?? '', amount: item.amount }];
 }
+
+/** Whether any row has a quantity, so the Qty and Unit price columns are shown. */
+const hasQuantities = (lines: PrintedLine[]) => lines.some((line) => line.quantity);
+const quantityText = (value: number) =>
+  Number.isInteger(value) ? String(value) : value.toFixed(2).replace(/0$/, '');
 
 function invoiceStatusColors(status: string) {
   const key = status.toLowerCase();
@@ -3385,17 +3495,25 @@ export async function createInvoicePdf(
 
   // Line items: numbered rows, mono amounts, a soft band on every other row
   const amountX = right;
+  const withUnits = hasQuantities(lines);
+  const qtyX = 128;
+  const unitX = 160;
+  const textWidth = withUnits ? 88 : 112;
   label('#', left, y);
   label('Description', left + 9, y);
+  if (withUnits) {
+    label('Qty', qtyX, y, 'right');
+    label('Unit price', unitX, y, 'right');
+  }
   label('Amount', amountX, y, 'right');
   rule(y + 3, ink);
   y += 9;
   lines.forEach((line, index) => {
     font(10, ink, true);
-    const titleLines: string[] = pdf.splitTextToSize(line.title, 112);
+    const titleLines: string[] = pdf.splitTextToSize(line.title, textWidth);
     font(8.5, muted);
     const descriptionLines: string[] = line.description
-      ? pdf.splitTextToSize(line.description, 112)
+      ? pdf.splitTextToSize(line.description, textWidth)
       : [];
     const rowHeight = titleLines.length * 4.6 + descriptionLines.length * 4.1 + 5;
     if (y + rowHeight > pageBottom) nextPage();
@@ -3407,6 +3525,11 @@ export async function createInvoicePdf(
     pdf.text(String(index + 1).padStart(2, '0'), left, y);
     mono(9.5, ink, true);
     pdf.text(invoiceCurrency(item, line.amount), amountX, y, { align: 'right' });
+    if (withUnits && line.quantity) {
+      mono(9, ink);
+      pdf.text(quantityText(line.quantity), qtyX, y, { align: 'right' });
+      pdf.text(invoiceCurrency(item, line.unitPrice ?? 0), unitX, y, { align: 'right' });
+    }
     font(10, ink, true);
     let rowY = y;
     for (const text of titleLines) {
@@ -3529,6 +3652,7 @@ function InvoicePreview({
 }) {
   const total = documentTotal(item);
   const lines = invoiceLines(item, project);
+  const withUnits = hasQuantities(lines);
   const words = documentWords(item);
   return (
     <div className="local-modal-layer" role="presentation" onMouseDown={onClose}>
@@ -3614,11 +3738,17 @@ function InvoicePreview({
               <p>{item.summary}</p>
             </div>
           ) : null}
-          <table className="inv-items">
+          <table className={withUnits ? 'inv-items has-units' : 'inv-items'}>
             <thead>
               <tr>
                 <th>#</th>
                 <th>Description</th>
+                {withUnits && (
+                  <>
+                    <th>Qty</th>
+                    <th>Unit price</th>
+                  </>
+                )}
                 <th>Amount</th>
               </tr>
             </thead>
@@ -3630,6 +3760,16 @@ function InvoicePreview({
                     <strong>{line.title}</strong>
                     {line.description ? <small>{line.description}</small> : null}
                   </td>
+                  {withUnits && (
+                    <>
+                      <td className="inv-unit">
+                        {line.quantity ? quantityText(line.quantity) : ''}
+                      </td>
+                      <td className="inv-unit">
+                        {line.quantity ? invoiceCurrency(item, line.unitPrice ?? 0) : ''}
+                      </td>
+                    </>
+                  )}
                   <td>
                     <b>{invoiceCurrency(item, line.amount)}</b>
                   </td>

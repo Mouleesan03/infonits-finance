@@ -107,7 +107,7 @@ import { cleanCosts, knownSuppliers, supplierMoney, type ProjectCost } from '@/l
 import { DescriptionAssistant } from './ui/description-assistant';
 import { formatWorkspaceMonth, workspaceToday as today } from '@/lib/workspace-date';
 import { advanceRecurringDate, type RecurringFrequency } from '@/lib/recurring';
-import { invoiceProjectShares, type InvoiceLine } from '@/lib/invoice-lines';
+import { invoiceProjectShares, projectInvoiceRows, type InvoiceLine } from '@/lib/invoice-lines';
 import {
   cleanExpense,
   expenseTotalForMonth,
@@ -1542,14 +1542,20 @@ export function LocalFinance() {
   }
 
   function createInvoice(row: LocalRow) {
+    // Printing and other priced items get their own rows with quantity and client unit price.
+    const [first, ...rest] = projectInvoiceRows(row);
     localStorage.setItem(
       'infonits-invoice-draft',
       JSON.stringify({
         clientId: row.clientId,
         projectId: row.id,
-        amount: String(row.value),
+        amount: first.amount,
+        quantity: first.quantity ?? '',
+        unitPrice: first.unitPrice ?? '',
+        lineTitle: first.title ?? '',
+        extraLines: rest,
         currency: row.currency,
-        description: row.note,
+        description: first.description,
         discount: String(row.discount),
         advance: String(row.recurring ? 0 : row.advance),
         serviceMonth: row.recurring ? month : '',

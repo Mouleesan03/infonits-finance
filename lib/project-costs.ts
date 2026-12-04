@@ -13,6 +13,8 @@ export type ProjectCost = {
   /** Who does it, e.g. "ABC Printers". */
   supplier: string;
   kind: SupplierKind;
+  /** How many, e.g. 3 prints. Missing means 1. Prices below are totals for all of them. */
+  qty?: number;
   /** What you pay them, in the project's currency. */
   cost: number;
   /** Paid to them so far, in the project's currency. */
@@ -39,11 +41,13 @@ export function cleanCosts(value: unknown): ProjectCost[] | undefined {
         : 'Company';
       const cost = money(line.cost);
       const charged = money(line.charged);
+      const qty = money(line.qty);
       return {
         id: typeof line.id === 'string' && line.id ? line.id : `cost-${index}`,
         item: typeof line.item === 'string' ? line.item.trim() : '',
         supplier: typeof line.supplier === 'string' ? line.supplier.trim() : '',
         kind,
+        ...(qty && qty !== 1 ? { qty } : {}),
         cost,
         paid: Math.min(cost, money(line.paid)),
         ...(charged ? { charged } : {}),
@@ -54,6 +58,28 @@ export function cleanCosts(value: unknown): ProjectCost[] | undefined {
     })
     .filter((line) => line.item || line.supplier || line.cost);
   return lines.length ? lines : undefined;
+}
+
+/** Price of one unit from a line's total, to two decimals. */
+export function perUnit(total: number, qty: number | undefined) {
+  const count = qty && qty > 0 ? qty : 1;
+  return Math.round((total / count) * 100) / 100;
+}
+
+/**
+ * Invoice rows for the outside work the client pays for: one per line with a client
+ * price, showing quantity and the client's unit price. Supplier costs never appear here.
+ */
+export function chargedInvoiceRows(costs: ProjectCost[] | undefined) {
+  return (costs ?? [])
+    .filter((line) => (line.charged ?? 0) > 0)
+    .map((line) => ({
+      id: line.id,
+      title: line.item || 'Outside work',
+      quantity: line.qty && line.qty > 0 ? line.qty : 1,
+      unitPrice: perUnit(line.charged ?? 0, line.qty),
+      amount: line.charged ?? 0,
+    }));
 }
 
 /** Totals for one project's lines, in the project's currency. */

@@ -584,9 +584,37 @@
   color: #b91c1c;
 }
 .ps-cost .ps-cost-grid {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: 76px repeat(3, minmax(0, 1fr));
   gap: 10px 12px;
   padding: 12px;
+}
+.ps-cost .ps-cost-grid > label {
+  align-content: end;
+}
+.ps-cost-match {
+  margin: 0;
+  color: #64748b;
+  font-size: 12.5px;
+}
+.ps-cost-match .ps-link {
+  margin-left: 4px;
+}
+/* "3 × LKR 500 = LKR 1,500" under the prices when there is more than one. */
+.ps-cost-totals {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: -4px 0 0;
+  padding: 0 12px 8px;
+  color: #64748b;
+  font-size: 12.5px;
+}
+.ps-cost-totals b {
+  color: var(--brand-navy, #082d53);
+  font-weight: 650;
+}
+:where(html[data-theme='dark']) .ps-cost-totals b {
+  color: #e5e7eb;
 }
 .ps-cost-who {
   grid-column: 1 / -1;

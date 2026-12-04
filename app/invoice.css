@@ -208,6 +208,16 @@
 .inv-items td b {
   font-weight: 700;
 }
+/* Quantity and the client's unit price, for printing and other counted items. */
+.inv-items td.inv-unit {
+  color: var(--inv-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.inv-items.has-units th:nth-child(3),
+.inv-items.has-units td:nth-child(3) {
+  width: 56px;
+}
 
 .inv-bottom {
   display: grid;
