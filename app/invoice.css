@@ -482,3 +482,74 @@
   font-size: 14px;
   line-height: 1.55;
 }
+
+/* Item table: fixed columns, so long titles wrap inside their column and every number
+   lines up under its heading and with the totals. */
+.inv-items {
+  table-layout: fixed;
+}
+.inv-items th:first-child,
+.inv-items td:first-child {
+  width: 44px;
+  padding-left: 10px;
+}
+.inv-items th:last-child,
+.inv-items td:last-child {
+  width: 150px;
+  padding-right: 10px;
+  white-space: nowrap;
+}
+.inv-items.has-units th:nth-child(3),
+.inv-items.has-units td:nth-child(3) {
+  width: 76px;
+}
+.inv-items.has-units th:nth-child(4),
+.inv-items.has-units td:nth-child(4) {
+  width: 136px;
+}
+.inv-items td:nth-child(2) :is(strong, small) {
+  overflow-wrap: break-word;
+}
+.invoice-preview-modal .inv-items th:last-child,
+.invoice-preview-modal .inv-items td:last-child {
+  padding-right: 10px;
+}
+.invoice-preview-modal .inv-items td.inv-unit {
+  color: var(--inv-ink);
+  font-family: 'Geist Mono Invoice', ui-monospace, monospace;
+  font-size: 13px;
+}
+.invoice-preview-modal .inv-items td {
+  vertical-align: baseline;
+}
+.inv-totals > div:not(.inv-total) {
+  padding-right: 10px;
+}
+@media (max-width: 640px) {
+  .inv-items th:first-child,
+  .inv-items td:first-child {
+    width: 30px;
+    padding-left: 4px;
+  }
+  .inv-items th:last-child,
+  .inv-items td:last-child {
+    width: 104px;
+    padding-right: 4px;
+  }
+  .inv-items.has-units th:nth-child(3),
+  .inv-items.has-units td:nth-child(3) {
+    width: 44px;
+  }
+  .inv-items.has-units th:nth-child(4),
+  .inv-items.has-units td:nth-child(4) {
+    width: 92px;
+  }
+  .inv-items td,
+  .invoice-preview-modal .inv-items td.inv-unit {
+    font-size: 12px;
+  }
+  .inv-items td + td,
+  .inv-items th + th {
+    padding-left: 8px;
+  }
+}

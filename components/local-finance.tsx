@@ -2139,7 +2139,7 @@ export function LocalFinance() {
                       currencies={currencies}
                       rates={fxRates}
                       defaultStartDate={month === today().slice(0, 7) ? today() : `${month}-01`}
-                      suppliers={knownSuppliers(rows)}
+                      suppliers={knownSuppliers(rows, currentMonth)}
                       onSubmit={addProject}
                       onCancel={() => setProjectFormOpen(false)}
                     />
@@ -2200,7 +2200,7 @@ export function LocalFinance() {
                   <ProjectTable
                     key={`${month}-${projectTab}-${projectQuery}-${projectSort}`}
                     rows={filteredProjects}
-                    suppliers={knownSuppliers(rows)}
+                    suppliers={knownSuppliers(rows, currentMonth)}
                     totals={
                       projectTab === 'active' && !projectSearch
                         ? activeProjectTotals
@@ -3970,7 +3970,7 @@ function projectDraftFromRow(row: LocalRow): ProjectDraft {
     advance: text(row.advance),
     workDue: text(row.workDue),
     workPaid: text(row.workPaid),
-    costs: costDraftsFrom(row.costs),
+    costs: costDraftsFrom(row.costs, { value: row.value ?? 0, title: row.project }),
     recurring: row.recurring,
     startDate: row.createdAt,
     endDate: row.endDate ?? '',

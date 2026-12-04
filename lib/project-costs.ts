@@ -1,7 +1,7 @@
 /**
- * Outside work on a project: printing, design, hosting or any job a person, printer or
- * company does for you. Each line says who does it, what you charge the client for it
- * (optional) and what you pay them. The gap is your commission on that line.
+ * A priced item on a project, e.g. "Photo frame print 12x18 · 9 × LKR 500". When a person,
+ * printer or company does it for you, the line also says who and what you pay them; the gap
+ * is your commission. A line with no supplier and no cost is your own work.
  */
 export type SupplierKind = 'Person' | 'Printer' | 'Company';
 export const supplierKinds: SupplierKind[] = ['Person', 'Printer', 'Company'];
@@ -56,8 +56,18 @@ export function cleanCosts(value: unknown): ProjectCost[] | undefined {
           : {}),
       };
     })
-    .filter((line) => line.item || line.supplier || line.cost);
+    .filter((line) => line.item || line.supplier || line.cost || line.charged);
   return lines.length ? lines : undefined;
+}
+
+/** True when someone else does this line for you, so it has a supplier or a cost. */
+export function isOutsideWork(line: Pick<ProjectCost, 'supplier' | 'cost'>) {
+  return Boolean(line.supplier) || line.cost > 0;
+}
+
+/** The lines someone else does for you. */
+export function outsideLines(costs: ProjectCost[] | undefined) {
+  return (costs ?? []).filter(isOutsideWork);
 }
 
 /** Price of one unit from a line's total, to two decimals. */
@@ -88,7 +98,7 @@ export function costTotals(costs: ProjectCost[] | undefined) {
   let paid = 0;
   let charged = 0;
   let commission = 0;
-  for (const line of costs ?? []) {
+  for (const line of outsideLines(costs)) {
     cost += line.cost;
     paid += Math.min(line.cost, line.paid);
     if (line.charged) {
@@ -119,6 +129,8 @@ export type SupplierJob = {
   date: string;
   item: string;
   currency: string;
+  /** How many were ordered; 1 when not counted. */
+  qty: number;
   /** All in LKR. */
   cost: number;
   paid: number;
@@ -145,7 +157,7 @@ export function supplierSummaries(projects: ProjectLike[]): SupplierSummary[] {
   const byKey = new Map<string, SupplierSummary>();
   for (const project of projects) {
     const rate = project.exchangeRate || 1;
-    for (const line of project.costs ?? []) {
+    for (const line of outsideLines(project.costs)) {
       const name = line.supplier || 'Not named';
       const key = name.toLowerCase();
       const entry =
@@ -171,6 +183,7 @@ export function supplierSummaries(projects: ProjectLike[]): SupplierSummary[] {
         date: project.createdAt ?? '',
         item: line.item,
         currency: project.currency,
+        qty: line.qty && line.qty > 0 ? line.qty : 1,
         cost,
         paid,
         due: Math.max(0, cost - paid),
@@ -195,14 +208,74 @@ export function supplierSummaries(projects: ProjectLike[]): SupplierSummary[] {
     .toSorted((a, b) => b.due - a.due || b.cost - a.cost || a.name.localeCompare(b.name));
 }
 
-/** Names already used, for suggestions while typing, with the kind last used for each. */
-export function knownSuppliers(projects: Pick<ProjectLike, 'costs'>[]) {
-  const names = new Map<string, { name: string; kind: SupplierKind }>();
-  for (const project of projects)
-    for (const line of project.costs ?? [])
-      if (line.supplier)
-        names.set(line.supplier.toLowerCase(), { name: line.supplier, kind: line.kind });
-  return [...names.values()].toSorted((a, b) => a.name.localeCompare(b.name));
+export type KnownSupplier = {
+  name: string;
+  /** The kind last used for them. */
+  kind: SupplierKind;
+  /** Orders (cost lines) ever given to them. */
+  orders: number;
+  /** Orders in the given month, and what they cost, in LKR. */
+  monthOrders: number;
+  monthCost: number;
+  /** Still to pay them across all projects, in LKR. */
+  due: number;
+};
+
+/**
+ * Suppliers already used, for picking while typing, with how much work they got.
+ * `month` is YYYY-MM; orders count in the month their project starts.
+ */
+export function knownSuppliers(
+  projects: (Pick<ProjectLike, 'costs'> & { createdAt?: string; exchangeRate?: number })[],
+  month = '',
+): KnownSupplier[] {
+  const byKey = new Map<string, KnownSupplier>();
+  for (const project of projects) {
+    const rate = project.exchangeRate || 1;
+    const inMonth = Boolean(month) && project.createdAt?.slice(0, 7) === month;
+    for (const line of outsideLines(project.costs)) {
+      if (!line.supplier) continue;
+      const key = line.supplier.toLowerCase();
+      const entry = byKey.get(key) ?? {
+        name: line.supplier,
+        kind: line.kind,
+        orders: 0,
+        monthOrders: 0,
+        monthCost: 0,
+        due: 0,
+      };
+      entry.kind = line.kind;
+      entry.orders += 1;
+      entry.due += Math.max(0, line.cost - line.paid) * rate;
+      if (inMonth) {
+        entry.monthOrders += 1;
+        entry.monthCost += line.cost * rate;
+      }
+      byKey.set(key, entry);
+    }
+  }
+  return [...byKey.values()].toSorted(
+    (a, b) => b.monthOrders - a.monthOrders || b.orders - a.orders || a.name.localeCompare(b.name),
+  );
+}
+
+/** One supplier's orders grouped by month (YYYY-MM), newest first, in LKR. */
+export function supplierMonths(jobs: SupplierJob[]) {
+  const byMonth = new Map<
+    string,
+    { month: string; orders: number; qty: number; cost: number; paid: number; due: number }
+  >();
+  for (const job of jobs) {
+    const month = job.date.slice(0, 7) || 'Undated';
+    const entry = byMonth.get(month) ?? { month, orders: 0, qty: 0, cost: 0, paid: 0, due: 0 };
+    entry.orders += 1;
+    entry.qty += job.qty;
+    entry.cost += job.cost;
+    entry.paid += job.paid;
+    entry.due += job.due;
+    byMonth.set(month, entry);
+  }
+  return [...byMonth.values()].toSorted((a, b) => b.month.localeCompare(a.month));
 }
 
 /**
@@ -245,8 +318,9 @@ export function supplierMoney(projects: WorkLike[], today: string): SupplierMone
       currency: project.currency,
       exchangeRate: project.exchangeRate || 1,
     };
-    if (project.costs?.length)
-      return project.costs.map((line) => ({
+    const outside = outsideLines(project.costs);
+    if (outside.length)
+      return outside.map((line) => ({
         ...base,
         id: `${project.id}-${line.id}`,
         supplier: line.supplier || 'Not named',
