@@ -13,23 +13,27 @@ import {
   LoaderCircle,
   Mail,
   ShieldCheck,
+  Smartphone,
 } from 'lucide-react';
 import { browserClient } from '@/lib/supabase/browser';
 import { isSixDigitPin, normalizeEmail, pinCredential } from '@/lib/auth';
 import { clearLocalWorkspace } from '@/lib/local-workspace-storage';
 import { Button } from './ui/button';
 
-type AuthStep = 'login' | 'complete';
+type AuthStep = 'login' | 'complete' | 'verify';
 const rememberedEmailKey = 'infonits-finance-login-email';
 
 export function AuthForm({
   configured,
   initialError,
   complete = false,
+  verify = false,
 }: {
   configured: boolean;
   initialError?: string;
   complete?: boolean;
+  /** Signed in with the PIN, but the authenticator code is still needed. */
+  verify?: boolean;
 }) {
   const router = useRouter();
   const [email, setEmail] = useState('');
@@ -49,7 +53,9 @@ export function AuthForm({
   );
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
-  const [step, setStep] = useState<AuthStep>(complete ? 'complete' : 'login');
+  const [step, setStep] = useState<AuthStep>(complete ? 'complete' : verify ? 'verify' : 'login');
+  const [code, setCode] = useState('');
+  const [trustDevice, setTrustDevice] = useState(true);
   const [sessionReady, setSessionReady] = useState(false);
 
   useEffect(() => {
@@ -152,6 +158,31 @@ export function AuthForm({
             'Your account has no active workspace membership. Contact the administrator.',
           );
         }
+        // An authenticator app is set up and this browser is not trusted: ask for the code.
+        const check = await fetch('/api/auth/trusted-device', { cache: 'no-store' });
+        const { needed } = (await check.json()) as { needed?: boolean };
+        if (needed) {
+          setCredential('');
+          setCode('');
+          setStep('verify');
+          return;
+        }
+      } else if (step === 'verify') {
+        if (!/^\d{6}$/.test(code))
+          throw new Error('Enter the 6-digit code from your authenticator app.');
+        const { data: factors, error: factorError } = await db.auth.mfa.listFactors();
+        const factor = factors?.totp.find((item) => item.status === 'verified');
+        if (factorError || !factor) {
+          throw new Error('Your sign-in expired. Sign in again with your email and PIN.');
+        }
+        const { error } = await db.auth.mfa.challengeAndVerify({ factorId: factor.id, code });
+        if (error) {
+          setCode('');
+          throw new Error('That code is not right or has expired. Try the newest code in the app.');
+        }
+        if (trustDevice) {
+          await fetch('/api/auth/trusted-device', { method: 'POST' }).catch(() => undefined);
+        }
       } else if (step === 'complete') {
         if (!isSixDigitPin(credential)) throw new Error('Choose exactly 6 numbers for your PIN.');
         if (credential !== confirmPin) throw new Error('The two PIN entries do not match.');
@@ -178,11 +209,18 @@ export function AuthForm({
     }
   }
 
-  const title = step === 'complete' ? 'Create your PIN' : 'Welcome back';
+  const title =
+    step === 'complete'
+      ? 'Create your PIN'
+      : step === 'verify'
+        ? 'Enter your code'
+        : 'Welcome back';
   const description =
     step === 'complete'
       ? 'Choose six numbers you can enter quickly on any device.'
-      : 'Use your email and 6-digit PIN to open your workspace.';
+      : step === 'verify'
+        ? 'Open your authenticator app and type the 6-digit code for Infonits.'
+        : 'Use your email and 6-digit PIN to open your workspace.';
 
   return (
     <div className="auth-glass-page">
@@ -295,6 +333,41 @@ export function AuthForm({
             </div>
           )}
 
+          {step === 'verify' && (
+            <>
+              <label className="field auth-icon-field">
+                <span>Authenticator code</span>
+                <span className="auth-input-wrap">
+                  <Smartphone size={17} aria-hidden="true" />
+                  <input
+                    className="auth-code-input"
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    pattern="[0-9]{6}"
+                    maxLength={6}
+                    value={code}
+                    onChange={(event) => setCode(event.target.value.replace(/\D/g, '').slice(0, 6))}
+                    placeholder="000000"
+                    autoFocus
+                    required
+                  />
+                </span>
+              </label>
+              <label className="auth-trust">
+                <input
+                  type="checkbox"
+                  checked={trustDevice}
+                  onChange={(event) => setTrustDevice(event.target.checked)}
+                />
+                <span>
+                  <b>Trust this device for 1 day</b>
+                  <small>Skip the code on this browser until the same time tomorrow.</small>
+                </span>
+              </label>
+            </>
+          )}
+
           {notice && (
             <p className="auth-success" role="status">
               <CheckCircle2 size={17} />
@@ -309,18 +382,23 @@ export function AuthForm({
 
           <Button className="auth-submit" type="submit" disabled={busy || !configured}>
             {busy ? <LoaderCircle size={17} className="spin" /> : null}
-            {step === 'login' ? 'Open workspace' : 'Save PIN & continue'}
+            {step === 'login'
+              ? 'Open workspace'
+              : step === 'verify'
+                ? 'Verify & open workspace'
+                : 'Save PIN & continue'}
             <ArrowRight size={16} />
           </Button>
         </form>
 
-        {sessionReady && (
+        {(sessionReady || step === 'verify') && (
           <button
             className="text-link"
             onClick={async () => {
               await browserClient().auth.signOut();
               clearLocalWorkspace();
               setStep('login');
+              setCode('');
               setSessionReady(false);
             }}
           >

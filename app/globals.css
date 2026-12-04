@@ -13482,3 +13482,51 @@ summary:focus-visible {
     justify-content: center;
   }
 }
+
+/* Sign-in: authenticator code step */
+.auth-code-input {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.35em;
+}
+.auth-trust {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 10px 12px;
+  border: 1px solid #dbe5f0;
+  border-radius: 12px;
+  background: rgb(255 255 255 / 0.6);
+  cursor: pointer;
+}
+.auth-trust input[type='checkbox'] {
+  flex: none;
+  width: 17px !important;
+  height: 17px !important;
+  min-height: 0 !important;
+  margin: 2px 0 0;
+  padding: 0 !important;
+  accent-color: #1769d2;
+}
+.auth-trust > span {
+  flex: 1;
+  min-width: 0;
+}
+.auth-trust b,
+.auth-trust small {
+  display: block;
+}
+.auth-trust b {
+  color: #10233b;
+  font-size: 13.5px;
+}
+.auth-trust small {
+  color: #5b6f86;
+  font-size: 12px;
+}
+:where(html[data-theme='dark']) .auth-trust {
+  border-color: rgb(255 255 255 / 0.12);
+  background: rgb(255 255 255 / 0.04);
+}
+:where(html[data-theme='dark']) .auth-trust b {
+  color: #f1f5f9;
+}

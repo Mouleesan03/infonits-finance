@@ -9,6 +9,7 @@ export default async function Login({
     code?: string;
     token_hash?: string;
     type?: string;
+    step?: string;
   }>;
 }) {
   const query = await searchParams;
@@ -16,5 +17,11 @@ export default async function Login({
   if (query.token_hash && (query.type === 'invite' || query.type === 'recovery')) {
     redirect(`/auth/confirm?token_hash=${encodeURIComponent(query.token_hash)}&type=${query.type}`);
   }
-  return <AuthForm configured={configured()} initialError={query.error} />;
+  return (
+    <AuthForm
+      configured={configured()}
+      initialError={query.error}
+      verify={query.step === 'verify'}
+    />
+  );
 }

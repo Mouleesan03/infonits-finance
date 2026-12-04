@@ -3,6 +3,7 @@ import { LocalCloudWorkspace } from '@/components/local-cloud-workspace';
 import { LocalFinance } from '@/components/local-finance';
 import { isSessionExpired } from '@/lib/session-security';
 import { configured, serverClient } from '@/lib/supabase/server';
+import { secondStepNeeded } from '@/lib/supabase/second-step';
 
 export const dynamic = 'force-dynamic';
 
@@ -31,5 +32,7 @@ export default async function LocalPage({
     .eq('id', user.id)
     .maybeSingle();
   if (!profile?.active) redirect('/login?error=membership');
+  // Users with an authenticator app enter its code, unless this browser is trusted for the day.
+  if (await secondStepNeeded(db, user)) redirect('/login?step=verify');
   return <LocalCloudWorkspace />;
 }

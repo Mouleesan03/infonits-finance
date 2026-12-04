@@ -2,6 +2,7 @@ import 'server-only';
 import { createServerClient } from '@supabase/ssr';
 import { cookies } from 'next/headers';
 import { isSessionExpired } from '@/lib/session-security';
+import { secondStepNeeded } from './second-step';
 export const configured = () =>
   !!(process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY);
 export async function serverClient() {
@@ -38,5 +39,6 @@ export async function authorize() {
     .eq('id', user.id)
     .single();
   if (profileError || !profile?.active) throw new Error('FORBIDDEN');
+  if (await secondStepNeeded(db, user)) throw new Error('UNAUTHORIZED');
   return { db, user, profile };
 }
