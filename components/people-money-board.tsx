@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useImperativeHandle, useState } from 'react';
 import {
   ArrowDownLeft,
   ArrowUpRight,
@@ -44,11 +44,16 @@ type LoanDraft = {
 
 type RepayDraft = { loanId: string; date: string; amount: string };
 
+/** Lets the Finance tracker's Add menu open this board's form. */
+export type PeopleMoneyBoardHandle = { add: () => void };
+
 export function PeopleMoneyBoard({
   items,
   today,
   onChange,
+  ref,
 }: {
+  ref?: React.Ref<PeopleMoneyBoardHandle>;
   items: PersonLoan[];
   today: string;
   onChange: (value: PersonLoan[]) => void;
@@ -58,6 +63,12 @@ export function PeopleMoneyBoard({
   const [repay, setRepay] = useState<RepayDraft | null>(null);
   const [removing, setRemoving] = useState<PersonLoan | null>(null);
   const summary = peopleSummary(items);
+
+  function add() {
+    setDraft({ person: '', direction: 'borrowed', amount: '', date: today, dueDate: '', note: '' });
+  }
+
+  useImperativeHandle(ref, () => ({ add }));
   const people = [...new Set(items.map((item) => item.person.trim()).filter(Boolean))];
 
   const shown = items
@@ -127,20 +138,7 @@ export function PeopleMoneyBoard({
           <p>Money you borrowed from someone or lent to someone, and what is still left.</p>
         </div>
         <div className="gl-head-actions">
-          <button
-            type="button"
-            className="button button-primary button-sm"
-            onClick={() =>
-              setDraft({
-                person: '',
-                direction: 'borrowed',
-                amount: '',
-                date: today,
-                dueDate: '',
-                note: '',
-              })
-            }
-          >
+          <button type="button" className="button button-primary button-sm" onClick={add}>
             <Plus size={15} />
             Add money record
           </button>
