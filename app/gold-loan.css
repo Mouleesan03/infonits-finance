@@ -1,0 +1,585 @@
+/* Finance tracker: gold loan tickets, savings deposits and the payoff plan.
+   Colours come from the theme variables, so dark mode follows on its own. */
+
+.gl-board {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  min-width: 0;
+  margin-top: 18px;
+}
+.gl-board > * {
+  min-width: 0;
+}
+.gl-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: flex-end;
+  justify-content: space-between;
+}
+.gl-head h2 {
+  margin: 0;
+  color: var(--c-ink);
+  font-size: 18px;
+  font-weight: 700;
+}
+.gl-head p {
+  margin: 2px 0 0;
+  color: var(--c-muted);
+  font-size: 13px;
+}
+.gl-head-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.gl-board .button-outline {
+  border-color: var(--c-line);
+  background: var(--c-surface);
+  color: var(--c-ink);
+}
+.gl-board .button-ghost {
+  color: var(--c-muted);
+}
+.gl-board .button-ghost:hover,
+.gl-board .icon-button:hover {
+  background: var(--c-hover);
+  color: var(--c-ink);
+}
+.gl-board .icon-button {
+  border: 0;
+  background: none;
+  color: var(--c-muted);
+  cursor: pointer;
+}
+
+/* KPIs */
+.gl-kpis {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+.gl-kpi {
+  display: grid;
+  gap: 4px;
+  align-content: start;
+  min-width: 0;
+  padding: 14px 16px;
+  border: 1px solid var(--c-line);
+  border-top: 3px solid var(--gl-tone, var(--c-accent));
+  border-radius: 16px;
+  background: var(--c-surface);
+}
+.gl-kpi.is-loan {
+  --gl-tone: #d97706;
+}
+.gl-kpi.is-interest {
+  --gl-tone: var(--c-bad);
+}
+.gl-kpi.is-saving {
+  --gl-tone: var(--c-good);
+}
+.gl-kpi > span {
+  color: var(--c-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+.gl-kpi strong {
+  overflow: hidden;
+  color: var(--c-ink);
+  font-size: 20px;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gl-kpi small {
+  color: var(--c-muted);
+  font-size: 12px;
+}
+.gl-meter {
+  height: 7px;
+  overflow: hidden;
+  border-radius: 99px;
+  background: var(--c-surface-2);
+}
+.gl-meter i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--c-good);
+}
+
+/* Indications */
+.gl-signals {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.gl-signals li {
+  --gl-tone: var(--c-accent);
+  display: flex;
+  gap: 9px;
+  align-items: flex-start;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--gl-tone) 28%, transparent);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--gl-tone) 8%, var(--c-surface));
+  color: var(--c-ink);
+  font-size: 13px;
+  line-height: 1.4;
+}
+.gl-signals li > svg {
+  flex: none;
+  margin-top: 1px;
+  color: var(--gl-tone);
+}
+.gl-signals li.is-bad {
+  --gl-tone: var(--c-bad);
+}
+.gl-signals li.is-warn {
+  --gl-tone: var(--c-warn);
+}
+.gl-signals li.is-good {
+  --gl-tone: var(--c-good);
+}
+
+/* Cards */
+.gl-card > header {
+  flex-wrap: wrap;
+}
+.gl-card-title {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  min-width: 0;
+}
+.gl-date {
+  display: grid;
+  gap: 4px;
+}
+.gl-date span,
+.gl-plan-inputs label span {
+  color: var(--c-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+.gl-date input,
+.gl-plan-inputs input {
+  min-height: 38px;
+  padding: 7px 10px;
+  border: 1px solid var(--c-line);
+  border-radius: 9px;
+  background: var(--c-surface);
+  color: var(--c-ink);
+  font: inherit;
+  font-size: 13px;
+}
+.gl-empty {
+  margin: 0;
+  padding: 18px;
+  border: 1px dashed var(--c-line-strong);
+  border-radius: 12px;
+  color: var(--c-muted);
+  font-size: 13px;
+  text-align: center;
+}
+.gl-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 330px), 1fr));
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.gl-list > li {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  padding: 13px 14px;
+  border: 1px solid var(--c-line);
+  border-radius: 14px;
+  background: var(--c-surface-2);
+}
+.gl-list > li.is-cleared {
+  opacity: 0.65;
+}
+.gl-item-head {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  justify-content: space-between;
+}
+.gl-item-head > div {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.gl-item-head strong {
+  color: var(--c-ink);
+  font-size: 15px;
+}
+.gl-item-head span {
+  color: var(--c-muted);
+  font-size: 12px;
+}
+.gl-tag {
+  display: inline-flex;
+  flex: none;
+  gap: 4px;
+  align-items: center;
+  padding: 3px 8px;
+  border-radius: 99px;
+  background: var(--c-surface);
+  color: var(--c-muted);
+  font-size: 11.5px;
+  font-style: normal;
+  font-weight: 650;
+  white-space: nowrap;
+}
+.gl-tag.is-warn {
+  background: color-mix(in srgb, var(--c-warn) 16%, transparent);
+  color: var(--c-warn);
+}
+.gl-tag.is-bad {
+  background: color-mix(in srgb, var(--c-bad) 14%, transparent);
+  color: var(--c-bad);
+}
+.gl-tag.is-good {
+  background: color-mix(in srgb, var(--c-good) 14%, transparent);
+  color: var(--c-good);
+}
+.gl-figures {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 12px;
+  margin: 0;
+}
+.gl-figures div {
+  min-width: 0;
+}
+.gl-figures dt {
+  color: var(--c-muted);
+  font-size: 11.5px;
+}
+.gl-figures dd {
+  margin: 1px 0 0;
+  overflow: hidden;
+  color: var(--c-ink);
+  font-size: 13.5px;
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gl-figures dd.is-strong {
+  font-weight: 750;
+}
+.gl-note {
+  margin: 0;
+  color: var(--c-muted);
+  font-size: 12.5px;
+}
+.gl-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  justify-content: flex-end;
+}
+.gl-total {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--c-line);
+  color: var(--c-muted);
+  font-size: 12.5px;
+}
+.gl-total strong {
+  color: var(--c-ink);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.gl-places {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.gl-places span {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  padding: 6px 10px;
+  border: 1px solid var(--c-line);
+  border-radius: 99px;
+  color: var(--c-muted);
+  font-size: 12.5px;
+}
+.gl-places b {
+  color: var(--c-ink);
+}
+
+/* Plan */
+.gl-plan-inputs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  align-items: stretch;
+  margin-bottom: 14px;
+}
+.gl-plan-inputs label {
+  display: grid;
+  gap: 4px;
+  align-content: start;
+}
+.gl-gap {
+  --gl-tone: var(--c-good);
+  display: grid;
+  gap: 2px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--gl-tone) 9%, var(--c-surface));
+}
+.gl-gap.is-bad {
+  --gl-tone: var(--c-bad);
+}
+.gl-gap span,
+.gl-gap small {
+  color: var(--c-muted);
+  font-size: 12px;
+}
+.gl-gap strong {
+  color: var(--gl-tone);
+  font-size: 17px;
+  font-variant-numeric: tabular-nums;
+}
+.gl-steps {
+  display: grid;
+  gap: 8px;
+  margin: 0 0 16px;
+  padding: 0;
+  list-style: none;
+}
+.gl-steps li {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 9px 12px;
+  border: 1px solid var(--c-line);
+  border-radius: 12px;
+}
+.gl-steps b {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--c-ink);
+  color: var(--c-surface);
+  font-size: 12px;
+}
+.gl-steps li > div {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+.gl-steps strong {
+  color: var(--c-ink);
+  font-size: 13.5px;
+}
+.gl-steps span {
+  color: var(--c-muted);
+  font-size: 12px;
+}
+.gl-steps em {
+  flex: none;
+  color: var(--c-ink);
+  font-size: 12.5px;
+  font-style: normal;
+  font-weight: 650;
+  text-align: right;
+}
+.gl-chart {
+  margin: 0;
+}
+.gl-chart figcaption {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin-bottom: 10px;
+  color: var(--c-muted);
+  font-size: 12px;
+}
+.gl-chart figcaption span {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+}
+.gl-chart figcaption i {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+}
+.gl-chart .is-loan {
+  background: #f59e0b;
+}
+.gl-chart .is-saving {
+  background: #10b981;
+}
+.gl-bars {
+  display: grid;
+  grid-template-columns: repeat(13, minmax(0, 1fr));
+  gap: 6px;
+  align-items: end;
+  height: 180px;
+}
+.gl-bar {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  gap: 4px;
+  height: 100%;
+  min-width: 0;
+}
+.gl-bar-pair {
+  display: flex;
+  gap: 2px;
+  align-items: flex-end;
+  justify-content: center;
+  min-height: 0;
+}
+.gl-bar-pair i {
+  width: 45%;
+  max-width: 14px;
+  min-height: 2px;
+  border-radius: 4px 4px 0 0;
+}
+.gl-bar span {
+  overflow: hidden;
+  color: var(--c-muted);
+  font-size: 10.5px;
+  text-align: center;
+  white-space: nowrap;
+}
+
+/* Forms */
+.gl-form .gl-check {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  align-self: end;
+  min-height: 42px;
+}
+.gl-form .gl-check input {
+  width: 18px;
+  min-height: 18px;
+  height: 18px;
+}
+.gl-form-hint {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  grid-column: span 2;
+  margin: 0;
+  color: var(--c-muted);
+  font-size: 13px;
+}
+.gl-form-hint b {
+  color: var(--c-ink);
+}
+
+@media (max-width: 1180px) {
+  .gl-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 760px) {
+  .gl-plan-inputs {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .gl-bars {
+    gap: 3px;
+    height: 150px;
+  }
+  .gl-bar span {
+    font-size: 9px;
+  }
+}
+@media (max-width: 480px) {
+  .gl-kpis {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .gl-kpi strong {
+    font-size: 18px;
+  }
+  .gl-head-actions,
+  .gl-head-actions .button {
+    flex: 1;
+  }
+  .gl-date,
+  .gl-date input {
+    width: 100%;
+  }
+  .gl-steps li {
+    flex-wrap: wrap;
+  }
+  .gl-steps em {
+    width: 100%;
+    padding-left: 36px;
+    text-align: left;
+  }
+  .gl-form-hint {
+    grid-column: auto;
+  }
+}
+
+/* Money with people */
+.pm-kpis {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.pm-filter {
+  flex-wrap: wrap;
+}
+.pm-filter button {
+  padding: 6px 11px;
+}
+.pm-direction {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+}
+.pm-direction.is-borrowed svg {
+  color: var(--c-bad);
+}
+.pm-direction.is-lent svg {
+  color: var(--c-good);
+}
+.gl-places b.pm-positive {
+  color: var(--c-good);
+}
+@media (max-width: 760px) {
+  .pm-kpis {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Dashboard "Needs attention": a fifth tile for loan and savings dates. */
+.dash-attention-list.has-five {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+@media (max-width: 1100px) {
+  .dash-attention-list.has-five {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .dash-attention-list.has-five > :last-child {
+    grid-column: 1 / -1;
+  }
+}

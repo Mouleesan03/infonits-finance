@@ -20,6 +20,7 @@ import './expenses.css';
 import './quotations.css';
 import './todo.css';
 import './finance-board.css';
+import './gold-loan.css';
 import './controls.css';
 import './social.css';
 import './reports.css';

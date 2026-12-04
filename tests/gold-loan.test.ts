@@ -1,0 +1,226 @@
+import { describe, expect, it } from 'vitest';
+import {
+  addMonths,
+  clearOrder,
+  contributionMonths,
+  depositPosition,
+  forecast,
+  indications,
+  loanTotals,
+  monthlyNeeded,
+  payoffPlan,
+  savingsTotals,
+  ticketBalance,
+  type GoldLoanTicket,
+  type SavingsDeposit,
+} from '@/lib/gold-loan';
+
+const ticket = (patch: Partial<GoldLoanTicket> = {}): GoldLoanTicket => ({
+  id: 't1',
+  ticketNumber: 'GL-1',
+  bank: 'Commercial Bank',
+  principal: 365_000,
+  annualRate: 10,
+  startDate: '2026-01-01',
+  payments: [],
+  ...patch,
+});
+
+const deposit = (patch: Partial<SavingsDeposit> = {}): SavingsDeposit => ({
+  id: 'd1',
+  place: 'Commercial Bank',
+  amount: 100_000,
+  annualRate: 12,
+  termLength: 1,
+  termUnit: 'months',
+  startDate: '2026-01-01',
+  autoRenew: false,
+  ...patch,
+});
+
+describe('ticketBalance', () => {
+  it('adds simple interest per day', () => {
+    // 365,000 × 10% ÷ 365 = 100 a day.
+    const balance = ticketBalance(ticket(), '2026-01-11');
+    expect(balance.dailyInterest).toBe(100);
+    expect(balance.interestDue).toBe(1_000);
+    expect(balance.payable).toBe(366_000);
+  });
+
+  it('owes nothing extra on the start day and before it', () => {
+    expect(ticketBalance(ticket(), '2026-01-01').payable).toBe(365_000);
+    expect(ticketBalance(ticket(), '2025-12-01').interestDue).toBe(0);
+  });
+
+  it('puts a part payment on interest first, then principal', () => {
+    const balance = ticketBalance(
+      ticket({ payments: [{ id: 'p', date: '2026-01-11', amount: 101_000 }] }),
+      '2026-01-21',
+    );
+    // Day 10: 1,000 interest paid, 100,000 off principal → 265,000 left.
+    expect(balance.principal).toBe(265_000);
+    expect(balance.interestDue).toBeCloseTo(265_000 * 0.1 * (10 / 365), 2);
+    expect(balance.interestToDate).toBeCloseTo(1_000 + 265_000 * 0.1 * (10 / 365), 2);
+    expect(balance.paid).toBe(101_000);
+  });
+
+  it('a payment smaller than the interest leaves the principal alone', () => {
+    const balance = ticketBalance(
+      ticket({ payments: [{ id: 'p', date: '2026-01-11', amount: 400 }] }),
+      '2026-01-11',
+    );
+    expect(balance.principal).toBe(365_000);
+    expect(balance.interestDue).toBe(600);
+  });
+
+  it('is cleared once the payable is paid, and stops accruing', () => {
+    const t = ticket({ payments: [{ id: 'p', date: '2026-01-11', amount: 366_000 }] });
+    expect(ticketBalance(t, '2026-06-01')).toMatchObject({ payable: 0, cleared: true });
+  });
+
+  it('ignores payments after the date asked about', () => {
+    const t = ticket({ payments: [{ id: 'p', date: '2026-02-01', amount: 100_000 }] });
+    expect(ticketBalance(t, '2026-01-11').payable).toBe(366_000);
+  });
+
+  it('totals across tickets', () => {
+    const totals = loanTotals(
+      [ticket(), ticket({ id: 't2', principal: 730_000, annualRate: 5 })],
+      '2026-01-11',
+    );
+    expect(totals.dailyInterest).toBe(200);
+    expect(totals.payable).toBe(365_000 + 730_000 + 2_000);
+    expect(totals.open).toBe(2);
+  });
+});
+
+describe('depositPosition', () => {
+  it('earns one month at rate ÷ 12 and stops at maturity when not renewing', () => {
+    expect(depositPosition(deposit(), '2026-02-01')).toMatchObject({
+      maturityDate: '2026-02-01',
+      maturityValue: 101_000,
+      value: 101_000,
+      matured: true,
+    });
+    expect(depositPosition(deposit(), '2026-05-01').value).toBe(101_000);
+  });
+
+  it('builds interest day by day inside the term', () => {
+    // 100-day term at 7.3%: 100,000 × 7.3% × 100 ÷ 365 = 2,000, i.e. 20 a day.
+    const d = deposit({ termLength: 100, termUnit: 'days', annualRate: 7.3 });
+    const position = depositPosition(d, '2026-01-26');
+    expect(position.interestEarned).toBe(500);
+    expect(position.dailyInterest).toBe(20);
+    expect(position.maturityDate).toBe('2026-04-11');
+    expect(position.maturityValue).toBe(102_000);
+  });
+
+  it('rolls interest into the next term when it renews', () => {
+    const d = deposit({ autoRenew: true });
+    const position = depositPosition(d, '2026-03-01');
+    expect(position.value).toBe(102_010);
+    expect(position.maturityDate).toBe('2026-04-01');
+    expect(position.maturityValue).toBeCloseTo(102_010 * 1.01, 2);
+  });
+
+  it('counts nothing before start or after withdrawal', () => {
+    expect(depositPosition(deposit(), '2025-12-31').value).toBe(0);
+    expect(depositPosition(deposit({ withdrawnDate: '2026-02-01' }), '2026-02-01').value).toBe(0);
+  });
+
+  it('totals by place', () => {
+    const totals = savingsTotals(
+      [
+        deposit(),
+        deposit({ id: 'd2', place: 'Home bank', amount: 300_000 }),
+        deposit({ id: 'd3', place: 'Commercial Bank', amount: 400_000 }),
+      ],
+      '2026-02-01',
+    );
+    expect(totals.principal).toBe(800_000);
+    expect(totals.value).toBe(808_000);
+    expect(totals.byPlace[0]).toEqual({
+      place: 'Commercial Bank',
+      principal: 500_000,
+      value: 505_000,
+      interest: 5_000,
+    });
+  });
+});
+
+describe('plan', () => {
+  it('adds calendar months and keeps the month end', () => {
+    expect(addMonths('2026-01-31', 1)).toBe('2026-02-28');
+    expect(addMonths('2026-11-15', 2)).toBe('2027-01-15');
+  });
+
+  it('counts monthly savings put in', () => {
+    expect(contributionMonths('2026-01-10', '2026-02-09')).toBe(0);
+    expect(contributionMonths('2026-01-10', '2026-02-10')).toBe(1);
+    expect(contributionMonths('2026-01-10', '2026-04-15')).toBe(3);
+  });
+
+  it('clears tickets near maturity first, then the highest rate', () => {
+    const order = clearOrder(
+      [
+        ticket({ id: 'low', ticketNumber: 'LOW', annualRate: 8 }),
+        ticket({ id: 'high', ticketNumber: 'HIGH', annualRate: 14 }),
+        ticket({ id: 'soon', ticketNumber: 'SOON', annualRate: 6, maturityDate: '2026-01-20' }),
+      ],
+      '2026-01-11',
+    );
+    expect(order.map((item) => item.ticket.id)).toEqual(['soon', 'high', 'low']);
+    expect(order[0].reason).toBe('Matures in 9 days');
+  });
+
+  it('finds the day savings and monthly saving clear each ticket', () => {
+    const tickets = [
+      ticket({ id: 'a', ticketNumber: 'A', principal: 100_000, annualRate: 0 }),
+      ticket({ id: 'b', ticketNumber: 'B', principal: 200_000, annualRate: 0 }),
+    ];
+    const savings = [deposit({ amount: 50_000, annualRate: 0 })];
+    const plan = payoffPlan(tickets, savings, { monthlySaving: 50_000 }, '2026-01-01');
+    // Pool: 50k now, +50k each month → 100k on 1 Feb clears A, 300k on 1 Jun clears B.
+    expect(plan.steps.map((step) => [step.ticketNumber, step.clearDate])).toEqual([
+      ['A', '2026-02-01'],
+      ['B', '2026-06-01'],
+    ]);
+    expect(plan.clearAllDate).toBe('2026-06-01');
+  });
+
+  it('says when savings never catch up', () => {
+    const plan = payoffPlan([ticket()], [], { monthlySaving: 0 }, '2026-01-01', 60);
+    expect(plan.clearAllDate).toBeNull();
+    expect(plan.steps[0].clearDate).toBeNull();
+  });
+
+  it('works out the monthly saving needed for a target date', () => {
+    const tickets = [ticket({ principal: 300_000, annualRate: 0 })];
+    expect(monthlyNeeded(tickets, [], '2026-01-01', '2026-04-01')).toBe(100_000);
+    expect(monthlyNeeded(tickets, [deposit({ amount: 400_000 })], '2026-01-01', '2026-04-01')).toBe(
+      0,
+    );
+  });
+
+  it('forecasts month by month', () => {
+    const points = forecast([ticket()], [], { monthlySaving: 10_000 }, '2026-01-01', 2);
+    expect(points.map((point) => point.date)).toEqual(['2026-01-01', '2026-02-01', '2026-03-01']);
+    expect(points[1].payable).toBe(365_000 + 3_100);
+    expect(points[2].savings).toBe(20_000);
+  });
+
+  it('warns about maturity, the interest race and deposits that can clear a ticket', () => {
+    const list = indications(
+      [ticket({ principal: 100_000, maturityDate: '2026-01-20' })],
+      [deposit({ amount: 150_000, startDate: '2025-12-20', annualRate: 1 })],
+      { monthlySaving: 0 },
+      '2026-01-11',
+    );
+    const ids = list.map((item) => item.id);
+    expect(ids).toContain('near-t1');
+    expect(ids).toContain('interest-race');
+    expect(list.find((item) => item.id === 'interest-race')?.tone).toBe('warn');
+    expect(ids).toContain('deposit-d1');
+    expect(list.find((item) => item.id === 'cover')?.tone).toBe('good');
+  });
+});

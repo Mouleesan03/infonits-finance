@@ -1,0 +1,994 @@
+'use client';
+
+import { useMemo, useState } from 'react';
+import {
+  CalendarClock,
+  Check,
+  CircleCheck,
+  Coins,
+  HandCoins,
+  Info,
+  Landmark,
+  Pencil,
+  PiggyBank,
+  Plus,
+  Target,
+  Trash2,
+  TriangleAlert,
+  Undo2,
+} from 'lucide-react';
+import { formatCompactMoney, formatDate, formatMoney } from '@/lib/format';
+import {
+  daysBetween,
+  depositPosition,
+  forecast,
+  indications,
+  loanTotals,
+  monthlyNeeded,
+  payoffPlan,
+  savingsTotals,
+  ticketBalance,
+  type GoldLoanTicket,
+  type GoldPlan,
+  type Indication,
+  type SavingsDeposit,
+  type TermUnit,
+} from '@/lib/gold-loan';
+import { FormModal } from './ui/form-modal';
+import { ConfirmDialog } from './ui/confirm-dialog';
+
+const DEFAULT_BANK = 'Commercial Bank';
+const placeOptions = ['Commercial Bank', 'Home bank', 'Digital app'];
+const termOptions = [
+  { value: '1-months', label: '1 month' },
+  { value: '3-months', label: '3 months' },
+  { value: '100-days', label: '100 days' },
+  { value: '6-months', label: '6 months' },
+  { value: '12-months', label: '12 months' },
+  { value: 'custom', label: 'Custom days' },
+];
+
+const termLabel = (deposit: SavingsDeposit) =>
+  deposit.termUnit === 'months'
+    ? `${deposit.termLength} month${deposit.termLength === 1 ? '' : 's'}`
+    : `${deposit.termLength} days`;
+
+const toneIcon = (tone: Indication['tone']) =>
+  tone === 'bad' || tone === 'warn' ? (
+    <TriangleAlert size={15} />
+  ) : tone === 'good' ? (
+    <CircleCheck size={15} />
+  ) : (
+    <Info size={15} />
+  );
+
+type TicketDraft = {
+  id?: string;
+  ticketNumber: string;
+  bank: string;
+  principal: string;
+  annualRate: string;
+  startDate: string;
+  maturityDate: string;
+  notes: string;
+};
+
+type DepositDraft = {
+  id?: string;
+  place: string;
+  placeOther: string;
+  amount: string;
+  annualRate: string;
+  term: string;
+  customDays: string;
+  startDate: string;
+  autoRenew: boolean;
+  notes: string;
+};
+
+type PaymentDraft = { ticketId: string; date: string; amount: string };
+
+const newId = () => crypto.randomUUID();
+
+export function GoldLoanBoard({
+  tickets,
+  deposits,
+  plan,
+  today,
+  onTicketsChange,
+  onDepositsChange,
+  onPlanChange,
+}: {
+  tickets: GoldLoanTicket[];
+  deposits: SavingsDeposit[];
+  plan: GoldPlan;
+  today: string;
+  onTicketsChange: (value: GoldLoanTicket[]) => void;
+  onDepositsChange: (value: SavingsDeposit[]) => void;
+  onPlanChange: (value: GoldPlan) => void;
+}) {
+  const [onDate, setOnDate] = useState(today);
+  const [ticketDraft, setTicketDraft] = useState<TicketDraft | null>(null);
+  const [depositDraft, setDepositDraft] = useState<DepositDraft | null>(null);
+  const [paymentDraft, setPaymentDraft] = useState<PaymentDraft | null>(null);
+  const [removing, setRemoving] = useState<{ kind: 'ticket' | 'deposit'; id: string } | null>(null);
+  const date = onDate || today;
+
+  const loans = loanTotals(tickets, today);
+  const loansOn = loanTotals(tickets, date);
+  const savings = savingsTotals(deposits, today);
+  const savingsOn = savingsTotals(deposits, date);
+  const cover = loans.payable > 0 ? Math.min(1, savings.value / loans.payable) : 1;
+
+  const { steps, clearAllDate, points, signals, needed } = useMemo(() => {
+    const result = payoffPlan(tickets, deposits, plan, today);
+    return {
+      ...result,
+      points: forecast(tickets, deposits, plan, today, 12),
+      signals: indications(tickets, deposits, plan, today),
+      needed:
+        plan.targetDate && plan.targetDate > today
+          ? monthlyNeeded(tickets, deposits, today, plan.targetDate)
+          : null,
+    };
+  }, [tickets, deposits, plan, today]);
+  const chartMax = Math.max(1, ...points.flatMap((point) => [point.payable, point.savings]));
+  const monthlyGap =
+    needed !== null
+      ? needed - Math.max(0, plan.monthlySaving)
+      : (loans.dailyInterest - savings.dailyInterest) * 30;
+  const ticketById = new Map(tickets.map((ticket) => [ticket.id, ticket]));
+
+  function saveTicket(event: React.FormEvent) {
+    event.preventDefault();
+    if (!ticketDraft) return;
+    const principal = Number(ticketDraft.principal);
+    const annualRate = Number(ticketDraft.annualRate);
+    if (!ticketDraft.ticketNumber.trim() || !(principal > 0) || !(annualRate >= 0)) return;
+    const fields = {
+      ticketNumber: ticketDraft.ticketNumber.trim(),
+      bank: ticketDraft.bank.trim() || DEFAULT_BANK,
+      principal,
+      annualRate,
+      startDate: ticketDraft.startDate || today,
+      maturityDate: ticketDraft.maturityDate || undefined,
+      notes: ticketDraft.notes.trim() || undefined,
+    };
+    onTicketsChange(
+      ticketDraft.id
+        ? tickets.map((ticket) =>
+            ticket.id === ticketDraft.id ? { ...ticket, ...fields } : ticket,
+          )
+        : [...tickets, { id: newId(), payments: [], ...fields }],
+    );
+    setTicketDraft(null);
+  }
+
+  function saveDeposit(event: React.FormEvent) {
+    event.preventDefault();
+    if (!depositDraft) return;
+    const amount = Number(depositDraft.amount);
+    const annualRate = Number(depositDraft.annualRate);
+    const [length, unit] =
+      depositDraft.term === 'custom'
+        ? [Number(depositDraft.customDays), 'days']
+        : depositDraft.term.split('-');
+    const termLength = Number(length);
+    if (!(amount > 0) || !(annualRate >= 0) || !(termLength > 0)) return;
+    const place =
+      depositDraft.place === 'Other' ? depositDraft.placeOther.trim() : depositDraft.place;
+    const fields = {
+      place: place || 'Other',
+      amount,
+      annualRate,
+      termLength,
+      termUnit: unit as TermUnit,
+      startDate: depositDraft.startDate || today,
+      autoRenew: depositDraft.autoRenew,
+      notes: depositDraft.notes.trim() || undefined,
+    };
+    onDepositsChange(
+      depositDraft.id
+        ? deposits.map((item) => (item.id === depositDraft.id ? { ...item, ...fields } : item))
+        : [...deposits, { id: newId(), ...fields }],
+    );
+    setDepositDraft(null);
+  }
+
+  function savePayment(event: React.FormEvent) {
+    event.preventDefault();
+    if (!paymentDraft) return;
+    const amount = Number(paymentDraft.amount);
+    if (!(amount > 0)) return;
+    onTicketsChange(
+      tickets.map((ticket) =>
+        ticket.id === paymentDraft.ticketId
+          ? {
+              ...ticket,
+              payments: [
+                ...(ticket.payments ?? []),
+                { id: newId(), date: paymentDraft.date || today, amount },
+              ],
+            }
+          : ticket,
+      ),
+    );
+    setPaymentDraft(null);
+  }
+
+  function editDeposit(deposit: SavingsDeposit) {
+    const preset = `${deposit.termLength}-${deposit.termUnit}`;
+    const known = termOptions.some((option) => option.value === preset);
+    setDepositDraft({
+      id: deposit.id,
+      place: placeOptions.includes(deposit.place) ? deposit.place : 'Other',
+      placeOther: placeOptions.includes(deposit.place) ? '' : deposit.place,
+      amount: String(deposit.amount),
+      annualRate: String(deposit.annualRate),
+      term: known ? preset : 'custom',
+      customDays: known
+        ? ''
+        : String(
+            deposit.termUnit === 'days'
+              ? deposit.termLength
+              : daysBetween(
+                  deposit.startDate,
+                  depositPosition(deposit, deposit.startDate).maturityDate,
+                ),
+          ),
+      startDate: deposit.startDate,
+      autoRenew: deposit.autoRenew,
+      notes: deposit.notes ?? '',
+    });
+  }
+
+  const paymentTicket = paymentDraft ? ticketById.get(paymentDraft.ticketId) : undefined;
+  const paymentPayable = paymentTicket
+    ? ticketBalance(paymentTicket, paymentDraft?.date || today).payable
+    : 0;
+
+  return (
+    <section className="gl-board" aria-labelledby="gl-title">
+      <header className="gl-head">
+        <div>
+          <h2 id="gl-title">Gold loan & savings</h2>
+          <p>Loan tickets, savings deposits and the plan to clear the tickets.</p>
+        </div>
+        <div className="gl-head-actions">
+          <button
+            type="button"
+            className="button button-outline button-sm"
+            onClick={() =>
+              setDepositDraft({
+                place: DEFAULT_BANK,
+                placeOther: '',
+                amount: '',
+                annualRate: '',
+                term: '1-months',
+                customDays: '',
+                startDate: today,
+                autoRenew: true,
+                notes: '',
+              })
+            }
+          >
+            <PiggyBank size={15} />
+            Add deposit
+          </button>
+          <button
+            type="button"
+            className="button button-primary button-sm"
+            onClick={() =>
+              setTicketDraft({
+                ticketNumber: '',
+                bank: DEFAULT_BANK,
+                principal: '',
+                annualRate: '',
+                startDate: today,
+                maturityDate: '',
+                notes: '',
+              })
+            }
+          >
+            <Plus size={15} />
+            Add ticket
+          </button>
+        </div>
+      </header>
+
+      <div className="gl-kpis">
+        <article className="gl-kpi is-loan">
+          <span>Loan payable today</span>
+          <strong title={formatMoney(loans.payable)}>{formatMoney(loans.payable)}</strong>
+          <small>
+            {formatCompactMoney(loans.principal)} principal +{' '}
+            {formatCompactMoney(loans.interestDue)} interest
+          </small>
+        </article>
+        <article className="gl-kpi is-interest">
+          <span>Interest per day</span>
+          <strong>{formatMoney(loans.dailyInterest)}</strong>
+          <small>About {formatCompactMoney(loans.dailyInterest * 30)} a month</small>
+        </article>
+        <article className="gl-kpi is-saving">
+          <span>Savings today</span>
+          <strong title={formatMoney(savings.value)}>{formatMoney(savings.value)}</strong>
+          <small>
+            {formatCompactMoney(savings.interestEarned)} interest earned ·{' '}
+            {formatMoney(savings.dailyInterest)} a day
+          </small>
+        </article>
+        <article className="gl-kpi is-cover">
+          <span>Savings cover the loans</span>
+          <strong>{Math.round(cover * 100)}%</strong>
+          <div className="gl-meter" aria-hidden="true">
+            <i style={{ width: `${cover * 100}%` }} />
+          </div>
+          <small>
+            {loans.open === 0
+              ? 'No open tickets'
+              : clearAllDate
+                ? `All clear by ${formatDate(clearAllDate)}`
+                : 'Not within 5 years at this pace'}
+          </small>
+        </article>
+      </div>
+
+      {signals.length > 0 && (
+        <ul className="gl-signals" aria-label="Indications">
+          {signals.map((signal) => (
+            <li key={signal.id} className={`is-${signal.tone}`}>
+              {toneIcon(signal.tone)}
+              <span>{signal.text}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <article className="fin-card gl-card">
+        <header>
+          <div className="gl-card-title">
+            <span className="fin-icon">
+              <Coins size={16} />
+            </span>
+            <div>
+              <h2>Loan tickets</h2>
+              <p>Simple interest per day: principal × rate ÷ 365 × days.</p>
+            </div>
+          </div>
+          <label className="gl-date">
+            <span>Payable on</span>
+            <input
+              type="date"
+              value={onDate}
+              min={today}
+              onChange={(event) => setOnDate(event.target.value)}
+            />
+          </label>
+        </header>
+        {tickets.length === 0 ? (
+          <p className="gl-empty">No tickets yet. Add each gold loan ticket from the bank.</p>
+        ) : (
+          <ul className="gl-list">
+            {tickets.map((ticket) => {
+              const now = ticketBalance(ticket, today);
+              const then = ticketBalance(ticket, date);
+              const daysLeft = ticket.maturityDate ? daysBetween(today, ticket.maturityDate) : null;
+              return (
+                <li key={ticket.id} className={now.cleared ? 'is-cleared' : ''}>
+                  <div className="gl-item-head">
+                    <div>
+                      <strong>#{ticket.ticketNumber}</strong>
+                      <span>
+                        {ticket.bank} · {ticket.annualRate}% · from {formatDate(ticket.startDate)}
+                      </span>
+                    </div>
+                    {now.cleared ? (
+                      <em className="gl-tag is-good">Cleared</em>
+                    ) : daysLeft !== null ? (
+                      <em
+                        className={`gl-tag ${daysLeft < 0 ? 'is-bad' : daysLeft <= 30 ? 'is-warn' : ''}`}
+                      >
+                        {daysLeft < 0 ? `${-daysLeft}d overdue` : `Matures in ${daysLeft}d`}
+                      </em>
+                    ) : null}
+                  </div>
+                  <dl className="gl-figures">
+                    <div>
+                      <dt>Principal</dt>
+                      <dd>{formatMoney(now.principal)}</dd>
+                    </div>
+                    <div>
+                      <dt>Interest so far</dt>
+                      <dd>{formatMoney(now.interestDue)}</dd>
+                    </div>
+                    <div>
+                      <dt>Per day</dt>
+                      <dd>{formatMoney(now.dailyInterest)}</dd>
+                    </div>
+                    <div>
+                      <dt>Payable today</dt>
+                      <dd className="is-strong">{formatMoney(now.payable)}</dd>
+                    </div>
+                    {date !== today && (
+                      <div>
+                        <dt>On {formatDate(date)}</dt>
+                        <dd className="is-strong">{formatMoney(then.payable)}</dd>
+                      </div>
+                    )}
+                    {now.paid > 0 && (
+                      <div>
+                        <dt>Paid so far</dt>
+                        <dd>{formatMoney(now.paid)}</dd>
+                      </div>
+                    )}
+                  </dl>
+                  {ticket.notes && <p className="gl-note">{ticket.notes}</p>}
+                  <div className="gl-actions">
+                    {!now.cleared && (
+                      <button
+                        type="button"
+                        className="button button-outline button-sm"
+                        onClick={() =>
+                          setPaymentDraft({ ticketId: ticket.id, date: today, amount: '' })
+                        }
+                      >
+                        <HandCoins size={14} />
+                        Pay
+                      </button>
+                    )}
+                    {(ticket.payments ?? []).length > 0 && (
+                      <button
+                        type="button"
+                        className="button button-ghost button-sm"
+                        title="Undo the last payment"
+                        onClick={() =>
+                          onTicketsChange(
+                            tickets.map((item) =>
+                              item.id === ticket.id
+                                ? { ...item, payments: item.payments.slice(0, -1) }
+                                : item,
+                            ),
+                          )
+                        }
+                      >
+                        <Undo2 size={14} />
+                        Undo payment
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="icon-button"
+                      aria-label={`Edit ticket ${ticket.ticketNumber}`}
+                      onClick={() =>
+                        setTicketDraft({
+                          id: ticket.id,
+                          ticketNumber: ticket.ticketNumber,
+                          bank: ticket.bank,
+                          principal: String(ticket.principal),
+                          annualRate: String(ticket.annualRate),
+                          startDate: ticket.startDate,
+                          maturityDate: ticket.maturityDate ?? '',
+                          notes: ticket.notes ?? '',
+                        })
+                      }
+                    >
+                      <Pencil size={15} />
+                    </button>
+                    <button
+                      type="button"
+                      className="icon-button"
+                      aria-label={`Delete ticket ${ticket.ticketNumber}`}
+                      onClick={() => setRemoving({ kind: 'ticket', id: ticket.id })}
+                    >
+                      <Trash2 size={15} />
+                    </button>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        {tickets.length > 0 && (
+          <footer className="gl-total">
+            <span>
+              {loans.open} open · {formatMoney(loans.dailyInterest)} a day
+            </span>
+            <strong>
+              {date === today
+                ? `Total payable ${formatMoney(loans.payable)}`
+                : `Total on ${formatDate(date)}: ${formatMoney(loansOn.payable)}`}
+            </strong>
+          </footer>
+        )}
+      </article>
+
+      <article className="fin-card gl-card">
+        <header>
+          <div className="gl-card-title">
+            <span className="fin-icon">
+              <PiggyBank size={16} />
+            </span>
+            <div>
+              <h2>Savings deposits</h2>
+              <p>Money put aside to clear the tickets.</p>
+            </div>
+          </div>
+        </header>
+        {savings.byPlace.length > 0 && (
+          <div className="gl-places">
+            {savings.byPlace.map((place) => (
+              <span key={place.place}>
+                <Landmark size={13} />
+                {place.place}
+                <b title={formatMoney(place.value)}>{formatCompactMoney(place.value)}</b>
+              </span>
+            ))}
+          </div>
+        )}
+        {deposits.length === 0 ? (
+          <p className="gl-empty">No deposits yet. Add each piece, like 1 lakh or 3 lakhs.</p>
+        ) : (
+          <ul className="gl-list">
+            {deposits.map((deposit) => {
+              const position = depositPosition(deposit, today);
+              const withdrawn = Boolean(deposit.withdrawnDate);
+              return (
+                <li key={deposit.id} className={withdrawn ? 'is-cleared' : ''}>
+                  <div className="gl-item-head">
+                    <div>
+                      <strong>{formatMoney(deposit.amount)}</strong>
+                      <span>
+                        {deposit.place} · {deposit.annualRate}% · {termLabel(deposit)}
+                        {deposit.autoRenew ? ' · renews' : ''}
+                      </span>
+                    </div>
+                    {withdrawn ? (
+                      <em className="gl-tag">Withdrawn {formatDate(deposit.withdrawnDate)}</em>
+                    ) : position.matured ? (
+                      <em className="gl-tag is-good">Matured</em>
+                    ) : (
+                      <em className="gl-tag">
+                        <CalendarClock size={12} />
+                        {formatDate(position.maturityDate)}
+                      </em>
+                    )}
+                  </div>
+                  <dl className="gl-figures">
+                    <div>
+                      <dt>Interest earned</dt>
+                      <dd>{formatMoney(position.interestEarned)}</dd>
+                    </div>
+                    <div>
+                      <dt>Value today</dt>
+                      <dd>{formatMoney(withdrawn ? 0 : position.value)}</dd>
+                    </div>
+                    <div>
+                      <dt>At maturity</dt>
+                      <dd className="is-strong">{formatMoney(position.maturityValue)}</dd>
+                    </div>
+                    <div>
+                      <dt>Started</dt>
+                      <dd>{formatDate(deposit.startDate)}</dd>
+                    </div>
+                  </dl>
+                  {deposit.notes && <p className="gl-note">{deposit.notes}</p>}
+                  <div className="gl-actions">
+                    <button
+                      type="button"
+                      className="button button-ghost button-sm"
+                      onClick={() =>
+                        onDepositsChange(
+                          deposits.map((item) =>
+                            item.id === deposit.id
+                              ? { ...item, withdrawnDate: withdrawn ? undefined : today }
+                              : item,
+                          ),
+                        )
+                      }
+                    >
+                      {withdrawn ? <Undo2 size={14} /> : <Check size={14} />}
+                      {withdrawn ? 'Undo withdraw' : 'Withdrawn'}
+                    </button>
+                    <button
+                      type="button"
+                      className="icon-button"
+                      aria-label={`Edit deposit at ${deposit.place}`}
+                      onClick={() => editDeposit(deposit)}
+                    >
+                      <Pencil size={15} />
+                    </button>
+                    <button
+                      type="button"
+                      className="icon-button"
+                      aria-label={`Delete deposit at ${deposit.place}`}
+                      onClick={() => setRemoving({ kind: 'deposit', id: deposit.id })}
+                    >
+                      <Trash2 size={15} />
+                    </button>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        {deposits.length > 0 && (
+          <footer className="gl-total">
+            <span>{formatCompactMoney(savings.principal)} put in</span>
+            <strong>
+              {date === today
+                ? `Total ${formatMoney(savings.value)}`
+                : `On ${formatDate(date)}: ${formatMoney(savingsOn.value)}`}
+            </strong>
+          </footer>
+        )}
+      </article>
+
+      <article className="fin-card gl-card">
+        <header>
+          <div className="gl-card-title">
+            <span className="fin-icon">
+              <Target size={16} />
+            </span>
+            <div>
+              <h2>Payoff plan</h2>
+              <p>Estimate: savings with interest plus the monthly saving, against the tickets.</p>
+            </div>
+          </div>
+        </header>
+        <div className="gl-plan-inputs">
+          <label>
+            <span>Monthly saving (LKR)</span>
+            <input
+              type="number"
+              min="0"
+              step="1000"
+              inputMode="decimal"
+              value={plan.monthlySaving || ''}
+              placeholder="0"
+              onChange={(event) =>
+                onPlanChange({ ...plan, monthlySaving: Math.max(0, Number(event.target.value)) })
+              }
+            />
+          </label>
+          <label>
+            <span>Clear everything by</span>
+            <input
+              type="date"
+              min={today}
+              value={plan.targetDate ?? ''}
+              onChange={(event) =>
+                onPlanChange({ ...plan, targetDate: event.target.value || undefined })
+              }
+            />
+          </label>
+          <div className={`gl-gap ${monthlyGap > 0 ? 'is-bad' : 'is-good'}`}>
+            <span>{needed !== null ? 'Monthly gap to target' : 'Monthly interest gap'}</span>
+            <strong>{monthlyGap > 0 ? formatMoney(monthlyGap) : 'None'}</strong>
+            <small>
+              {needed !== null
+                ? `Need ${formatCompactMoney(needed)} a month`
+                : 'Loan interest minus savings interest'}
+            </small>
+          </div>
+        </div>
+
+        {steps.length > 0 && (
+          <ol className="gl-steps">
+            {steps.map((step, index) => (
+              <li key={step.ticketId}>
+                <b>{index + 1}</b>
+                <div>
+                  <strong>Ticket #{step.ticketNumber}</strong>
+                  <span>{step.reason}</span>
+                </div>
+                <em>
+                  {step.clearDate
+                    ? `${formatDate(step.clearDate)} · ${formatCompactMoney(step.payableThen ?? 0)}`
+                    : 'Not yet in reach'}
+                </em>
+              </li>
+            ))}
+          </ol>
+        )}
+
+        {(tickets.length > 0 || deposits.length > 0) && (
+          <figure className="gl-chart">
+            <figcaption>
+              <span>
+                <i className="is-loan" /> Loan payable (if not paid)
+              </span>
+              <span>
+                <i className="is-saving" /> Savings + monthly saving
+              </span>
+            </figcaption>
+            <div
+              className="gl-bars"
+              role="img"
+              aria-label="Loan payable against savings, next 12 months"
+            >
+              {points.map((point) => (
+                <div
+                  key={point.date}
+                  className="gl-bar"
+                  title={`${formatDate(point.date)}: loan ${formatMoney(point.payable)}, savings ${formatMoney(point.savings)}`}
+                >
+                  <div className="gl-bar-pair">
+                    <i
+                      className="is-loan"
+                      style={{ height: `${(point.payable / chartMax) * 100}%` }}
+                    />
+                    <i
+                      className="is-saving"
+                      style={{ height: `${(point.savings / chartMax) * 100}%` }}
+                    />
+                  </div>
+                  <span>
+                    {new Date(`${point.date}T00:00:00Z`).toLocaleDateString('en-GB', {
+                      month: 'short',
+                      timeZone: 'UTC',
+                    })}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </figure>
+        )}
+      </article>
+
+      {ticketDraft && (
+        <FormModal
+          title={ticketDraft.id ? 'Edit loan ticket' : 'Add loan ticket'}
+          subtitle="Interest is worked out every day from the start date."
+          icon={<Coins size={19} />}
+          onClose={() => setTicketDraft(null)}
+        >
+          <form className="office-form gl-form" onSubmit={saveTicket}>
+            <label>
+              <span>Ticket number *</span>
+              <input
+                required
+                value={ticketDraft.ticketNumber}
+                onChange={(e) => setTicketDraft({ ...ticketDraft, ticketNumber: e.target.value })}
+              />
+            </label>
+            <label>
+              <span>Bank</span>
+              <input
+                value={ticketDraft.bank}
+                onChange={(e) => setTicketDraft({ ...ticketDraft, bank: e.target.value })}
+              />
+            </label>
+            <label>
+              <span>Amount (LKR) *</span>
+              <input
+                required
+                type="number"
+                min="1"
+                step="0.01"
+                inputMode="decimal"
+                value={ticketDraft.principal}
+                onChange={(e) => setTicketDraft({ ...ticketDraft, principal: e.target.value })}
+              />
+            </label>
+            <label>
+              <span>Interest rate % a year *</span>
+              <input
+                required
+                type="number"
+                min="0"
+                step="0.01"
+                inputMode="decimal"
+                value={ticketDraft.annualRate}
+                onChange={(e) => setTicketDraft({ ...ticketDraft, annualRate: e.target.value })}
+              />
+            </label>
+            <label>
+              <span>Start date</span>
+              <input
+                type="date"
+                value={ticketDraft.startDate}
+                onChange={(e) => setTicketDraft({ ...ticketDraft, startDate: e.target.value })}
+              />
+            </label>
+            <label>
+              <span>Maturity date</span>
+              <input
+                type="date"
+                value={ticketDraft.maturityDate}
+                onChange={(e) => setTicketDraft({ ...ticketDraft, maturityDate: e.target.value })}
+              />
+            </label>
+            <label className="wide">
+              <span>Notes</span>
+              <input
+                value={ticketDraft.notes}
+                onChange={(e) => setTicketDraft({ ...ticketDraft, notes: e.target.value })}
+              />
+            </label>
+            <button className="button button-primary" type="submit">
+              <Check size={16} />
+              Save ticket
+            </button>
+          </form>
+        </FormModal>
+      )}
+
+      {depositDraft && (
+        <FormModal
+          title={depositDraft.id ? 'Edit savings deposit' : 'Add savings deposit'}
+          subtitle="Each piece of savings, with its rate and term."
+          icon={<PiggyBank size={19} />}
+          onClose={() => setDepositDraft(null)}
+        >
+          <form className="office-form gl-form" onSubmit={saveDeposit}>
+            <label>
+              <span>Held at</span>
+              <select
+                value={depositDraft.place}
+                onChange={(e) => setDepositDraft({ ...depositDraft, place: e.target.value })}
+              >
+                {[...placeOptions, 'Other'].map((option) => (
+                  <option key={option}>{option}</option>
+                ))}
+              </select>
+            </label>
+            {depositDraft.place === 'Other' && (
+              <label>
+                <span>Name of place *</span>
+                <input
+                  required
+                  value={depositDraft.placeOther}
+                  onChange={(e) => setDepositDraft({ ...depositDraft, placeOther: e.target.value })}
+                />
+              </label>
+            )}
+            <label>
+              <span>Amount (LKR) *</span>
+              <input
+                required
+                type="number"
+                min="1"
+                step="0.01"
+                inputMode="decimal"
+                value={depositDraft.amount}
+                onChange={(e) => setDepositDraft({ ...depositDraft, amount: e.target.value })}
+              />
+            </label>
+            <label>
+              <span>Interest rate % a year *</span>
+              <input
+                required
+                type="number"
+                min="0"
+                step="0.01"
+                inputMode="decimal"
+                value={depositDraft.annualRate}
+                onChange={(e) => setDepositDraft({ ...depositDraft, annualRate: e.target.value })}
+              />
+            </label>
+            <label>
+              <span>Term</span>
+              <select
+                value={depositDraft.term}
+                onChange={(e) => setDepositDraft({ ...depositDraft, term: e.target.value })}
+              >
+                {termOptions.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {depositDraft.term === 'custom' && (
+              <label>
+                <span>Days *</span>
+                <input
+                  required
+                  type="number"
+                  min="1"
+                  step="1"
+                  value={depositDraft.customDays}
+                  onChange={(e) => setDepositDraft({ ...depositDraft, customDays: e.target.value })}
+                />
+              </label>
+            )}
+            <label>
+              <span>Start date</span>
+              <input
+                type="date"
+                value={depositDraft.startDate}
+                onChange={(e) => setDepositDraft({ ...depositDraft, startDate: e.target.value })}
+              />
+            </label>
+            <label className="gl-check">
+              <input
+                type="checkbox"
+                checked={depositDraft.autoRenew}
+                onChange={(e) => setDepositDraft({ ...depositDraft, autoRenew: e.target.checked })}
+              />
+              <span>Renews automatically with the interest</span>
+            </label>
+            <label className="wide">
+              <span>Notes</span>
+              <input
+                value={depositDraft.notes}
+                onChange={(e) => setDepositDraft({ ...depositDraft, notes: e.target.value })}
+              />
+            </label>
+            <button className="button button-primary" type="submit">
+              <Check size={16} />
+              Save deposit
+            </button>
+          </form>
+        </FormModal>
+      )}
+
+      {paymentDraft && paymentTicket && (
+        <FormModal
+          title={`Pay ticket #${paymentTicket.ticketNumber}`}
+          subtitle="A payment settles interest first, then the principal."
+          icon={<HandCoins size={19} />}
+          onClose={() => setPaymentDraft(null)}
+        >
+          <form className="office-form gl-form" onSubmit={savePayment}>
+            <label>
+              <span>Date</span>
+              <input
+                type="date"
+                value={paymentDraft.date}
+                onChange={(e) => setPaymentDraft({ ...paymentDraft, date: e.target.value })}
+              />
+            </label>
+            <label>
+              <span>Amount (LKR) *</span>
+              <input
+                required
+                type="number"
+                min="1"
+                step="0.01"
+                inputMode="decimal"
+                value={paymentDraft.amount}
+                onChange={(e) => setPaymentDraft({ ...paymentDraft, amount: e.target.value })}
+              />
+            </label>
+            <p className="gl-form-hint wide">
+              Payable on {formatDate(paymentDraft.date || today)}:{' '}
+              <b>{formatMoney(paymentPayable)}</b>{' '}
+              <button
+                type="button"
+                className="button button-ghost button-sm"
+                onClick={() => setPaymentDraft({ ...paymentDraft, amount: String(paymentPayable) })}
+              >
+                Pay in full
+              </button>
+            </p>
+            <button className="button button-primary" type="submit">
+              <Check size={16} />
+              Save payment
+            </button>
+          </form>
+        </FormModal>
+      )}
+
+      {removing && (
+        <ConfirmDialog
+          title={removing.kind === 'ticket' ? 'Delete this loan ticket?' : 'Delete this deposit?'}
+          description={
+            removing.kind === 'ticket'
+              ? 'The ticket and its payments are removed from the plan.'
+              : 'The deposit is removed from savings and the plan.'
+          }
+          confirmLabel="Delete"
+          onConfirm={() => {
+            if (removing.kind === 'ticket')
+              onTicketsChange(tickets.filter((item) => item.id !== removing.id));
+            else onDepositsChange(deposits.filter((item) => item.id !== removing.id));
+            setRemoving(null);
+          }}
+          onCancel={() => setRemoving(null)}
+        />
+      )}
+    </section>
+  );
+}

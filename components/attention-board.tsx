@@ -9,6 +9,7 @@ import {
   CheckCircle2,
   DatabaseBackup,
   Globe2,
+  HandCoins,
   ListTodo,
   Receipt,
   RefreshCw,
@@ -20,7 +21,16 @@ import {
 } from 'lucide-react';
 
 export type AttentionKind =
-  'invoice' | 'bill' | 'recurring' | 'website' | 'renewal' | 'ssl' | 'task' | 'event' | 'client';
+  | 'invoice'
+  | 'bill'
+  | 'loan'
+  | 'recurring'
+  | 'website'
+  | 'renewal'
+  | 'ssl'
+  | 'task'
+  | 'event'
+  | 'client';
 
 export type AttentionItem = {
   id: string;
@@ -49,6 +59,7 @@ type Group = 'money' | 'work' | 'websites';
 const kinds: Record<AttentionKind, { Icon: LucideIcon; group: Group; label: string }> = {
   invoice: { Icon: Receipt, group: 'money', label: 'Invoice' },
   bill: { Icon: Wallet, group: 'money', label: 'Payment' },
+  loan: { Icon: HandCoins, group: 'money', label: 'Loan & savings' },
   recurring: { Icon: Repeat2, group: 'money', label: 'Recurring invoice' },
   website: { Icon: Globe2, group: 'websites', label: 'Website' },
   renewal: { Icon: CalendarClock, group: 'websites', label: 'Renewal' },

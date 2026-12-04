@@ -32,6 +32,7 @@ import {
   FilePlus2,
   FileText,
   Globe2,
+  HandCoins,
   Download,
   LayoutDashboard,
   ListTodo,
@@ -121,6 +122,7 @@ import {
   formatShortDate,
 } from '@/lib/format';
 import { PAGE_SIZE, Pagination } from './ui/pagination';
+import { moneyDueWithin, moneyReminders, type MoneySources } from '@/lib/money-reminders';
 
 function WorkspaceModuleLoading() {
   return (
@@ -198,7 +200,7 @@ type LocalRow = {
 };
 type LocalExpense = ExpenseRecord;
 type FxRate = { date: string; base: string; quote: string; rate: number };
-type OfficeOverview = {
+type OfficeOverview = MoneySources & {
   documents: Array<{
     id: string;
     kind: 'Invoice' | 'Quotation';
@@ -405,6 +407,9 @@ function readOfficeOverview(): OfficeOverview {
       events: saved.events ?? [],
       letters: saved.letters ?? [],
       recurringInvoices: saved.recurringInvoices ?? [],
+      goldLoans: saved.goldLoans ?? [],
+      savingsDeposits: saved.savingsDeposits ?? [],
+      personLoans: saved.personLoans ?? [],
     };
   } catch {
     return {
@@ -422,7 +427,7 @@ function readOfficeOverview(): OfficeOverview {
 
 type WorkspaceNotification = {
   id: string;
-  kind: 'invoice' | 'renewal' | 'event' | 'task' | 'client' | 'bill';
+  kind: 'invoice' | 'renewal' | 'event' | 'task' | 'client' | 'bill' | 'money';
   tone: 'urgent' | 'warning' | 'info';
   title: string;
   detail: string;
@@ -438,6 +443,7 @@ const notificationIcons = {
   task: ListTodo,
   client: UsersRound,
   bill: Wallet,
+  money: HandCoins,
 } as const;
 
 /** "Today", "Tomorrow", "In 4 days" or "6 days late", counted from today. */
@@ -1149,10 +1155,27 @@ export function LocalFinance() {
           section: 'expenses',
         };
       });
-    return sortNotifications([...invoiceItems, ...billItems, ...renewalItems, ...eventItems]).slice(
-      0,
-      20,
+    // Gold loan maturity, deposits ready to use and money to settle with people.
+    const moneyItems = moneyDueWithin(moneyReminders(officeOverview, today()), today(), 14).map(
+      (item): WorkspaceNotification => ({
+        id: `money-${item.id}`,
+        kind: 'money',
+        tone: item.tone,
+        title: item.title,
+        detail: `${item.detail} · ${compactMoney(item.amount)}`,
+        when:
+          item.kind === 'deposit' && item.date < today() ? 'Ready' : relativeDueLabel(item.date),
+        sortKey: new Date(`${item.date}T00:00:00`).getTime(),
+        section: 'payments',
+      }),
     );
+    return sortNotifications([
+      ...invoiceItems,
+      ...billItems,
+      ...moneyItems,
+      ...renewalItems,
+      ...eventItems,
+    ]).slice(0, 20);
   }, [
     expenses,
     clients,
@@ -2965,6 +2988,26 @@ function buildAttentionItems(
           section: 'payments',
         };
       }),
+    ...moneyDueWithin(moneyReminders(office, today()), today(), 30).map((item) => {
+      const due = dayOf(item.date);
+      const urgent = item.overdue || item.tone === 'urgent';
+      return {
+        id: `money-${item.id}`,
+        kind: 'loan' as const,
+        title: item.title,
+        detail: `${item.detail} · ${compactMoney(item.amount)}`,
+        date: due,
+        dateLabel: item.overdue
+          ? late(due)
+          : due <= now
+            ? item.kind === 'deposit'
+              ? 'Ready'
+              : 'Today'
+            : `${Math.ceil((due - now) / day)}d left`,
+        urgent,
+        section: 'payments',
+      };
+    }),
     ...office.recurringInvoices
       .filter(
         (schedule) =>
@@ -3331,6 +3374,8 @@ function Dashboard({
     [item.domainDue, item.hostingDue].filter((date) => date && date <= renewalEndKey),
   );
   const lateRenewals = upcomingRenewals.filter((date) => date < todayKey).length;
+  const moneyDue = moneyDueWithin(moneyReminders(office, todayKey), todayKey, 30);
+  const moneyUrgent = moneyDue.filter((item) => item.tone === 'urgent').length;
   const glance = [
     {
       id: 'overdue',
@@ -3376,6 +3421,21 @@ function Dashboard({
       tone: lateRenewals ? 'urgent' : upcomingRenewals.length ? 'waiting' : 'clear',
       section: 'renewals' as Section,
     },
+    // Only when a loan, deposit or person-money date is close, so the row stays short.
+    ...(moneyDue.length
+      ? [
+          {
+            id: 'money',
+            label: 'Loans & savings · 30 days',
+            count: moneyDue.length,
+            detail: moneyUrgent
+              ? `${moneyUrgent} ${moneyUrgent === 1 ? 'needs' : 'need'} action now`
+              : `Next: ${moneyDue[0].title.toLowerCase()}`,
+            tone: moneyUrgent ? 'urgent' : 'waiting',
+            section: 'payments' as Section,
+          },
+        ]
+      : []),
   ];
 
   const dueLabel = (dueDate: string, overdue: boolean) => {
@@ -3432,7 +3492,7 @@ function Dashboard({
             {attentionCount ? `${attentionCount} to check` : 'All clear'}
           </span>
         </header>
-        <div className="dash-attention-list">
+        <div className={`dash-attention-list${glance.length > 4 ? ' has-five' : ''}`}>
           {glance.map(({ id, label, count, detail, tone, section }) => (
             <button
               key={id}
