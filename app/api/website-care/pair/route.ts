@@ -2,7 +2,11 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { authorize } from '@/lib/supabase/server';
 import { createAgentToken } from '@/lib/website-monitor';
-import { updateWorkspaceWebsite, websitesFromWorkspace } from '@/lib/website-workspace';
+import {
+  updateWorkspaceWebsite,
+  websitesFromWorkspace,
+  errorMessage,
+} from '@/lib/website-workspace';
 
 export const runtime = 'nodejs';
 
@@ -28,12 +32,20 @@ export async function POST(request: Request) {
     if (!site) {
       return Response.json({ error: 'Website not found.' }, { status: 404 });
     }
-    const tokenVersion =
+    let tokenVersion =
       typeof site.agentTokenVersion === 'string' && site.agentTokenVersion
         ? site.agentTokenVersion
-        : randomUUID();
-    if (site.agentTokenVersion !== tokenVersion) {
-      await updateWorkspaceWebsite(user.id, siteId, { agentTokenVersion: tokenVersion });
+        : '';
+    if (!tokenVersion) {
+      // Set a version only if none is stored yet, so two quick requests agree on one.
+      const fresh = randomUUID();
+      const saved = await updateWorkspaceWebsite(user.id, siteId, (current) => ({
+        agentTokenVersion:
+          typeof current.agentTokenVersion === 'string' && current.agentTokenVersion
+            ? current.agentTokenVersion
+            : fresh,
+      }));
+      tokenVersion = String(saved.agentTokenVersion);
     }
     const appUrl = new URL(request.url).origin;
     const token = createAgentToken(user.id, siteId, tokenVersion);
@@ -49,7 +61,7 @@ export async function POST(request: Request) {
     });
   } catch (error) {
     console.error('Website agent pairing failed', error);
-    const message = error instanceof Error ? error.message : 'Unable to create an agent token.';
+    const message = errorMessage(error, 'Unable to create an agent token.');
     return Response.json(
       { error: message },
       { status: message === 'UNAUTHORIZED' ? 401 : message === 'FORBIDDEN' ? 403 : 400 },

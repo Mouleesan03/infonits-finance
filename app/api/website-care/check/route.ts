@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { authorize } from '@/lib/supabase/server';
 import { checkDomainExpiry, checkSslExpiry, checkWebsite } from '@/lib/website-monitor';
-import { websitesFromWorkspace } from '@/lib/website-workspace';
+import { websitesFromWorkspace, errorMessage } from '@/lib/website-workspace';
 
 export const runtime = 'nodejs';
 
@@ -37,7 +37,7 @@ export async function POST(request: Request) {
     return Response.json({ ok: true, check, ssl, domain });
   } catch (error) {
     console.error('Website check failed', error);
-    const message = error instanceof Error ? error.message : 'Website check failed.';
+    const message = errorMessage(error, 'Website check failed.');
     return Response.json(
       { error: message },
       { status: message === 'UNAUTHORIZED' ? 401 : message === 'FORBIDDEN' ? 403 : 400 },

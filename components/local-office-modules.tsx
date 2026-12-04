@@ -88,6 +88,16 @@ import {
   type RecurringFrequency,
 } from '@/lib/recurring';
 import { PAGE_SIZE, Pagination } from './ui/pagination';
+import { GoldLoanBoard } from './gold-loan-board';
+import { PeopleMoneyBoard } from './people-money-board';
+import { type PersonLoan } from '@/lib/person-loans';
+import { moneyReminders, type MoneySources } from '@/lib/money-reminders';
+import {
+  emptyGoldPlan,
+  type GoldLoanTicket,
+  type GoldPlan,
+  type SavingsDeposit,
+} from '@/lib/gold-loan';
 
 export type OfficeSection =
   | 'calendar'
@@ -273,6 +283,10 @@ type Store = {
   events: CalendarEvent[];
   recurringInvoices: RecurringInvoice[];
   social: SocialStore;
+  goldLoans: GoldLoanTicket[];
+  savingsDeposits: SavingsDeposit[];
+  goldPlan: GoldPlan;
+  personLoans: PersonLoan[];
 };
 
 const storeKey = 'infonits-finance-office-v1';
@@ -314,6 +328,10 @@ const emptyStore: Store = {
   events: [],
   recurringInvoices: [],
   social: emptySocial,
+  goldLoans: [],
+  savingsDeposits: [],
+  goldPlan: emptyGoldPlan,
+  personLoans: [],
 };
 
 // All money and date text comes from lib/format so every page matches.
@@ -358,6 +376,16 @@ const readStoredOffice = (): Store => {
       platform: socialPlatform(item.platform),
     })),
     recurringInvoices: savedStore.recurringInvoices ?? [],
+    goldLoans: (savedStore.goldLoans ?? []).map((ticket) => ({
+      ...ticket,
+      payments: ticket.payments ?? [],
+    })),
+    savingsDeposits: savedStore.savingsDeposits ?? [],
+    goldPlan: { ...emptyGoldPlan, ...savedStore.goldPlan },
+    personLoans: (savedStore.personLoans ?? []).map((item) => ({
+      ...item,
+      repayments: item.repayments ?? [],
+    })),
     social: {
       posts: savedStore.social?.posts ?? [],
       accounts: savedStore.social?.accounts?.length
@@ -599,6 +627,14 @@ export function LocalOfficeModule({
         setFormOpen={setFormOpen}
         onChange={(items) => update('payments', items)}
         onDocumentsChange={(items) => update('documents', items)}
+        goldLoans={store.goldLoans}
+        savingsDeposits={store.savingsDeposits}
+        goldPlan={store.goldPlan}
+        onGoldLoansChange={(items) => update('goldLoans', items)}
+        onSavingsDepositsChange={(items) => update('savingsDeposits', items)}
+        onGoldPlanChange={(value) => update('goldPlan', value)}
+        personLoans={store.personLoans}
+        onPersonLoansChange={(items) => update('personLoans', items)}
       />
     );
   if (section === 'team')
@@ -663,6 +699,11 @@ export function LocalOfficeModule({
         payments={store.payments}
         projects={projects}
         clients={clients}
+        moneySources={{
+          goldLoans: store.goldLoans,
+          savingsDeposits: store.savingsDeposits,
+          personLoans: store.personLoans,
+        }}
         formOpen={formOpen}
         setFormOpen={setFormOpen}
         onChange={(items) => update('events', items)}
@@ -3581,6 +3622,14 @@ function PaymentsModule({
   setFormOpen,
   onChange,
   onDocumentsChange,
+  goldLoans,
+  savingsDeposits,
+  goldPlan,
+  onGoldLoansChange,
+  onSavingsDepositsChange,
+  onGoldPlanChange,
+  personLoans,
+  onPersonLoansChange,
 }: {
   items: Payment[];
   documents: SalesDocument[];
@@ -3594,6 +3643,14 @@ function PaymentsModule({
   setFormOpen: (v: boolean) => void;
   onChange: (v: Payment[]) => void;
   onDocumentsChange: (v: SalesDocument[]) => void;
+  goldLoans: GoldLoanTicket[];
+  savingsDeposits: SavingsDeposit[];
+  goldPlan: GoldPlan;
+  onGoldLoansChange: (v: GoldLoanTicket[]) => void;
+  onSavingsDepositsChange: (v: SavingsDeposit[]) => void;
+  onGoldPlanChange: (v: GoldPlan) => void;
+  personLoans: PersonLoan[];
+  onPersonLoansChange: (v: PersonLoan[]) => void;
 }) {
   const [draft, setDraft] = useState({
     type: 'Income' as Payment['type'],
@@ -3801,6 +3858,16 @@ function PaymentsModule({
           ])
         }
       />
+      <GoldLoanBoard
+        tickets={goldLoans}
+        deposits={savingsDeposits}
+        plan={goldPlan}
+        today={today()}
+        onTicketsChange={onGoldLoansChange}
+        onDepositsChange={onSavingsDepositsChange}
+        onPlanChange={onGoldPlanChange}
+      />
+      <PeopleMoneyBoard items={personLoans} today={today()} onChange={onPersonLoansChange} />
       {formOpen && (
         <FormModal
           title="Add finance record"
@@ -4434,11 +4501,13 @@ function CalendarModule({
   payments,
   projects,
   clients,
+  moneySources,
   formOpen,
   setFormOpen,
   onChange,
 }: {
   items: CalendarEvent[];
+  moneySources: MoneySources;
   documents: SalesDocument[];
   renewals: Renewal[];
   payments: Payment[];
@@ -4567,6 +4636,19 @@ function CalendarModule({
         },
       });
     }
+  }
+  // Gold loan maturity, deposit maturity and pay-back dates show under Payments.
+  for (const item of moneyReminders(moneySources, now)) {
+    if (!inGrid(item.date)) continue;
+    calendarItems.push({
+      id: `money-${item.id}`,
+      date: item.date,
+      kind: 'payment',
+      tone: item.overdue ? 'overdue' : 'due',
+      title: item.title,
+      // Payment chips show their amount instead of the title, so the amount goes here.
+      subtitle: `${item.detail} · ${formatCompactMoney(item.amount)}`,
+    });
   }
   for (const event of items) {
     if (!inGrid(event.date)) continue;

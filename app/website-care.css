@@ -1777,3 +1777,78 @@
     margin-bottom: -2px;
   }
 }
+
+/* Add website: address lookup */
+.care-lookup {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: end;
+}
+.care-lookup .button {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  min-height: 38px;
+}
+.care-found {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.care-found li {
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+  padding: 4px 9px;
+  border: 1px solid var(--c-line);
+  border-radius: 999px;
+  color: var(--c-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+.care-found li.is-good {
+  border-color: color-mix(in srgb, var(--care-green) 35%, transparent);
+  background: color-mix(in srgb, var(--care-green) 9%, transparent);
+  color: var(--care-green);
+}
+.care-found li.is-bad {
+  border-color: color-mix(in srgb, var(--care-red) 35%, transparent);
+  background: color-mix(in srgb, var(--care-red) 9%, transparent);
+  color: var(--care-red);
+}
+.care-form label.care-check {
+  display: flex;
+  gap: 9px;
+  align-items: flex-start;
+  padding: 10px 12px;
+  border: 1px solid var(--c-line);
+  border-radius: 12px;
+  cursor: pointer;
+}
+.care-form label.care-check input {
+  width: 16px;
+  height: 16px;
+  margin: 1px 0 0;
+  flex: none;
+  accent-color: var(--care-blue);
+}
+.care-form label.care-check > span {
+  color: var(--c-ink);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.45;
+}
+.care-step-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+@media (max-width: 520px) {
+  .care-lookup {
+    grid-template-columns: 1fr;
+  }
+}

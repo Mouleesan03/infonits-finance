@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { verifyAgentToken } from '@/lib/website-monitor';
-import { agentCommandsOf, updateWorkspaceWebsite } from '@/lib/website-workspace';
+import { agentCommandsOf, updateWorkspaceWebsite, errorMessage } from '@/lib/website-workspace';
 
 export const runtime = 'nodejs';
 
@@ -143,7 +143,9 @@ export async function POST(request: Request) {
             command.status === 'sent' &&
             command.sentAt &&
             Date.now() - Date.parse(command.sentAt) > 60 * 60 * 1000;
-          if (command.status === 'pending' || stale) {
+          // A post that carries results is the plugin's follow-up, and the plugin does not
+          // run commands from its reply: hand new ones out on the next regular report.
+          if (!payload.results?.length && (command.status === 'pending' || stale)) {
             return { ...command, status: 'sent' as const, sentAt: now };
           }
           return command;
@@ -179,7 +181,7 @@ export async function POST(request: Request) {
     return Response.json({ ok: true, receivedAt: now, commands: outgoing });
   } catch (error) {
     console.error('Website agent heartbeat failed', error);
-    const message = error instanceof Error ? error.message : 'Heartbeat failed.';
+    const message = errorMessage(error, 'Heartbeat failed.');
     return Response.json(
       { error: message },
       {

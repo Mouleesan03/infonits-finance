@@ -127,6 +127,7 @@ export type CareSite = {
   domainRegistrar?: string;
   domainLookupError?: string;
   expiryCheckedAt?: string;
+  wordpressDetected?: boolean;
   notes?: string;
   domainDue: string;
   hostingDue: string;
@@ -164,8 +165,17 @@ type Tab = 'overview' | 'plugins' | 'activity' | 'store' | 'renewals' | 'connect
 type Filter = 'all' | 'issues' | 'updates' | 'renewals' | 'unlinked';
 
 const DAY = 86_400_000;
-const daysUntil = (date?: string) =>
-  date ? Math.ceil((Date.parse(`${date}T00:00:00Z`) - Date.now()) / DAY) : null;
+// Whole days from today to the date, both as local calendar days (not UTC midnight).
+const daysUntil = (date?: string) => {
+  if (!date) return null;
+  const [year, month, day] = date.slice(0, 10).split('-').map(Number);
+  if (!year || !month || !day) return null;
+  const now = new Date();
+  return Math.round(
+    (Date.UTC(year, month - 1, day) - Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())) /
+      DAY,
+  );
+};
 const ago = (iso?: string) => {
   if (!iso) return 'never';
   const minutes = Math.round((Date.now() - Date.parse(iso)) / 60_000);
@@ -191,6 +201,14 @@ const hostOf = (url: string) => {
     return url;
   }
 };
+/** example.com for https://www.example.com/page: used to compare website addresses. */
+const hostKey = (value: string) =>
+  value
+    .trim()
+    .toLowerCase()
+    .replace(/^https?:\/\//, '')
+    .replace(/^www\./, '')
+    .replace(/[/?#].*$/, '');
 const avatarColors = ['#2563eb', '#10b981', '#f97316', '#a855f7', '#ec4899', '#0ea5e9'];
 const avatarColor = (id: string) =>
   avatarColors[[...id].reduce((sum, char) => sum + char.charCodeAt(0), 0) % avatarColors.length];
@@ -432,8 +450,14 @@ export function WebsiteCareBoard({
     .toSorted((a, b) => a.date.localeCompare(b.date))
     .slice(0, 8);
 
+  // Async callers (Check now, Connect) patch after an await: read the latest list, not
+  // the one captured when they started, so edits made meanwhile are kept.
+  const latestItems = useRef(items);
+  useEffect(() => {
+    latestItems.current = items;
+  }, [items]);
   function patch(id: string, change: Partial<CareSite>) {
-    onChange(items.map((item) => (item.id === id ? { ...item, ...change } : item)));
+    onChange(latestItems.current.map((item) => (item.id === id ? { ...item, ...change } : item)));
   }
   function openSite(id: string, nextTab: Tab = 'overview') {
     setOpenId(id);
@@ -483,7 +507,7 @@ export function WebsiteCareBoard({
         ...(ssl?.expires ? { sslExpires: ssl.expires, sslIssuer: ssl.issuer } : {}),
         ...(domain
           ? {
-              domainExpires: domain.expires,
+              domainExpires: domain.expires || site.domainExpires,
               domainRegistrar: domain.registrar || site.domainRegistrar,
               domainLookupError: domain.error,
               ...(domain.expires ? { domainDue: domain.expires } : {}),
@@ -515,13 +539,23 @@ export function WebsiteCareBoard({
     );
   }
 
-  function saveDraft(value: Draft, id?: string) {
+  function saveDraft(
+    value: Draft,
+    id?: string,
+    extra: Partial<CareSite> = {},
+    next: Tab = 'connect',
+  ) {
     if (id) {
-      patch(id, value);
+      patch(id, { ...value, ...extra });
     } else {
-      const site: CareSite = { id: crypto.randomUUID(), siteStatus: 'Unknown', ...value };
+      const site: CareSite = {
+        id: crypto.randomUUID(),
+        siteStatus: 'Unknown',
+        ...extra,
+        ...value,
+      };
       onChange([site, ...items]);
-      openSite(site.id, 'connect');
+      openSite(site.id, next);
     }
     setFormOpen(false);
   }
@@ -710,7 +744,7 @@ export function WebsiteCareBoard({
           onCheck={() => void checkNow(open)}
           onQueue={(type, label, target) => queue(open, type, label, target)}
           onPatch={(change) => patch(open.id, change)}
-          onSave={(value) => saveDraft(value, open.id)}
+          onSave={(value, extra) => saveDraft(value, open.id, extra)}
           onDelete={() => {
             onChange(items.filter((item) => item.id !== open.id));
             setOpenId('');
@@ -722,14 +756,16 @@ export function WebsiteCareBoard({
       {formOpen && (
         <FormModal
           title="Add website"
-          subtitle="Name, address and renewal dates. You can connect the agent next."
+          subtitle="Enter the address and the rest fills in. You can connect the agent next."
           icon={<Globe2 size={18} />}
           className="care-form-modal"
           onClose={() => setFormOpen(false)}
         >
           <SiteForm
             initial={blankDraft}
-            onSave={(value) => saveDraft(value)}
+            isNew
+            existing={items}
+            onSave={(value, extra, next) => saveDraft(value, undefined, extra, next)}
             onCancel={() => setFormOpen(false)}
           />
         </FormModal>
@@ -812,12 +848,26 @@ function SiteCard({
       </div>
 
       <div className="care-facts">
-        <span title="WordPress">
-          <b>WP</b> {site.wordpressVersion || '—'}
-        </span>
-        <span title="PHP">
-          <b>PHP</b> {site.phpVersion || '—'}
-        </span>
+        {site.wordpressVersion || site.phpVersion ? (
+          <>
+            <span title="WordPress">
+              <b>WP</b> {site.wordpressVersion || '—'}
+            </span>
+            <span title="PHP">
+              <b>PHP</b> {site.phpVersion || '—'}
+            </span>
+          </>
+        ) : (
+          <span title="Found when the website was added">
+            <b>
+              {site.wordpressDetected === false
+                ? 'Not WordPress'
+                : site.wordpressDetected
+                  ? 'WordPress'
+                  : 'Platform unknown'}
+            </b>
+          </span>
+        )}
         <button
           type="button"
           className={`care-updates ${updates ? 'has-updates' : ''}`}
@@ -899,13 +949,22 @@ function SiteDrawer({
   onCheck: () => void;
   onQueue: (type: string, label: string, target?: string) => void;
   onPatch: (change: Partial<CareSite>) => void;
-  onSave: (value: Draft) => void;
+  onSave: (value: Draft, extra?: Partial<CareSite>) => void;
   onDelete: () => void;
   onMessage: (message: string) => void;
   onClose: () => void;
 }) {
   const [pairing, setPairing] = useState<{ setupCode: string; pluginUrl: string } | null>(null);
+  const wpAdmin = (() => {
+    try {
+      return site.websiteUrl ? new URL('/wp-admin/', site.websiteUrl).toString() : '';
+    } catch {
+      return '';
+    }
+  })();
   const [pairError, setPairError] = useState('');
+  const [pairBusy, setPairBusy] = useState(false);
+  const [confirmDisconnect, setConfirmDisconnect] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const tabsRef = useRef<HTMLDivElement>(null);
   // Keep the chosen tab in view when the tab strip scrolls sideways (phones).
@@ -956,13 +1015,22 @@ function SiteDrawer({
   ];
 
   async function connect() {
+    if (pairBusy) return;
+    setPairBusy(true);
     setPairError('');
     try {
-      const response = await fetch('/api/website-care/pair', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ siteId: site.id }),
-      });
+      // A website added a moment ago may still be saving to the cloud: retry briefly.
+      let response: Response | null = null;
+      for (let attempt = 0; attempt < 4; attempt += 1) {
+        if (attempt) await new Promise((resolve) => setTimeout(resolve, 1500));
+        response = await fetch('/api/website-care/pair', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ siteId: site.id }),
+        });
+        if (response.status !== 404) break;
+      }
+      if (!response) throw new Error('Unable to create a connection code.');
       const result = (await response.json()) as {
         error?: string;
         tokenVersion?: string;
@@ -980,7 +1048,19 @@ function SiteDrawer({
           ? `${error.message} Connection codes need the cloud workspace to be signed in and online.`
           : 'Unable to create a connection code.',
       );
+    } finally {
+      setPairBusy(false);
     }
+  }
+
+  // A new token version makes every old connection code stop working at once.
+  function disconnectAgent() {
+    onPatch({ agentTokenVersion: crypto.randomUUID(), agentConnected: false });
+    setPairing(null);
+    setConfirmDisconnect(false);
+    onMessage(
+      `${site.siteName || site.website}: agent disconnected. Old connection codes no longer work.`,
+    );
   }
 
   return (
@@ -1390,27 +1470,45 @@ function SiteDrawer({
               <ol className="care-steps">
                 <li>
                   <b>Download and install the plugin</b>
-                  <span>WordPress → Plugins → Add New → Upload Plugin → Activate.</span>
-                  <a
-                    className="button button-outline"
-                    href="/downloads/infonits-site-agent.zip"
-                    download
-                  >
-                    <Download size={14} /> Infonits Site Agent 2.1
-                  </a>
+                  <span>Download the plugin, then upload it in WordPress and click Activate.</span>
+                  <div className="care-step-actions">
+                    <a
+                      className="button button-outline"
+                      href="/downloads/infonits-site-agent.zip"
+                      download
+                    >
+                      <Download size={14} /> Infonits Site Agent 2.1
+                    </a>
+                    {wpAdmin && (
+                      <a
+                        className="button button-outline"
+                        href={`${wpAdmin}plugin-install.php?tab=upload`}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        <ExternalLink size={14} /> Open plugin upload
+                      </a>
+                    )}
+                  </div>
                 </li>
                 <li>
                   <b>Create a connection code</b>
                   <span>
-                    Each code belongs to this website only. A new code replaces the old one.
+                    Each code belongs to this website only. Disconnecting the agent makes old codes
+                    stop working.
                   </span>
                   <button
                     type="button"
                     className="button button-primary"
+                    disabled={pairBusy}
                     onClick={() => void connect()}
                   >
-                    <PlugZap size={14} />{' '}
-                    {site.agentConnected ? 'Create new code' : 'Create connection code'}
+                    {pairBusy ? <Loader2 size={14} className="spin" /> : <PlugZap size={14} />}{' '}
+                    {pairBusy
+                      ? 'Creating…'
+                      : site.agentConnected
+                        ? 'Show connection code'
+                        : 'Create connection code'}
                   </button>
                 </li>
                 <li>
@@ -1418,6 +1516,16 @@ function SiteDrawer({
                   <span>
                     Settings → Infonits Site Agent → paste the code → Connect &amp; send test.
                   </span>
+                  {wpAdmin && (
+                    <a
+                      className="button button-outline"
+                      href={`${wpAdmin}options-general.php?page=infonits-site-agent`}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      <ExternalLink size={14} /> Open agent settings
+                    </a>
+                  )}
                 </li>
               </ol>
               {pairError && <p className="care-warning">{pairError}</p>}
@@ -1442,6 +1550,40 @@ function SiteDrawer({
                 </div>
               )}
             </section>
+            {(site.agentConnected || site.agentTokenVersion) && (
+              <div className="care-danger">
+                {confirmDisconnect ? (
+                  <>
+                    <span>
+                      Disconnect the agent? The website stops reporting until a new code is pasted
+                      in WordPress.
+                    </span>
+                    <button
+                      type="button"
+                      className="button button-outline"
+                      onClick={() => setConfirmDisconnect(false)}
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      className="button button-danger"
+                      onClick={disconnectAgent}
+                    >
+                      <WifiOff size={14} /> Disconnect
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    className="button button-outline"
+                    onClick={() => setConfirmDisconnect(true)}
+                  >
+                    <WifiOff size={14} /> Disconnect agent
+                  </button>
+                )}
+              </div>
+            )}
             <p className="care-hint">
               The agent reports every 15 minutes. It sends versions and update information only,
               never posts, users, passwords or database content. Updates only run when you ask for
@@ -1888,13 +2030,53 @@ function RenewalCard({
   );
 }
 
+type LookupResult = {
+  url: string;
+  name: string;
+  wordpress: boolean;
+  hostingGuess: string;
+  check: {
+    status: 'Online' | 'Issue' | 'Offline';
+    checkedAt: string;
+    httpStatus: number | null;
+    responseMs: number | null;
+    finalUrl: string;
+    error: string;
+  };
+  ssl: { expires: string; issuer: string; error: string };
+  domain: { domain: string; expires: string; registrar: string; error: string };
+};
+
+/** What a lookup adds to the saved site beyond the form fields. */
+const lookupExtras = (found: LookupResult): Partial<CareSite> => ({
+  siteStatus: found.check.status,
+  lastChecked: found.check.checkedAt,
+  monitorHttpStatus: found.check.httpStatus,
+  monitorResponseMs: found.check.responseMs,
+  monitorFinalUrl: found.check.finalUrl,
+  monitorError: found.check.error,
+  uptimeLog: [
+    { id: found.check.checkedAt, status: found.check.status, ms: found.check.responseMs },
+  ],
+  expiryCheckedAt: found.check.checkedAt,
+  wordpressDetected: found.wordpress,
+  ...(found.ssl.expires ? { sslExpires: found.ssl.expires, sslIssuer: found.ssl.issuer } : {}),
+  domainExpires: found.domain.expires,
+  domainLookupError: found.domain.error,
+  ...(found.domain.registrar ? { domainRegistrar: found.domain.registrar } : {}),
+});
+
 function SiteForm({
   initial,
+  isNew = false,
+  existing = [],
   onSave,
   onCancel,
 }: {
   initial: Draft;
-  onSave: (value: Draft) => void;
+  isNew?: boolean;
+  existing?: CareSite[];
+  onSave: (value: Draft, extra: Partial<CareSite>, next: Tab) => void;
   onCancel: () => void;
 }) {
   const [draft, setDraft] = useState<Draft>({
@@ -1911,7 +2093,63 @@ function SiteForm({
     hostingDue: initial.hostingDue,
   });
   const [error, setError] = useState('');
+  const [looking, setLooking] = useState(false);
+  const [found, setFound] = useState<LookupResult | null>(null);
+  const [lookupError, setLookupError] = useState('');
+  const [connectNext, setConnectNext] = useState(true);
+  const lookedUp = useRef('');
+  const lookupRun = useRef(0);
+  const latestUrl = useRef(draft.websiteUrl);
+  useEffect(() => {
+    latestUrl.current = draft.websiteUrl;
+  }, [draft.websiteUrl]);
   const set = (patch: Partial<Draft>) => setDraft((current) => ({ ...current, ...patch }));
+
+  async function lookUp(force = false) {
+    const address = draft.websiteUrl.trim();
+    if (!/[a-z0-9-]\.[a-z]{2,}/i.test(address)) {
+      if (force) setLookupError('Enter the website address first, like example.com.');
+      return;
+    }
+    // Compare by host, so the lookup's own tidy-up (https://, trailing /) is not a new address.
+    const key = hostKey(address);
+    if (!force && lookedUp.current === key) return;
+    lookedUp.current = key;
+    const run = ++lookupRun.current;
+    setLooking(true);
+    setLookupError('');
+    setFound(null);
+    try {
+      const response = await fetch('/api/website-care/lookup', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ url: address }),
+      });
+      const result = (await response.json()) as LookupResult & { error?: string };
+      if (!response.ok) throw new Error(result.error || 'Could not look up this website.');
+      // A newer lookup started, or the address was changed: this answer is stale.
+      if (run !== lookupRun.current || hostKey(latestUrl.current) !== key) return;
+      setFound(result);
+      setConnectNext(result.wordpress);
+      // Fill only what is still empty, so nothing typed by hand is overwritten.
+      setDraft((current) => ({
+        ...current,
+        websiteUrl: result.url || current.websiteUrl,
+        website: current.website.trim() || result.name,
+        domainProvider: current.domainProvider?.trim() || result.domain.registrar,
+        domainDue: current.domainDue || result.domain.expires,
+        hostingProvider: current.hostingProvider?.trim() || result.hostingGuess,
+      }));
+    } catch (lookupFailure) {
+      if (run !== lookupRun.current) return;
+      setLookupError(
+        lookupFailure instanceof Error ? lookupFailure.message : 'Could not look up this website.',
+      );
+    } finally {
+      if (run === lookupRun.current) setLooking(false);
+    }
+  }
+
   const field = (
     key: keyof Draft,
     label: string,
@@ -1926,12 +2164,20 @@ function SiteForm({
       />
     </label>
   );
+  const domainDays = found?.domain.expires ? daysUntil(found.domain.expires) : null;
+  const duplicate =
+    isNew && draft.websiteUrl.trim()
+      ? existing.find(
+          (site) => site.websiteUrl && hostKey(site.websiteUrl) === hostKey(draft.websiteUrl),
+        )
+      : undefined;
   return (
     <form
       className="care-form"
       noValidate
       onSubmit={(event) => {
         event.preventDefault();
+        if (duplicate) return setError(`This website is already added as ${duplicate.website}.`);
         if (!draft.website.trim()) return setError('Give the website a name.');
         let url = draft.websiteUrl.trim();
         if (url && !/^https?:\/\//i.test(url)) url = `https://${url}`;
@@ -1940,15 +2186,80 @@ function SiteForm({
         } catch {
           return setError('Enter a valid website address.');
         }
-        onSave({ ...draft, website: draft.website.trim(), websiteUrl: url });
+        onSave(
+          { ...draft, website: draft.website.trim(), websiteUrl: url },
+          isNew && found && hostKey(found.url) === hostKey(url) ? lookupExtras(found) : {},
+          connectNext ? 'connect' : 'overview',
+        );
       }}
     >
+      <div className="care-lookup">
+        <label>
+          <span>Website address</span>
+          <input
+            value={draft.websiteUrl}
+            placeholder="example.com"
+            inputMode="url"
+            autoFocus={isNew}
+            onChange={(event) => {
+              set({ websiteUrl: event.target.value });
+              if (found && hostKey(found.url) !== hostKey(event.target.value)) setFound(null);
+            }}
+            onBlur={(event) => {
+              const next = event.relatedTarget as HTMLElement | null;
+              if (isNew && !next?.closest('button')) void lookUp();
+            }}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') {
+                event.preventDefault();
+                void lookUp(true);
+              }
+            }}
+          />
+        </label>
+        <button type="button" className="button button-outline" onClick={() => void lookUp(true)}>
+          {looking ? <Loader2 size={14} className="spin" /> : <Search size={14} />}
+          {looking ? 'Looking up…' : 'Fill in'}
+        </button>
+      </div>
+      {duplicate && (
+        <p className="care-warning">
+          Already added as {duplicate.website}. Open it from the list instead.
+        </p>
+      )}
+      {lookupError && <p className="care-warning">{lookupError}</p>}
+      {found && !looking && (
+        <ul className="care-found" aria-label="Found for this website">
+          <li className={found.check.status === 'Online' ? 'is-good' : 'is-bad'}>
+            {found.check.status === 'Online' ? <Wifi size={13} /> : <WifiOff size={13} />}
+            {found.check.status}
+            {found.check.responseMs ? ` · ${found.check.responseMs} ms` : ''}
+          </li>
+          <li className={found.wordpress ? 'is-good' : ''}>
+            <Puzzle size={13} /> {found.wordpress ? 'WordPress' : 'Not WordPress'}
+          </li>
+          <li className={found.ssl.expires ? 'is-good' : 'is-bad'}>
+            <ShieldCheck size={13} />
+            {found.ssl.expires ? `SSL until ${shortDate(found.ssl.expires)}` : 'No SSL found'}
+          </li>
+          <li
+            className={
+              domainDays !== null && domainDays <= 30
+                ? 'is-bad'
+                : found.domain.expires
+                  ? 'is-good'
+                  : ''
+            }
+          >
+            <CalendarClock size={13} />
+            {found.domain.expires
+              ? `Domain until ${shortDate(found.domain.expires)}${domainDays !== null && domainDays <= 30 ? ` (${renewalText(domainDays)})` : ''}`
+              : 'Domain date not public'}
+          </li>
+        </ul>
+      )}
       <div className="care-form-grid">
         {field('website', 'Name *', { placeholder: 'e.g. Nexplate Studio' })}
-        {field('websiteUrl', 'Website address', {
-          placeholder: 'https://example.com',
-          inputMode: 'url',
-        })}
         {field('domainProvider', 'Domain provider', { placeholder: 'e.g. Namecheap' })}
         {field('domainDue', 'Domain renews', { type: 'date' })}
         {field('hostingProvider', 'Hosting provider', { placeholder: 'e.g. Hostinger' })}
@@ -1958,6 +2269,12 @@ function SiteForm({
         {field('domainLogin', 'Domain account (email / user)')}
         {field('serverLogin', 'Hosting account (email / user)')}
       </div>
+      {found && !found.hostingGuess && !draft.hostingDue && (
+        <p className="care-hint">
+          The hosting company and its renewal date are not public. Copy them from the hosting
+          account.
+        </p>
+      )}
       <label>
         <span>Notes</span>
         <textarea
@@ -1966,6 +2283,19 @@ function SiteForm({
           onChange={(event) => set({ notes: event.target.value })}
         />
       </label>
+      {isNew && (
+        <label className="care-check">
+          <input
+            type="checkbox"
+            checked={connectNext}
+            onChange={(event) => setConnectNext(event.target.checked)}
+          />
+          <span>
+            Install the WordPress agent next: plugin download, connection code and direct links to
+            the site&apos;s plugin upload page
+          </span>
+        </label>
+      )}
       <p className="care-hint">Do not store passwords here. Keep them in a password manager.</p>
       {error && (
         <p className="quo-error" role="alert">
@@ -1977,7 +2307,8 @@ function SiteForm({
           Cancel
         </button>
         <button type="submit" className="button button-primary">
-          <Pencil size={14} /> Save
+          {isNew && connectNext ? <PlugZap size={14} /> : <Pencil size={14} />}
+          {isNew && connectNext ? 'Save & install agent' : 'Save'}
         </button>
       </footer>
     </form>

@@ -27,3 +27,16 @@ describe('isPublicIp', () => {
     (address) => expect(isPublicIp(address)).toBe(true),
   );
 });
+
+describe('public addresses next to reserved ranges', () => {
+  it('allows public 192.0.x, 198.51.x and 203.0.x addresses', async () => {
+    const { isPublicIp } = await import('@/lib/website-monitor');
+    expect(isPublicIp('192.0.47.59')).toBe(true); // whois.iana.org
+    expect(isPublicIp('192.0.2.10')).toBe(false);
+    expect(isPublicIp('192.0.0.8')).toBe(false);
+    expect(isPublicIp('198.51.100.1')).toBe(false);
+    expect(isPublicIp('198.51.44.1')).toBe(true);
+    expect(isPublicIp('203.0.113.9')).toBe(false);
+    expect(isPublicIp('203.0.178.1')).toBe(true);
+  });
+});
