@@ -1,3 +1,5 @@
+import { chargedInvoiceRows, type ProjectCost } from './project-costs';
+
 /** One row on an invoice. An invoice with several projects has one line per project. */
 export type InvoiceLine = {
   id: string;
@@ -6,6 +8,10 @@ export type InvoiceLine = {
   title?: string;
   description: string;
   amount: number;
+  /** Optional: how many, shown with the unit price. amount = quantity × unitPrice. */
+  quantity?: number;
+  /** Optional: the client's price for one, in the invoice currency. */
+  unitPrice?: number;
 };
 
 /**
@@ -31,4 +37,62 @@ export function invoiceProjectShares(invoice: {
 export function invoiceProjectIds(invoice: { projectId: string; items?: InvoiceLine[] }) {
   const ids = [invoice.projectId, ...(invoice.items ?? []).map((line) => line.projectId)];
   return [...new Set(ids.filter(Boolean))];
+}
+
+/** An invoice row while typing; numbers stay as text. */
+export type InvoiceDraftLine = {
+  id: string;
+  projectId: string;
+  title?: string;
+  description: string;
+  amount: string;
+  quantity?: string;
+  unitPrice?: string;
+};
+
+const text = (value: number | undefined) => (value ? String(value) : '');
+
+/**
+ * The rows a project fills on an invoice. Outside work with a client price gets its own row
+ * with quantity and the client's unit price; what is left of the project amount stays as one
+ * row for the project. Supplier prices never appear.
+ */
+export function projectInvoiceRows(project: {
+  id: string;
+  project: string;
+  value: number;
+  note?: string;
+  costs?: ProjectCost[];
+}): InvoiceDraftLine[] {
+  const priced = chargedInvoiceRows(project.costs);
+  const pricedTotal = priced.reduce((sum, row) => sum + row.amount, 0);
+  const rest = Math.round((project.value - pricedTotal) * 100) / 100;
+  const rows: InvoiceDraftLine[] = priced.map((row) => ({
+    id: crypto.randomUUID(),
+    projectId: project.id,
+    title: row.title,
+    description: '',
+    amount: text(row.amount),
+    quantity: text(row.quantity),
+    unitPrice: text(row.unitPrice),
+  }));
+  if (!rows.length || rest > 0)
+    rows.unshift({
+      id: crypto.randomUUID(),
+      projectId: project.id,
+      title: '',
+      description: project.note ?? '',
+      amount: text(rows.length ? rest : project.value),
+    });
+  else rows[0] = { ...rows[0], description: project.note ?? '' };
+  return rows;
+}
+
+/** Quantity and unit price to save on a row, when both are given. */
+export function lineQuantity(quantity: string | undefined, unitPrice: string | undefined) {
+  const count = Number(quantity);
+  const unit = Number(unitPrice);
+  if (!quantity?.trim() || !unitPrice?.trim()) return null;
+  if (!Number.isFinite(count) || count <= 0 || !Number.isFinite(unit) || unit < 0) return null;
+  return { quantity: count, unitPrice: unit, amount: Math.round(count * unit * 100) / 100 };
 }

@@ -69,7 +69,7 @@ export default async function CardPage({ params, searchParams }: Props) {
 
   return (
     <main className="dcard-page">
-      <article className="dcard">
+      <article className="dcard is-public">
         <header className="dcard-hero">
           <div className="dcard-hero-top">
             {isInfonits(card.company) ? (
@@ -86,93 +86,109 @@ export default async function CardPage({ params, searchParams }: Props) {
             )}
             <span className="dcard-chip">Digital ID</span>
           </div>
-          <div className="dcard-portrait">
-            {card.photo ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={card.photo} alt={card.name} width={132} height={132} />
-            ) : (
-              <span aria-hidden="true">{cardInitials(card.name)}</span>
-            )}
+          <div className="dcard-ident">
+            <div className="dcard-portrait">
+              {card.photo ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={card.photo} alt={card.name} width={88} height={88} />
+              ) : (
+                <span aria-hidden="true">{cardInitials(card.name)}</span>
+              )}
+            </div>
+            <div className="dcard-ident-text">
+              <h1>{card.name}</h1>
+              {card.role ? <p className="dcard-role">{card.role}</p> : null}
+              {card.company ? <p className="dcard-org">{card.company}</p> : null}
+            </div>
           </div>
         </header>
 
         <div className="dcard-body">
-          <h1>{card.name}</h1>
-          {card.role ? <p className="dcard-role">{card.role}</p> : null}
-          {card.company ? <p className="dcard-org">{card.company}</p> : null}
-
           <nav className="dcard-actions" aria-label="Contact">
             {card.phone ? (
               <a href={`tel:${card.phone}`}>
-                <Phone size={19} />
+                <Phone size={18} />
                 <span>Call</span>
               </a>
             ) : null}
             {card.email ? (
               <a href={`mailto:${card.email}`}>
-                <Mail size={19} />
+                <Mail size={18} />
                 <span>Email</span>
               </a>
             ) : null}
             {wa ? (
               <a href={wa} target="_blank" rel="noreferrer">
-                <MessageCircle size={19} />
+                <MessageCircle size={18} />
                 <span>WhatsApp</span>
               </a>
             ) : null}
             {site ? (
               <a href={site} target="_blank" rel="noreferrer">
-                <Globe size={19} />
+                <Globe size={18} />
                 <span>Website</span>
               </a>
             ) : null}
           </nav>
 
-          <a className="dcard-save" href={`/card/${slug}/vcard${query}`}>
-            <UserPlus size={18} /> Save {firstName} to contacts
-          </a>
-
-          {wallet ? (
-            <a className="dcard-wallet" href={`/card/${slug}/wallet`}>
-              <Wallet size={18} /> Add to Apple Wallet
+          <div className={wallet ? 'dcard-main-buttons has-wallet' : 'dcard-main-buttons'}>
+            <a className="dcard-save" href={`/card/${slug}/vcard${query}`}>
+              <UserPlus size={18} /> {wallet ? 'Save contact' : `Save ${firstName} to contacts`}
             </a>
-          ) : null}
+            {wallet ? (
+              <a className="dcard-wallet" href={`/card/${slug}/wallet`}>
+                <Wallet size={18} /> Add to Wallet
+              </a>
+            ) : null}
+          </div>
 
-          <dl className="dcard-facts">
-            {card.phone ? (
-              <div>
-                <dt>
-                  <Phone size={15} aria-hidden="true" /> Mobile
-                </dt>
-                <dd>
-                  <a href={`tel:${card.phone}`}>{card.phone}</a>
-                </dd>
-              </div>
+          <div className={qr ? 'dcard-contact has-qr' : 'dcard-contact'}>
+            <dl className="dcard-facts">
+              {card.phone ? (
+                <div>
+                  <dt>
+                    <Phone size={14} aria-label="Mobile" />
+                  </dt>
+                  <dd>
+                    <a href={`tel:${card.phone}`}>{card.phone}</a>
+                  </dd>
+                </div>
+              ) : null}
+              {card.email ? (
+                <div>
+                  <dt>
+                    <Mail size={14} aria-label="Email" />
+                  </dt>
+                  <dd>
+                    <a href={`mailto:${card.email}`}>{card.email}</a>
+                  </dd>
+                </div>
+              ) : null}
+              {site ? (
+                <div>
+                  <dt>
+                    <Globe size={14} aria-label="Website" />
+                  </dt>
+                  <dd>
+                    <a href={site} target="_blank" rel="noreferrer">
+                      {card.website.replace(/^https?:\/\//, '')}
+                    </a>
+                  </dd>
+                </div>
+              ) : null}
+            </dl>
+            {qr ? (
+              <figure className="dcard-qr">
+                <span
+                  className="dcard-qr-code"
+                  role="img"
+                  aria-label="QR code for this card"
+                  dangerouslySetInnerHTML={{ __html: qr }}
+                />
+                <figcaption>Scan to open</figcaption>
+              </figure>
             ) : null}
-            {card.email ? (
-              <div>
-                <dt>
-                  <Mail size={15} aria-hidden="true" /> Email
-                </dt>
-                <dd>
-                  <a href={`mailto:${card.email}`}>{card.email}</a>
-                </dd>
-              </div>
-            ) : null}
-            {site ? (
-              <div>
-                <dt>
-                  <Globe size={15} aria-hidden="true" /> Website
-                </dt>
-                <dd>
-                  <a href={site} target="_blank" rel="noreferrer">
-                    {card.website.replace(/^https?:\/\//, '')}
-                  </a>
-                </dd>
-              </div>
-            ) : null}
-          </dl>
-
+          </div>
 
           <div className="dcard-buttons">
             <CardShareButton title={card.name} path={path} />
@@ -181,22 +197,10 @@ export default async function CardPage({ params, searchParams }: Props) {
               href={`/card/${slug}/image${query}`}
               download={`${slug}-card.png`}
             >
-              <Download size={17} /> Download card
+              <Download size={16} /> Save image
             </a>
             <CardHomeScreen name={card.name} />
           </div>
-
-          {qr ? (
-            <figure className="dcard-qr">
-              <span
-                className="dcard-qr-code"
-                role="img"
-                aria-label="QR code for this card"
-                dangerouslySetInnerHTML={{ __html: qr }}
-              />
-              <figcaption>Scan to open this card</figcaption>
-            </figure>
-          ) : null}
         </div>
         <footer className="dcard-foot">
           {card.company || 'Digital business card'}

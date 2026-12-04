@@ -1,0 +1,191 @@
+/*
+ * Simple iPhone layout. Phones keep only the everyday sections (Home, Invoices,
+ * Projects, Money, Clients, Expenses, To-do, Attention); the rest stay on desktop.
+ * Loaded last so it wins over older mobile rules.
+ */
+.dash-phone-kpis {
+  display: none;
+}
+
+@media (max-width: 820px) {
+  .finance-workspace .is-desktop-only {
+    display: none !important;
+  }
+
+  /* Menu: big rows that are easy to tap. */
+  html body .finance-workspace .local-sidebar .local-nav button:not(.local-nav-group-toggle) {
+    min-height: 46px !important;
+    padding: 0 12px !important;
+    border-radius: 12px !important;
+    font-size: 16px !important;
+  }
+  html body .finance-workspace .local-sidebar .local-nav-group-toggle {
+    margin-top: 10px !important;
+  }
+
+  /* ---------- Invoices ---------- */
+  /* Page headers keep only their main button (Export, Trash and Recurring stay on desktop). */
+  .finance-workspace .local-titlebar .local-actions .button-outline {
+    display: none !important;
+  }
+  /* Four clear actions per invoice; edit, PDF and delete are inside Preview. */
+  html body .finance-workspace .sales-document-row .office-row-actions {
+    display: grid !important;
+    grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+    gap: 8px !important;
+    width: 100% !important;
+    margin: 0 !important;
+    overflow: visible !important;
+  }
+  html body .finance-workspace .sales-document-row .office-row-actions > button {
+    width: auto !important;
+    height: 40px !important;
+    border-radius: 12px !important;
+  }
+  .sales-document-row
+    .office-row-actions
+    > :is([aria-label^='Edit '], [aria-label^='Download '], [aria-label^='Delete ']) {
+    display: none !important;
+  }
+
+  /* Top bar: sync status only when something is wrong. */
+  .finance-workspace .local-topbar-actions .local-cloud-button:not(.error) {
+    display: none;
+  }
+
+  /* ---------- Home ---------- */
+  .local-dashboard-page :is(.dash-month, .dash-row-main) {
+    display: none !important;
+  }
+  .local-dashboard-page .finance-overview-controls .button-primary {
+    display: none;
+  }
+  .local-dashboard-page .finance-overview-controls {
+    width: 100%;
+  }
+  .local-dashboard-page .finance-overview-controls .dash-month-stepper {
+    flex: 1;
+  }
+
+  .dash-phone-kpis {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    margin: 4px 0 14px;
+  }
+  .dash-phone-kpis button {
+    display: grid;
+    gap: 2px;
+    min-width: 0;
+    padding: 14px 14px 12px;
+    border: 0;
+    border-radius: 20px;
+    background: var(--c-surface, #fff);
+    box-shadow:
+      0 0 0 0.5px rgb(15 23 42 / 8%),
+      0 4px 14px rgb(15 23 42 / 6%);
+    color: var(--c-ink, #171717);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    transition: transform 0.12s ease;
+  }
+  .dash-phone-kpis button:active {
+    transform: scale(0.97);
+  }
+  .dash-phone-kpis span {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--c-muted, #6b7280);
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .dash-phone-kpis span::before {
+    content: '';
+    width: 8px;
+    height: 8px;
+    border-radius: 999px;
+    background: currentColor;
+  }
+  .dash-phone-kpis .is-collect span::before {
+    background: #f59e0b;
+  }
+  .dash-phone-kpis .is-received span::before {
+    background: #16a34a;
+  }
+  .dash-phone-kpis .is-costs span::before {
+    background: #ef4444;
+  }
+  .dash-phone-kpis .is-cash span::before {
+    background: #2563eb;
+  }
+  .dash-phone-kpis strong {
+    overflow: hidden;
+    font-size: 22px;
+    font-weight: 750;
+    letter-spacing: -0.02em;
+    line-height: 1.25;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .dash-phone-kpis strong.is-negative {
+    color: #dc2626;
+  }
+  .dash-phone-kpis small {
+    overflow: hidden;
+    color: var(--c-muted, #6b7280);
+    font-size: 12px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* Needs attention: a plain grouped list, like iOS Settings. */
+  html body .finance-workspace .local-dashboard-page .dash-attention {
+    padding: 0 !important;
+    border: 0 !important;
+    background: transparent !important;
+    box-shadow: none !important;
+  }
+  html body .finance-workspace .local-dashboard-page .dash-attention > header {
+    padding: 0 4px 8px !important;
+  }
+  html body .finance-workspace .local-dashboard-page .dash-attention-list {
+    display: grid;
+    gap: 0 !important;
+    padding: 0 !important;
+    overflow: hidden;
+    border-radius: 18px;
+    background: var(--c-surface, #fff);
+    box-shadow:
+      0 0 0 0.5px rgb(15 23 42 / 8%),
+      0 4px 14px rgb(15 23 42 / 6%);
+  }
+  html body .finance-workspace .local-dashboard-page .dash-attention-item {
+    min-height: 58px;
+    padding: 10px 14px !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    background: transparent !important;
+    box-shadow: none !important;
+  }
+  html body .finance-workspace .local-dashboard-page .dash-attention-item + .dash-attention-item {
+    border-top: 0.5px solid rgb(15 23 42 / 10%) !important;
+  }
+}
+
+@media (max-width: 820px) {
+  html[data-theme='dark'] .dash-phone-kpis button,
+  html[data-theme='dark'] body .finance-workspace .local-dashboard-page .dash-attention-list {
+    background: #1c1c1e !important;
+    box-shadow: 0 0 0 0.5px rgb(255 255 255 / 8%);
+  }
+  html[data-theme='dark']
+    body
+    .finance-workspace
+    .local-dashboard-page
+    .dash-attention-item
+    + .dash-attention-item {
+    border-top-color: rgb(255 255 255 / 8%) !important;
+  }
+}

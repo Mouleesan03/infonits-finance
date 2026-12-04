@@ -50,7 +50,7 @@ export function CardHomeScreen({ name }: { name: string }) {
           setPlatform(null);
         }}
       >
-        <SquarePlus size={17} /> Add to home screen
+        <SquarePlus size={16} /> Home screen
       </button>
     );
 
@@ -78,7 +78,7 @@ export function CardHomeScreen({ name }: { name: string }) {
         </>
       ) : (
         <button type="button" className="dcard-home" onClick={() => setOpen(true)}>
-          <Plus size={17} /> Add to iPhone Home Screen
+          <Plus size={16} /> Home Screen
         </button>
       )}
     </div>
