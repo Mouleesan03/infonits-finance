@@ -1,7 +1,7 @@
 import 'server-only';
 
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import { isIP } from 'node:net';
+import { connect as netConnect, isIP } from 'node:net';
 import { lookup } from 'node:dns/promises';
 import { connect as tlsConnect } from 'node:tls';
 
@@ -248,9 +248,52 @@ export function registeredDomain(value: string) {
   return parts.length > 2 && twoPart.test(tail) ? parts.slice(-3).join('.') : tail;
 }
 
+/** Sends one WHOIS query (port 43) and returns the raw answer. */
+function whoisQuery(server: string, query: string) {
+  return new Promise<string>((resolve, reject) => {
+    let answer = '';
+    const socket = netConnect(43, server, () => socket.write(`${query}\r\n`));
+    socket.setEncoding('utf8');
+    socket.setTimeout(8_000, () => {
+      socket.destroy();
+      reject(new Error('WHOIS lookup timed out.'));
+    });
+    socket.on('data', (chunk: string) => {
+      answer += chunk;
+      if (answer.length > 100_000) socket.destroy();
+    });
+    socket.on('close', () => resolve(answer));
+    socket.on('error', reject);
+  });
+}
+
 /**
- * Looks up the domain expiry date through RDAP, the registries' public lookup service.
- * Most generic domains (.com, .net, .org, .io…) answer; some country domains (like .lk) do not.
+ * WHOIS fallback for extensions without RDAP (such as .io): asks IANA for the
+ * registry's WHOIS server, then reads the expiry date from the registry's answer.
+ */
+async function whoisDomainExpiry(domain: string) {
+  const tld = domain.split('.').pop() ?? '';
+  const iana = await whoisQuery('whois.iana.org', tld);
+  const server = iana.match(/^whois:\s*(\S+)/im)?.[1];
+  if (!server || !/^[a-z0-9.-]+$/i.test(server)) {
+    throw new Error('This domain extension has no public expiry lookup.');
+  }
+  const answer = await whoisQuery(server, domain);
+  const raw = answer.match(
+    /^\s*(?:Registry Expiry Date|Registrar Registration Expiration Date|Expiry Date|Expiration Date|Expiration Time|paid-till|expires)\s*:\s*(.+)$/im,
+  )?.[1];
+  const expires = raw ? new Date(raw.trim()) : null;
+  if (!expires || Number.isNaN(expires.getTime())) {
+    throw new Error('No expiry date published for this domain.');
+  }
+  const registrar = answer.match(/^\s*Registrar:\s*(.+)$/im)?.[1]?.trim() ?? '';
+  return { expires: expires.toISOString().slice(0, 10), registrar: registrar.slice(0, 80) };
+}
+
+/**
+ * Looks up the domain expiry date through RDAP, the registries' public lookup service,
+ * falling back to WHOIS for extensions without RDAP (like .io). Some country domains
+ * (like .lk) publish neither.
  */
 export async function checkDomainExpiry(
   value: string,
@@ -265,12 +308,10 @@ export async function checkDomainExpiry(
       signal: AbortSignal.timeout(12_000),
       headers: { accept: 'application/rdap+json', 'user-agent': 'Infonits-Website-Monitor/1.0' },
     });
-    if (!response.ok)
-      throw new Error(
-        response.status === 404
-          ? 'This domain extension has no public expiry lookup.'
-          : `Lookup returned HTTP ${response.status}.`,
-      );
+    if (response.status === 404) {
+      return { domain, ...(await whoisDomainExpiry(domain)), error: '' };
+    }
+    if (!response.ok) throw new Error(`Lookup returned HTTP ${response.status}.`);
     const data = (await response.json()) as {
       events?: { eventAction?: string; eventDate?: string }[];
       entities?: { roles?: string[]; vcardArray?: [string, [string, unknown, string, string][]] }[];
