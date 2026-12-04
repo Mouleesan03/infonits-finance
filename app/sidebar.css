@@ -595,7 +595,7 @@ html[data-theme='dark'] .finance-workspace.sidebar-collapsed .local-sidebar .loc
     .local-nav
     button:not(.local-nav-group-toggle) {
     width: 40px;
-    height: clamp(27px, 3.4vh, 38px);
+    height: clamp(26px, 3.3vh, 38px);
     grid-template-columns: 1fr;
     place-items: center;
     border-radius: 12px;
@@ -615,7 +615,7 @@ html[data-theme='dark'] .finance-workspace.sidebar-collapsed .local-sidebar .loc
     background: #e8e8e8;
   }
   .finance-workspace.sidebar-collapsed .local-sidebar .local-nav {
-    gap: 1px;
+    gap: 0;
   }
   .finance-workspace.sidebar-collapsed .local-sidebar-search {
     width: 40px;
@@ -637,11 +637,13 @@ html[data-theme='dark'] .finance-workspace.sidebar-collapsed .local-sidebar .loc
   .finance-workspace.sidebar-collapsed .local-theme-segment button:hover {
     background: rgb(0 0 0 / 5%);
   }
+  /* Breathing room above the first button and below the last. */
   .finance-workspace.sidebar-collapsed .local-sidebar {
-    padding-bottom: 142px;
+    padding-top: clamp(18px, 3vh, 28px);
+    padding-bottom: calc(118px + clamp(28px, 4vh, 38px));
   }
   .finance-workspace.sidebar-collapsed .local-topbar-actions {
-    bottom: 24px;
+    bottom: clamp(28px, 4vh, 38px);
     left: 26px;
     width: 40px;
     gap: 4px;
