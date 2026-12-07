@@ -3,8 +3,38 @@
  * printer or company does it for you, the line also says who and what you pay them; the gap
  * is your commission. A line with no supplier and no cost is your own work.
  */
-export type SupplierKind = 'Person' | 'Printer' | 'Company';
-export const supplierKinds: SupplierKind[] = ['Person', 'Printer', 'Company'];
+/** Worker: someone from your own team, paid for this job. */
+export type SupplierKind = 'Person' | 'Worker' | 'Printer' | 'Company';
+export const supplierKinds: SupplierKind[] = ['Person', 'Worker', 'Printer', 'Company'];
+
+/** One dated amount: an advance from the client, or a payment to a worker or supplier. */
+export type MoneyEntry = { id: string; date: string; amount: number; note?: string };
+
+const isDay = (value: unknown): value is string =>
+  typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value);
+
+/** Cleans dated amounts read from storage, oldest first; drops empty ones. */
+export function cleanEntries(value: unknown): MoneyEntry[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const entries = value
+    .map((raw, index) => {
+      const entry = (raw ?? {}) as Partial<MoneyEntry>;
+      const amount = Number(entry.amount);
+      return {
+        id: typeof entry.id === 'string' && entry.id ? entry.id : `entry-${index}`,
+        date: isDay(entry.date) ? entry.date : '',
+        amount: Number.isFinite(amount) && amount > 0 ? Math.round(amount * 100) / 100 : 0,
+        ...(typeof entry.note === 'string' && entry.note.trim() ? { note: entry.note.trim() } : {}),
+      };
+    })
+    .filter((entry) => entry.amount > 0 && entry.date)
+    .toSorted((left, right) => left.date.localeCompare(right.date));
+  return entries.length ? entries : undefined;
+}
+
+/** Sum of dated amounts. */
+export const entriesTotal = (entries: MoneyEntry[] | undefined) =>
+  Math.round((entries ?? []).reduce((sum, entry) => sum + entry.amount, 0) * 100) / 100;
 
 export type ProjectCost = {
   id: string;
@@ -23,6 +53,8 @@ export type ProjectCost = {
   charged?: number;
   /** Day of the latest payment to them (YYYY-MM-DD), so it lands in the right month. */
   paidOn?: string;
+  /** Each payment to them with its day. When present, `paid` is their total. */
+  payments?: MoneyEntry[];
 };
 
 const money = (value: unknown) => {
@@ -42,6 +74,9 @@ export function cleanCosts(value: unknown): ProjectCost[] | undefined {
       const cost = money(line.cost);
       const charged = money(line.charged);
       const qty = money(line.qty);
+      const payments = cleanEntries(line.payments);
+      const paidTotal = payments ? entriesTotal(payments) : money(line.paid);
+      const lastPaid = payments?.at(-1)?.date;
       return {
         id: typeof line.id === 'string' && line.id ? line.id : `cost-${index}`,
         item: typeof line.item === 'string' ? line.item.trim() : '',
@@ -49,11 +84,10 @@ export function cleanCosts(value: unknown): ProjectCost[] | undefined {
         kind,
         ...(qty && qty !== 1 ? { qty } : {}),
         cost,
-        paid: Math.min(cost, money(line.paid)),
+        paid: Math.min(cost, paidTotal),
         ...(charged ? { charged } : {}),
-        ...(typeof line.paidOn === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(line.paidOn)
-          ? { paidOn: line.paidOn }
-          : {}),
+        ...(lastPaid ? { paidOn: lastPaid } : isDay(line.paidOn) ? { paidOn: line.paidOn } : {}),
+        ...(payments ? { payments } : {}),
       };
     })
     .filter((line) => line.item || line.supplier || line.cost || line.charged);
@@ -259,6 +293,25 @@ export function knownSuppliers(
   );
 }
 
+/**
+ * Adds team members as workers that can be picked for a job, after the suppliers
+ * already used. A team member already used keeps their figures.
+ */
+export function withTeamWorkers(suppliers: KnownSupplier[], names: string[]): KnownSupplier[] {
+  const known = new Set(suppliers.map((supplier) => supplier.name.toLowerCase()));
+  const extra = [...new Set(names.map((name) => name.trim()).filter(Boolean))]
+    .filter((name) => !known.has(name.toLowerCase()))
+    .map((name) => ({
+      name,
+      kind: 'Worker' as const,
+      orders: 0,
+      monthOrders: 0,
+      monthCost: 0,
+      due: 0,
+    }));
+  return [...suppliers, ...extra];
+}
+
 /** One supplier's orders grouped by month (YYYY-MM), newest first, in LKR. */
 export function supplierMonths(jobs: SupplierJob[]) {
   const byMonth = new Map<
@@ -298,7 +351,22 @@ export type SupplierMoney = {
   charged?: number;
   /** When the paid part went out: the line's payment day, else the project's start. */
   paidOn: string;
+  /** Each payment with its day, when they were recorded one by one. */
+  payments?: MoneyEntry[];
 };
+
+/** The paid part of a supplier line split by the day each payment went out. */
+export function paidParts(
+  line: SupplierMoney,
+): Array<{ id: string; date: string; amount: number }> {
+  if (line.payments?.length)
+    return line.payments.map((entry) => ({
+      id: `${line.id}-${entry.id}`,
+      date: entry.date,
+      amount: entry.amount,
+    }));
+  return line.paid > 0 ? [{ id: line.id, date: line.paidOn, amount: line.paid }] : [];
+}
 
 type WorkLike = Pick<
   ProjectLike,
@@ -330,6 +398,7 @@ export function supplierMoney(projects: WorkLike[], today: string): SupplierMone
         due: Math.max(0, line.cost - line.paid),
         charged: line.charged,
         paidOn: line.paidOn || start,
+        ...(line.payments?.length ? { payments: line.payments } : {}),
       }));
     if (!(project.workPaid > 0) && !(project.workDue > 0)) return [];
     return [

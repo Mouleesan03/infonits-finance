@@ -77,7 +77,7 @@ import { ConfirmDialog } from './ui/confirm-dialog';
 import { DescriptionAssistant } from './ui/description-assistant';
 import { formatWorkspaceMonth, workspaceToday as today } from '@/lib/workspace-date';
 import { projectValueAfterDiscount } from '@/lib/local-project-finance';
-import { outsideLines, supplierMoney, type ProjectCost } from '@/lib/project-costs';
+import { outsideLines, paidParts, supplierMoney, type ProjectCost } from '@/lib/project-costs';
 import {
   lineQuantity,
   projectInvoiceRows,
@@ -85,11 +85,7 @@ import {
   type InvoiceLine,
 } from '@/lib/invoice-lines';
 import { type CareSite, WebsiteCareBoard } from './website-care-board';
-import {
-  CalendarBoard,
-  type CalendarItem,
-  type CalendarKind,
-} from './calendar-board';
+import { CalendarBoard, type CalendarItem, type CalendarKind } from './calendar-board';
 import {
   advanceRecurringDate,
   recurringFrequencies,
@@ -3451,7 +3447,10 @@ export async function createInvoicePdf(
     (text) => pdf.splitTextToSize(text, 56) as string[],
   );
   const projectLines = item.serviceMonth
-    ? (pdf.splitTextToSize(`Service period: ${formatWorkspaceMonth(item.serviceMonth)}`, 50) as string[])
+    ? (pdf.splitTextToSize(
+        `Service period: ${formatWorkspaceMonth(item.serviceMonth)}`,
+        50,
+      ) as string[])
     : [];
   font(10.5, ink, true);
   pdf.text('Infonits (Pvt) Ltd', columns[0], y + 6.5);
@@ -3939,10 +3938,9 @@ function PaymentsModule({
       })),
       // Only work cost already paid is money out; what is still owed shows under "To pay".
       // Each supplier line is its own entry, dated the day it was paid.
-      ...supplierMoney(projects, today())
-        .filter((line) => line.paid > 0)
-        .map((line) => ({
-          id: `work-${line.id}`,
+      ...supplierMoney(projects, today()).flatMap((line) =>
+        paidParts(line).map((part) => ({
+          id: `work-${part.id}`,
           type: 'Expense' as const,
           category: line.kind === 'Team' ? 'Project work' : 'Suppliers',
           note:
@@ -3950,12 +3948,13 @@ function PaymentsModule({
               ? line.project
               : `${line.supplier} · ${line.item} · ${line.project}`,
           // Work cost is stored in the project's own currency.
-          amount: line.paid,
+          amount: part.amount,
           currency: line.currency,
           exchangeRate: line.exchangeRate,
-          date: line.paidOn,
+          date: part.date,
           status: 'Paid' as const,
         })),
+      ),
     ],
     [documents, items, operatingExpenses, projects],
   );
@@ -5137,15 +5136,15 @@ function ReportsModule({
       category: item.category || 'Running costs',
     })),
     // Work paid out counts in the month it was paid (or the project's start for older records).
-    ...supplierMoney(projects, now)
-      .filter((line) => line.paid > 0)
-      .map((line) => ({
-        date: line.paidOn,
+    ...supplierMoney(projects, now).flatMap((line) =>
+      paidParts(line).map((part) => ({
+        date: part.date,
         type: 'out' as const,
-        amount: lkr(line.paid, line.exchangeRate),
+        amount: lkr(part.amount, line.exchangeRate),
         category: line.kind === 'Team' ? 'Team & freelancers' : 'Suppliers',
         clientId: line.clientId,
       })),
+    ),
   ];
   const invoices: ReportInvoice[] = documents
     .filter((item) => item.kind === 'Invoice')

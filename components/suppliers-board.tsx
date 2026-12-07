@@ -5,6 +5,7 @@ import {
   Building2,
   ChevronDown,
   HandCoins,
+  HardHat,
   Printer,
   Search,
   Truck,
@@ -41,10 +42,17 @@ const monthName = (month: string) =>
       })
     : month;
 
-const kindLabels = { All: 'All', Person: 'People', Printer: 'Printers', Company: 'Companies' };
+const kindLabels = {
+  All: 'All',
+  Person: 'People',
+  Worker: 'Workers',
+  Printer: 'Printers',
+  Company: 'Companies',
+};
 
 const kindIcon: Record<SupplierKind, typeof Printer> = {
   Person: UserRound,
+  Worker: HardHat,
   Printer,
   Company: Building2,
 };
@@ -114,8 +122,8 @@ export function SuppliersBoard({
           <span>WORK</span>
           <h1>Suppliers &amp; commission</h1>
           <p>
-            Printers, people and companies you pay for outside work, with every order by month. Add
-            them on a project item with &quot;Printer, person or company does this&quot;.
+            Printers, people, workers and companies you pay for a job, with every order by month.
+            Add them on a project item with &quot;Printer, person or company does this&quot;.
           </p>
         </div>
       </header>

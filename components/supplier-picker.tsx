@@ -1,12 +1,13 @@
 'use client';
 
 import { useId, useRef, useState } from 'react';
-import { Building2, Check, Plus, Printer, UserRound } from 'lucide-react';
+import { Building2, Check, HardHat, Plus, Printer, UserRound } from 'lucide-react';
 import { formatCompactMoney } from '@/lib/format';
 import type { KnownSupplier, SupplierKind } from '@/lib/project-costs';
 
 const kindIcon: Record<SupplierKind, typeof Printer> = {
   Person: UserRound,
+  Worker: HardHat,
   Printer,
   Company: Building2,
 };
@@ -30,10 +31,12 @@ export function supplierStats(supplier: KnownSupplier) {
 export function SupplierPicker({
   value,
   suppliers,
+  placeholder,
   onChange,
 }: {
   value: string;
   suppliers: KnownSupplier[];
+  placeholder?: string;
   /** The typed or picked name, with the supplier's kind when it is one already used. */
   onChange: (name: string, kind?: SupplierKind) => void;
 }) {
@@ -69,7 +72,8 @@ export function SupplierPicker({
         autoComplete="off"
         value={value}
         placeholder={
-          suppliers.length ? 'Pick or type a name' : 'Name of person, printer or company'
+          placeholder ??
+          (suppliers.length ? 'Pick or type a name' : 'Name of person, printer or company')
         }
         onFocus={() => {
           setActive(0);

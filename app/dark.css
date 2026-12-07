@@ -6702,3 +6702,18 @@ html[data-theme='dark'] body .finance-workspace .local-main .sales-document-pane
   border-radius: 0;
 }
 }
+
+:where(html[data-theme='dark']) .project-items {
+  border: 1px solid hsl(0 0% 21.6%);
+  background: #181818;
+}
+:where(html[data-theme='dark']) .project-items > header strong,
+:where(html[data-theme='dark']) .project-items td {
+  color: hsl(0 0% 88%);
+}
+:where(html[data-theme='dark']) .project-items :is(th, td) {
+  border-color: hsl(0 0% 21.6%);
+}
+:where(html[data-theme='dark']) .project-items tfoot td {
+  border-color: hsl(0 0% 26%);
+}

@@ -4,7 +4,13 @@ import { browserClient } from '@/lib/supabase/browser';
 // removed, so the next person on a shared computer cannot read it, and it is tied to
 // the account that wrote it, so it can never be merged into a different account.
 export const workspaceOwnerKey = 'infonits-workspace-owner';
-const keptKeys = new Set(['infonits-finance-login-email', 'infonits-mobile-preview-seed-version']);
+// Kept on sign-out: the login email, the preview seed, and the day the daily briefing
+// was last shown (so it opens once a day, not after every sign-in). None hold workspace data.
+const keptKeys = new Set([
+  'infonits-finance-login-email',
+  'infonits-mobile-preview-seed-version',
+  'infonits-briefing-day',
+]);
 
 export function clearLocalWorkspace() {
   try {
