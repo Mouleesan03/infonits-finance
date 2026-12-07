@@ -29,6 +29,7 @@ import {
   monthlyNeeded,
   payoffPlan,
   savingsTotals,
+  compareWithBank,
   ticketBalance,
   type GoldLoanTicket,
   type GoldPlan,
@@ -90,7 +91,14 @@ type DepositDraft = {
   notes: string;
 };
 
-type PaymentDraft = { ticketId: string; date: string; amount: string; closes: boolean };
+type PaymentDraft = {
+  ticketId: string;
+  date: string;
+  amount: string;
+  closes: boolean;
+  /** Loan taken (the ticket's Advance), corrected while closing when it was entered wrong. */
+  principal: string;
+};
 
 /** Bank-style LKR amount, always with two decimals: LKR 2,445,344.20. */
 const money = (value: number) =>
@@ -252,11 +260,13 @@ export function GoldLoanBoard({
     if (!paymentDraft) return;
     const amount = Number(paymentDraft.amount);
     if (!(amount > 0)) return;
+    const loan = Number(paymentDraft.principal);
     onTicketsChange(
       tickets.map((ticket) =>
         ticket.id === paymentDraft.ticketId
           ? {
               ...ticket,
+              ...(paymentDraft.closes && loan > 0 ? { principal: loan } : {}),
               payments: [
                 ...(ticket.payments ?? []),
                 {
@@ -301,7 +311,13 @@ export function GoldLoanBoard({
     });
   }
 
-  const paymentTicket = paymentDraft ? ticketById.get(paymentDraft.ticketId) : undefined;
+  const savedTicket = paymentDraft ? ticketById.get(paymentDraft.ticketId) : undefined;
+  const draftLoan = Number(paymentDraft?.principal);
+  /** The ticket as it would be with the loan amount typed in the Pay dialog. */
+  const paymentTicket =
+    savedTicket && paymentDraft?.closes && draftLoan > 0
+      ? { ...savedTicket, principal: draftLoan }
+      : savedTicket;
   const paymentBalance = paymentTicket
     ? ticketBalance(paymentTicket, paymentDraft?.date || today)
     : undefined;
@@ -311,6 +327,10 @@ export function GoldLoanBoard({
   const closingInterest = paymentBalance
     ? Math.max(0, paymentAmount - paymentBalance.principal)
     : 0;
+  const closingCheck =
+    paymentTicket && paymentDraft?.closes && paymentAmount > 0
+      ? compareWithBank(paymentTicket, paymentDraft.date || today, paymentAmount)
+      : null;
 
   return (
     <section className="gl-board" aria-labelledby="gl-title">
@@ -538,6 +558,7 @@ export function GoldLoanBoard({
                               date: today,
                               amount: '',
                               closes: false,
+                              principal: String(ticket.principal),
                             })
                           }
                         >
@@ -1135,6 +1156,32 @@ export function GoldLoanBoard({
                 </small>
               </span>
             </label>
+            {paymentDraft.closes && (
+              <label className="wide">
+                <span>Loan taken · Advance (LKR)</span>
+                <input
+                  type="number"
+                  min="1"
+                  step="0.01"
+                  inputMode="decimal"
+                  value={paymentDraft.principal}
+                  onChange={(e) => setPaymentDraft({ ...paymentDraft, principal: e.target.value })}
+                />
+              </label>
+            )}
+            {closingCheck && !closingCheck.matches && (
+              <p className="gl-warn wide" role="alert">
+                <TriangleAlert size={16} aria-hidden="true" />
+                <span>
+                  The bank&apos;s amount is <b>{money(Math.abs(closingCheck.difference))}</b>{' '}
+                  {closingCheck.difference < 0 ? 'less' : 'more'} than {closingCheck.days} days at{' '}
+                  {paymentTicket?.annualRate}%. Check the loan amount above: it is the{' '}
+                  <b>Advance / Overdraft</b> line on the ticket, not the &quot;Amount Payable&quot;
+                  total. The bank&apos;s amount fits a loan of about{' '}
+                  <b>{money(closingCheck.loanFits)}</b>.
+                </span>
+              </p>
+            )}
             {paymentDraft.closes && paymentAmount > 0 && paymentBalance && (
               <p className="gl-form-hint wide">
                 <span>

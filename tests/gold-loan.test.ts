@@ -325,6 +325,17 @@ describe('day by day and the bank check', () => {
       days: 136,
       bankDays: 95.2,
       bankRate: 9.1,
+      matches: false,
+      loanFits: 2300023.85,
+    });
+  });
+
+  it('matches the bank once the loan is the Advance, not the Amount Payable total', () => {
+    const advance = { ...ticket, principal: 2300000 };
+    expect(ticketBalance(advance, '2026-12-07').payable).toBe(2411408.22);
+    expect(compareWithBank(advance, '2026-12-07', 2411433.22)).toMatchObject({
+      difference: 25,
+      matches: true,
     });
   });
 });
