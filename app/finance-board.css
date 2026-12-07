@@ -1096,3 +1096,23 @@
     border-left: 1px solid var(--c-line) !important;
   }
 }
+
+/* Project cost: paid from project value, shown apart from running spending. */
+.fin-project-cost {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px 10px;
+  margin: 4px 0 0;
+  padding: 10px 12px;
+  border: 1px dashed var(--c-line);
+  border-radius: 10px;
+  font-size: 13px;
+}
+.fin-project-cost b {
+  font-variant-numeric: tabular-nums;
+}
+.fin-project-cost small {
+  grid-column: 1 / -1;
+  color: var(--c-muted);
+  font-size: 11.5px;
+}

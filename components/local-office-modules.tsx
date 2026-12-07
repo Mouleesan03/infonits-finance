@@ -18,8 +18,10 @@ import {
 } from './reports-board';
 import { SocialBoard, emptySocial, type SocialStore } from './social-board';
 import {
+  CLIENT_PAYMENT_CATEGORY,
   FinanceBoard,
   OPENING_BALANCE_CATEGORY,
+  PROJECT_COST_CATEGORY,
   type FinanceEntry,
   type UpcomingItem,
 } from './finance-board';
@@ -77,7 +79,14 @@ import { ConfirmDialog } from './ui/confirm-dialog';
 import { DescriptionAssistant } from './ui/description-assistant';
 import { formatWorkspaceMonth, workspaceToday as today } from '@/lib/workspace-date';
 import { projectValueAfterDiscount } from '@/lib/local-project-finance';
-import { outsideLines, paidParts, supplierMoney, type ProjectCost } from '@/lib/project-costs';
+import {
+  outsideLines,
+  paidParts,
+  supplierMoney,
+  type MoneyEntry,
+  type ProjectCost,
+} from '@/lib/project-costs';
+import { invoiceMoneyByProject, projectReceipts } from '@/lib/project-receipts';
 import {
   lineQuantity,
   projectInvoiceRows,
@@ -148,6 +157,8 @@ type ProjectRef = {
   createdAt?: string;
   endDate?: string;
   completedMonth?: string;
+  startMonth?: string;
+  advances?: MoneyEntry[];
   costs?: ProjectCost[];
 };
 type OperatingExpense = {
@@ -345,6 +356,82 @@ const money = (value: number) => formatMoney(value);
 const compactMoney = (value: number) => formatCompactMoney(value);
 const lkr = (amount: number, rate: number) => amount * rate;
 const clientLabel = (client: ClientRef) => client.company.trim() || client.name;
+
+/** Checkable list of a client's open projects, so one invoice can bill several of them. */
+function InvoiceProjectPicker({
+  projects,
+  clientId,
+  picked,
+  onToggle,
+}: {
+  projects: ProjectRef[];
+  clientId: string;
+  picked: string[];
+  onToggle: (projectId: string) => void;
+}) {
+  const chosen = new Set(picked.filter(Boolean));
+  const currency = projects.find((item) => chosen.has(item.id))?.currency;
+  const list = projects.filter(
+    (item) =>
+      chosen.has(item.id) || (item.clientId === clientId && clientId && item.status !== 'Paid'),
+  );
+  return (
+    <div className="wide inv-project-picker">
+      <div className="inv-project-picker-head">
+        <span>Projects to bill</span>
+        {chosen.size ? <small>{chosen.size} selected</small> : null}
+      </div>
+      {!clientId ? (
+        <p className="inv-project-empty">Choose a client to see their open projects.</p>
+      ) : list.length === 0 ? (
+        <p className="inv-project-empty">
+          This client has no open projects. Enter the amount below instead.
+        </p>
+      ) : (
+        <div className="inv-project-list">
+          {list.map((item) => {
+            const on = chosen.has(item.id);
+            const otherCurrency = !on && currency !== undefined && item.currency !== currency;
+            const net = projectValueAfterDiscount(item);
+            const left = Math.max(0, net - (item.recurring ? 0 : item.advance));
+            return (
+              <label
+                key={item.id}
+                className={`inv-project-option${on ? ' is-on' : ''}`}
+                title={otherCurrency ? `Billed in ${item.currency}, not ${currency}` : undefined}
+              >
+                <input
+                  type="checkbox"
+                  checked={on}
+                  disabled={otherCurrency}
+                  onChange={() => onToggle(item.id)}
+                />
+                <span className="inv-project-name">
+                  <strong>{item.project}</strong>
+                  <small>
+                    {item.status}
+                    {item.recurring ? ' · Monthly' : ''}
+                    {otherCurrency ? ` · ${item.currency} — separate invoice` : ''}
+                  </small>
+                </span>
+                <span className="inv-project-money">
+                  <strong>{formatMoney(left, item.currency)}</strong>
+                  {left !== net ? <small>of {formatMoney(net, item.currency)}</small> : null}
+                </span>
+              </label>
+            );
+          })}
+        </div>
+      )}
+      {chosen.size ? (
+        <small className="inv-project-hint">
+          Each project adds its own lines. Discount and advance are the totals of the picked
+          projects.
+        </small>
+      ) : null}
+    </div>
+  );
+}
 const clientColors = [
   '#12b8b0',
   '#ef4444',
@@ -1303,6 +1390,64 @@ function SalesDocuments({
     });
   }
 
+  /**
+   * Adds or removes a project's lines, so one invoice can bill several projects of the
+   * same client. The first project fills line 1; discount and advance are their totals.
+   */
+  function toggleProject(projectId: string) {
+    const project = projects.find((item) => item.id === projectId);
+    if (!project) return;
+    setDraft((current) => {
+      const picked = new Set(
+        [current.projectId, ...current.extraLines.map((line) => line.projectId)].filter(Boolean),
+      );
+      let next = current;
+      if (picked.has(projectId)) {
+        picked.delete(projectId);
+        const extras = current.extraLines.filter((line) => line.projectId !== projectId);
+        if (current.projectId === projectId) {
+          // Line 1 goes with it; the next line, if any, moves up.
+          const [promoted, ...rest] = extras;
+          next = {
+            ...current,
+            projectId: promoted?.projectId ?? '',
+            amount: promoted?.amount ?? '',
+            quantity: promoted?.quantity ?? '',
+            unitPrice: promoted?.unitPrice ?? '',
+            lineTitle: promoted?.title ?? '',
+            description: promoted?.description ?? '',
+            extraLines: rest,
+          };
+        } else next = { ...current, extraLines: extras };
+      } else {
+        picked.add(projectId);
+        const [first, ...rest] = projectInvoiceRows(project);
+        next = current.projectId
+          ? { ...current, extraLines: [...current.extraLines, first, ...rest] }
+          : {
+              ...current,
+              projectId,
+              clientId: project.clientId || current.clientId,
+              currency: project.currency,
+              amount: first.amount,
+              quantity: first.quantity ?? '',
+              unitPrice: first.unitPrice ?? '',
+              lineTitle: first.title ?? '',
+              description: first.description,
+              extraLines: [...current.extraLines, ...rest],
+            };
+      }
+      const chosen = projects.filter((item) => picked.has(item.id));
+      const total = (pick: (item: (typeof projects)[number]) => number) =>
+        String(Math.round(chosen.reduce((sum, item) => sum + pick(item), 0) * 100) / 100);
+      return {
+        ...next,
+        discount: total((item) => item.discount ?? 0),
+        advance: total((item) => (item.recurring ? 0 : (item.advance ?? 0))),
+      };
+    });
+  }
+
   useEffect(() => {
     if (kind !== 'Invoice') return;
     try {
@@ -2181,7 +2326,7 @@ function SalesDocuments({
                 <span>1</span> Essentials
               </legend>
               <div className="form-section-grid">
-                <label className="form-feature-field">
+                <label className="form-feature-field wide">
                   <span>Client *</span>
                   <select
                     required
@@ -2196,64 +2341,52 @@ function SalesDocuments({
                     ))}
                   </select>
                 </label>
-                <label>
-                  <span>Project</span>
-                  <select value={draft.projectId} onChange={(e) => applyProject(e.target.value)}>
-                    <option value="">No project</option>
-                    {projects.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.project}
-                      </option>
-                    ))}
-                  </select>
-                  {draft.projectId ? (
-                    <small>
-                      Amount, description, discount and advance filled from the project.
-                    </small>
-                  ) : null}
-                </label>
-                <label>
-                  <span>Issue date</span>
-                  <input
-                    type="date"
-                    required
-                    value={draft.issueDate}
-                    onInput={(e) =>
-                      setDraft({
-                        ...draft,
-                        issueDate: e.currentTarget.value,
-                        dueDate: e.currentTarget.value ? addDays(e.currentTarget.value, 10) : '',
-                      })
-                    }
-                  />
-                </label>
-                {kind === 'Invoice' && (
+                <InvoiceProjectPicker
+                  projects={projects}
+                  clientId={draft.clientId}
+                  picked={[draft.projectId, ...draft.extraLines.map((line) => line.projectId)]}
+                  onToggle={toggleProject}
+                />
+                <div className="wide inv-date-row">
                   <label>
-                    <span>Service month (optional)</span>
+                    <span>Issue date</span>
                     <input
-                      type="month"
-                      value={draft.serviceMonth}
-                      onInput={(event) =>
-                        setDraft({ ...draft, serviceMonth: event.currentTarget.value })
+                      type="date"
+                      required
+                      value={draft.issueDate}
+                      onInput={(e) =>
+                        setDraft({
+                          ...draft,
+                          issueDate: e.currentTarget.value,
+                          dueDate: e.currentTarget.value ? addDays(e.currentTarget.value, 10) : '',
+                        })
                       }
                     />
-                    <small>
-                      Choose the month the work covers, such as a previous month of maintenance.
-                    </small>
                   </label>
-                )}
-                <label>
-                  <span>Due date</span>
-                  <input
-                    type="date"
-                    value={draft.dueDate}
-                    readOnly={kind === 'Invoice'}
-                    onChange={(event) => setDraft({ ...draft, dueDate: event.target.value })}
-                  />
-                  {kind === 'Invoice' ? (
-                    <small>Automatically set to 10 days after issue.</small>
-                  ) : null}
-                </label>
+                  <label>
+                    <span>Due date</span>
+                    <input
+                      type="date"
+                      value={draft.dueDate}
+                      readOnly={kind === 'Invoice'}
+                      onChange={(event) => setDraft({ ...draft, dueDate: event.target.value })}
+                    />
+                    {kind === 'Invoice' ? <small>Issue date + 10 days</small> : null}
+                  </label>
+                  {kind === 'Invoice' && (
+                    <label>
+                      <span>Service month</span>
+                      <input
+                        type="month"
+                        value={draft.serviceMonth}
+                        onInput={(event) =>
+                          setDraft({ ...draft, serviceMonth: event.currentTarget.value })
+                        }
+                      />
+                      <small>Optional · month the work covers</small>
+                    </label>
+                  )}
+                </div>
               </div>
             </fieldset>
             <fieldset className="form-section">
@@ -3942,7 +4075,9 @@ function PaymentsModule({
         paidParts(line).map((part) => ({
           id: `work-${part.id}`,
           type: 'Expense' as const,
-          category: line.kind === 'Team' ? 'Project work' : 'Suppliers',
+          // Paying for a project's work comes out of the project value, so it is a project
+          // cost, not a running expense.
+          category: PROJECT_COST_CATEGORY,
           note:
             line.kind === 'Team'
               ? line.project
@@ -3955,6 +4090,23 @@ function PaymentsModule({
           status: 'Paid' as const,
         })),
       ),
+      // Client money recorded on projects (advances, or the whole value once marked Paid).
+      ...(() => {
+        const invoiceMoney = invoiceMoneyByProject(documents, items);
+        return projects.flatMap((project) =>
+          projectReceipts(project, invoiceMoney.get(project.id) ?? 0, today()).map((receipt) => ({
+            id: `project-${receipt.id}`,
+            type: 'Income' as const,
+            category: CLIENT_PAYMENT_CATEGORY,
+            note: `${project.project} · ${receipt.note}`,
+            amount: receipt.amount,
+            currency: project.currency,
+            exchangeRate: project.exchangeRate,
+            date: receipt.date,
+            status: 'Paid' as const,
+          })),
+        );
+      })(),
     ],
     [documents, items, operatingExpenses, projects],
   );
@@ -3983,7 +4135,9 @@ function PaymentsModule({
         ? 'invoice'
         : item.id.startsWith('work-')
           ? 'work'
-          : 'expense',
+          : item.id.startsWith('project-')
+            ? 'project'
+            : 'expense',
   }));
   const toCollect: UpcomingItem[] = [
     ...documents
