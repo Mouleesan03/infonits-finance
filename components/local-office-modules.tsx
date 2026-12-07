@@ -26,6 +26,7 @@ import {
   type UpcomingItem,
 } from './finance-board';
 import { quotationFromDraft, type QuotationDraft } from '@/lib/quotation-draft';
+import { createPortal } from 'react-dom';
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { formatCompactMoney, formatDate, formatMoney, formatNumber } from '@/lib/format';
 import {
@@ -41,6 +42,7 @@ import {
   Folder,
   ListTodo,
   Mail,
+  MoreHorizontal,
   MoreVertical,
   Music2,
   Pencil,
@@ -356,6 +358,93 @@ const money = (value: number) => formatMoney(value);
 const compactMoney = (value: number) => formatCompactMoney(value);
 const lkr = (amount: number, rate: number) => amount * rate;
 const clientLabel = (client: ClientRef) => client.company.trim() || client.name;
+
+/** A "more" button that opens a short list of row actions, kept on screen beside the button. */
+function RowMoreMenu({
+  label,
+  actions,
+}: {
+  label: string;
+  actions: {
+    key: string;
+    label: string;
+    icon: React.ReactNode;
+    danger?: boolean;
+    run: () => void;
+  }[];
+}) {
+  const [place, setPlace] = useState<{ top: number; right: number } | null>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!place) return;
+    const close = (event: Event) => {
+      if (event instanceof KeyboardEvent && event.key !== 'Escape') return;
+      if (event.target instanceof Node && menu.current?.contains(event.target)) return;
+      setPlace(null);
+    };
+    document.addEventListener('mousedown', close);
+    document.addEventListener('keydown', close);
+    window.addEventListener('scroll', close, true);
+    window.addEventListener('resize', close);
+    return () => {
+      document.removeEventListener('mousedown', close);
+      document.removeEventListener('keydown', close);
+      window.removeEventListener('scroll', close, true);
+      window.removeEventListener('resize', close);
+    };
+  }, [place]);
+  return (
+    <>
+      <button
+        type="button"
+        className="row-more-button"
+        aria-label={label}
+        aria-haspopup="menu"
+        aria-expanded={Boolean(place)}
+        title="More actions"
+        onMouseDown={(event) => event.stopPropagation()}
+        onClick={(event) => {
+          if (place) return setPlace(null);
+          const box = event.currentTarget.getBoundingClientRect();
+          const height = actions.length * 36 + 12;
+          const below = box.bottom + 6 + height <= window.innerHeight;
+          setPlace({
+            top: below ? box.bottom + 6 : Math.max(8, box.top - 6 - height),
+            right: Math.max(8, window.innerWidth - box.right),
+          });
+        }}
+      >
+        <MoreHorizontal size={16} />
+      </button>
+      {place &&
+        createPortal(
+          <div
+            ref={menu}
+            className="row-more-menu"
+            role="menu"
+            style={{ top: place.top, right: place.right }}
+          >
+            {actions.map((action) => (
+              <button
+                key={action.key}
+                type="button"
+                role="menuitem"
+                className={action.danger ? 'is-danger' : undefined}
+                onClick={() => {
+                  setPlace(null);
+                  action.run();
+                }}
+              >
+                {action.icon}
+                {action.label}
+              </button>
+            ))}
+          </div>,
+          document.body,
+        )}
+    </>
+  );
+}
 
 /** Checkable list of a client's open projects, so one invoice can bill several of them. */
 function InvoiceProjectPicker({
@@ -2892,85 +2981,91 @@ function SalesDocuments({
                       )}
                     </td>
                     <td className="office-row-actions" data-label="Actions">
-                      <button
-                        aria-label={`Edit ${item.number}`}
-                        title="Edit"
-                        onClick={() => editDocument(item)}
-                      >
-                        <Pencil size={15} />
-                      </button>
-                      <button
-                        aria-label={`Preview ${item.number}`}
-                        title="Preview"
-                        onClick={() => setPreview(item)}
-                      >
-                        <Eye size={15} />
-                      </button>
-                      <button
-                        aria-label={`Share ${item.number}`}
-                        title="Share by WhatsApp or email"
-                        onClick={() => setShareTarget(item)}
-                      >
-                        <Share2 size={15} />
-                      </button>
-                      {kind === 'Invoice' && (
+                      <div className="row-action-group">
                         <button
-                          aria-label={`Record payment for ${item.number}`}
-                          title="Record payment"
-                          onClick={() => {
-                            const remaining = Math.max(
-                              0,
-                              documentTotal(item) - paidForInvoice(item.id, payments),
-                            );
-                            setPaymentTarget(item);
-                            setPaymentDraft({
-                              amount: String(remaining || ''),
-                              date: today(),
-                              note: '',
-                            });
-                          }}
+                          aria-label={`Preview ${item.number}`}
+                          title="Preview"
+                          onClick={() => setPreview(item)}
                         >
-                          <CircleDollarSign size={15} />
+                          <Eye size={15} />
                         </button>
-                      )}
-                      {kind === 'Invoice' && item.status !== 'Paid' && (
                         <button
-                          aria-label={`Prepare payment reminder for ${item.number}`}
-                          title="Payment reminder"
-                          onClick={() => {
-                            setReminderCopied(false);
-                            setReminderTone('friendly');
-                            setReminderText(paymentReminder(item));
-                            setReminderError('');
-                            setReminderTarget(item);
-                          }}
+                          aria-label={`Edit ${item.number}`}
+                          title="Edit"
+                          onClick={() => editDocument(item)}
                         >
-                          <Mail size={15} />
+                          <Pencil size={15} />
                         </button>
-                      )}
-                      {kind === 'Invoice' && (
-                        <button
-                          aria-label={`Download ${item.number} PDF`}
-                          title="Download PDF"
-                          onClick={() =>
-                            void downloadInvoicePdf(
-                              item,
-                              clientDetails.get(item.clientId),
-                              projectNames.get(item.projectId) ?? 'Professional services',
-                            )
-                          }
-                        >
-                          <FileDown size={15} />
-                        </button>
-                      )}
-                      <button
-                        className="local-delete"
-                        aria-label={`Delete ${item.number}`}
-                        title="Move to trash"
-                        onClick={() => moveToTrash(item)}
-                      >
-                        <Trash2 size={15} />
-                      </button>
+                        {kind === 'Invoice' && (
+                          <button
+                            aria-label={`Record payment for ${item.number}`}
+                            title="Record payment"
+                            onClick={() => {
+                              const remaining = Math.max(
+                                0,
+                                documentTotal(item) - paidForInvoice(item.id, payments),
+                              );
+                              setPaymentTarget(item);
+                              setPaymentDraft({
+                                amount: String(remaining || ''),
+                                date: today(),
+                                note: '',
+                              });
+                            }}
+                          >
+                            <CircleDollarSign size={15} />
+                          </button>
+                        )}
+                        <RowMoreMenu
+                          label={`More actions for ${item.number}`}
+                          actions={[
+                            {
+                              key: 'share',
+                              label: 'Share',
+                              icon: <Share2 size={15} />,
+                              run: () => setShareTarget(item),
+                            },
+                            ...(kind === 'Invoice' && item.status !== 'Paid'
+                              ? [
+                                  {
+                                    key: 'reminder',
+                                    label: 'Payment reminder',
+                                    icon: <Mail size={15} />,
+                                    run: () => {
+                                      setReminderCopied(false);
+                                      setReminderTone('friendly');
+                                      setReminderText(paymentReminder(item));
+                                      setReminderError('');
+                                      setReminderTarget(item);
+                                    },
+                                  },
+                                ]
+                              : []),
+                            ...(kind === 'Invoice'
+                              ? [
+                                  {
+                                    key: 'pdf',
+                                    label: 'Download PDF',
+                                    icon: <FileDown size={15} />,
+                                    run: () =>
+                                      void downloadInvoicePdf(
+                                        item,
+                                        clientDetails.get(item.clientId),
+                                        projectNames.get(item.projectId) ?? 'Professional services',
+                                      ),
+                                  },
+                                ]
+                              : []),
+                            {
+                              key: 'trash',
+                              label: 'Move to trash',
+                              icon: <Trash2 size={15} />,
+                              danger: true,
+                              run: () => moveToTrash(item),
+                            },
+                          ]}
+                        />
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -4038,9 +4133,19 @@ function PaymentsModule({
     date: today(),
     status: 'Paid' as Payment['status'],
   });
+  // An invoice marked Paid by hand keeps its saved status, so read the status the page shows.
+  const invoices = useMemo(
+    () =>
+      documents.map((item) =>
+        item.kind === 'Invoice'
+          ? { ...item, status: resolveInvoiceStatus(item, today(), paidForInvoice(item.id, items)) }
+          : item,
+      ),
+    [documents, items],
+  );
   const automaticRows = useMemo<Payment[]>(
     () => [
-      ...documents
+      ...invoices
         .filter(
           (item) =>
             item.kind === 'Invoice' &&
@@ -4052,7 +4157,8 @@ function PaymentsModule({
           type: 'Income' as const,
           category: 'Paid invoice',
           note: item.number,
-          amount: item.amount,
+          // What the client paid on this invoice: after discount and any advance taken off.
+          amount: documentTotal(item),
           currency: item.currency,
           exchangeRate: item.exchangeRate,
           date: item.issueDate,
@@ -4092,9 +4198,9 @@ function PaymentsModule({
       ),
       // Client money recorded on projects (advances, or the whole value once marked Paid).
       ...(() => {
-        const invoiceMoney = invoiceMoneyByProject(documents, items);
+        const invoiceMoney = invoiceMoneyByProject(invoices, items);
         return projects.flatMap((project) =>
-          projectReceipts(project, invoiceMoney.get(project.id) ?? 0, today()).map((receipt) => ({
+          projectReceipts(project, invoiceMoney.get(project.id), today()).map((receipt) => ({
             id: `project-${receipt.id}`,
             type: 'Income' as const,
             category: CLIENT_PAYMENT_CATEGORY,
@@ -4108,7 +4214,7 @@ function PaymentsModule({
         );
       })(),
     ],
-    [documents, items, operatingExpenses, projects],
+    [invoices, items, operatingExpenses, projects],
   );
   const ledgerRows = useMemo(
     () =>
@@ -4140,7 +4246,7 @@ function PaymentsModule({
             : 'expense',
   }));
   const toCollect: UpcomingItem[] = [
-    ...documents
+    ...invoices
       .filter((item) => item.kind === 'Invoice' && item.status !== 'Paid')
       .map((item) => ({
         id: `collect-${item.id}`,
@@ -5309,7 +5415,13 @@ function ReportsModule({
       issueDate: item.issueDate,
       dueDate: invoiceDueDate(item),
       total: lkr(documentTotal(item), item.exchangeRate),
-      paid: lkr(paidForInvoice(item.id, payments), item.exchangeRate),
+      // An invoice marked Paid without payments recorded counts as fully paid.
+      paid: lkr(
+        resolveInvoiceStatus(item, now, paidForInvoice(item.id, payments)) === 'Paid'
+          ? Math.max(documentTotal(item), paidForInvoice(item.id, payments))
+          : paidForInvoice(item.id, payments),
+        item.exchangeRate,
+      ),
     }));
   const quotes: ReportQuote[] = documents
     .filter((item) => item.kind === 'Quotation')

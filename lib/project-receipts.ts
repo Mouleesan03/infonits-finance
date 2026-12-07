@@ -1,4 +1,5 @@
 import { invoiceProjectShares, type InvoiceLine } from './invoice-lines';
+import { invoiceTotal } from './local-invoice-status';
 import type { MoneyEntry } from './project-costs';
 
 /** One payment from a client that reached the business, in the project's own currency. */
@@ -30,6 +31,9 @@ type ReceiptInvoice = {
   kind: string;
   status: string;
   amount: number;
+  taxRate?: number;
+  discount?: number;
+  advance?: number;
   exchangeRate: number;
   projectId: string;
   items?: InvoiceLine[];
@@ -46,40 +50,44 @@ type ReceiptPayment = {
 
 const round = (value: number) => Math.round(value * 100) / 100;
 
+/** Money (LKR) a project already got that the finance tracker counts on its own. */
+export type CountedMoney = {
+  /** Through invoices: linked payments, or a Paid invoice's total. */
+  invoices: number;
+  /** Paid income recorded by hand against the project, such as an advance. */
+  manual: number;
+};
+
 /**
- * Money (LKR) each project already got that the finance tracker counts on its own: paid income
- * linked to an invoice, a Paid invoice with no linked payment, or paid income recorded by hand
- * against the project.
+ * Money each project already got through invoices or hand-recorded income.
+ * Invoices must carry the status the page shows (a Paid override included).
  */
 export function invoiceMoneyByProject(
   documents: readonly ReceiptInvoice[],
   payments: readonly ReceiptPayment[],
 ) {
+  const byProject = new Map<string, CountedMoney>();
+  const add = (projectId: string, key: keyof CountedMoney, value: number) => {
+    const counted = byProject.get(projectId) ?? { invoices: 0, manual: 0 };
+    counted[key] += value;
+    byProject.set(projectId, counted);
+  };
   const linked = new Map<string, number>();
-  const byProject = new Map<string, number>();
   for (const payment of payments) {
     if (payment.type !== 'Income' || payment.status !== 'Paid') continue;
-    if (!payment.invoiceId) {
-      if (payment.projectId)
-        byProject.set(
-          payment.projectId,
-          (byProject.get(payment.projectId) ?? 0) + payment.amount * (payment.exchangeRate || 1),
-        );
-      continue;
-    }
-    linked.set(
-      payment.invoiceId,
-      (linked.get(payment.invoiceId) ?? 0) + payment.amount * (payment.exchangeRate || 1),
-    );
+    const value = payment.amount * (payment.exchangeRate || 1);
+    if (payment.invoiceId)
+      linked.set(payment.invoiceId, (linked.get(payment.invoiceId) ?? 0) + value);
+    else if (payment.projectId) add(payment.projectId, 'manual', value);
   }
   for (const invoice of documents) {
     if (invoice.kind !== 'Invoice') continue;
     const received =
       linked.get(invoice.id) ??
-      (invoice.status === 'Paid' ? invoice.amount * (invoice.exchangeRate || 1) : 0);
+      (invoice.status === 'Paid' ? invoiceTotal(invoice) * (invoice.exchangeRate || 1) : 0);
     if (!received) continue;
     for (const [projectId, share] of invoiceProjectShares(invoice)) {
-      byProject.set(projectId, (byProject.get(projectId) ?? 0) + received * share);
+      add(projectId, 'invoices', received * share);
     }
   }
   return byProject;
@@ -93,14 +101,16 @@ function paidInFullDate(project: ReceiptProject, today: string) {
 }
 
 /**
- * Client money a project brought in that invoices have not already counted.
- * Advances count on the day they were recorded. A project marked Paid has received its whole
- * value, so whatever is left after the advances counts on the day it was completed.
- * Recurring projects only count their advances; their monthly money comes through invoices.
+ * Client money a project brought in that the tracker does not already count.
+ * Advances count on the day they were recorded. Invoices bill what is left after the advance,
+ * so a project marked Paid also counts the value its advances and paid invoices do not cover,
+ * on the day it was completed. Income recorded by hand against the project is taken off the
+ * advances first. Recurring projects only count their advances; their monthly money comes
+ * through invoices.
  */
 export function projectReceipts(
   project: ReceiptProject,
-  invoiceMoneyLkr: number,
+  counted: CountedMoney | undefined,
   today: string,
 ): ProjectReceipt[] {
   const rate = project.exchangeRate || 1;
@@ -121,21 +131,23 @@ export function projectReceipts(
       : [];
   const advanceTotal = advances.reduce((sum, entry) => sum + entry.amount, 0);
   const net = Math.max(0, project.value - (project.discount ?? 0));
+  const invoiced = (counted?.invoices ?? 0) / rate;
   const list = [...advances];
-  if (!project.recurring && project.status === 'Paid' && net > advanceTotal + 0.005) {
+  const rest = net - advanceTotal - invoiced;
+  if (!project.recurring && project.status === 'Paid' && rest > 0.005) {
     list.push({
       id: 'paid-in-full',
       date: paidInFullDate(project, today),
-      amount: net - advanceTotal,
+      amount: rest,
       note: 'Paid in full',
     });
   }
-  // Invoice money is already counted elsewhere, so take it off the oldest receipts first.
-  let counted = invoiceMoneyLkr / rate;
+  // Income already recorded by hand comes off the oldest receipts first.
+  let manual = (counted?.manual ?? 0) / rate;
   const receipts: ProjectReceipt[] = [];
   for (const entry of list) {
-    const taken = Math.min(entry.amount, Math.max(0, counted));
-    counted -= taken;
+    const taken = Math.min(entry.amount, Math.max(0, manual));
+    manual -= taken;
     const amount = round(entry.amount - taken);
     if (amount <= 0) continue;
     receipts.push({

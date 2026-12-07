@@ -942,7 +942,8 @@ export function LocalFinance() {
         const invoiceReceived = row.recurring
           ? receipts?.byServiceMonth.get(month)
           : receipts?.total;
-        const receivedLkr = Math.max(recordedReceived, invoiceReceived ?? 0);
+        // Invoices bill what is left after the advance, so the two add up.
+        const receivedLkr = recordedReceived + (invoiceReceived ?? 0);
         const manualStatus =
           row.recurring && row.manualStatusMonth && row.manualStatusMonth !== month
             ? undefined
@@ -1079,12 +1080,12 @@ export function LocalFinance() {
           (item) =>
             item.kind === 'Invoice' && item.status === 'Paid' && !linkedInvoices.has(item.id),
         )
-        .reduce((sum, item) => sum + value(item.amount, item.exchangeRate), 0) +
+        .reduce((sum, item) => sum + value(invoiceTotal(item), item.exchangeRate), 0) +
       // Client money recorded on projects that invoices have not already counted.
       (() => {
         const invoiceMoney = invoiceMoneyByProject(officeOverview.documents, paid);
         return effectiveRows
-          .flatMap((row) => projectReceipts(row, invoiceMoney.get(row.id) ?? 0, today()))
+          .flatMap((row) => projectReceipts(row, invoiceMoney.get(row.id), today()))
           .filter((receipt) => receipt.date <= today())
           .reduce((sum, receipt) => {
             const row = effectiveRows.find((item) => item.id === receipt.projectId);
