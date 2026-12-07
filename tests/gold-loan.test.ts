@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest';
 import {
   addMonths,
   compareWithBank,
+  takeFromDeposit,
+  allocateSavings,
+  undoTakeFromDeposit,
   ticketSchedule,
   clearOrder,
   contributionMonths,
@@ -337,5 +340,57 @@ describe('day by day and the bank check', () => {
       difference: 25,
       matches: true,
     });
+  });
+});
+
+describe('paying a ticket from savings', () => {
+  const deposit = {
+    id: 'd',
+    place: 'Commercial Bank',
+    amount: 1000000,
+    annualRate: 8,
+    termLength: 12,
+    termUnit: 'months' as const,
+    startDate: '2026-12-01',
+    autoRenew: false,
+  };
+
+  it('closes the deposit and keeps what is left as a new one', () => {
+    const { taken, closed, rest } = takeFromDeposit(deposit, '2026-12-07', 400000, 'r');
+    expect(taken).toBe(400000);
+    expect(closed.withdrawnDate).toBe('2026-12-07');
+    expect(rest).toMatchObject({ id: 'r', amount: 600000, startDate: '2026-12-07' });
+    expect(rest?.withdrawnDate).toBeUndefined();
+  });
+
+  it('takes no more than the deposit holds', () => {
+    const { taken, rest } = takeFromDeposit(deposit, '2026-12-07', 1500000, 'r');
+    expect(taken).toBe(1000000);
+    expect(rest).toBeUndefined();
+  });
+
+  it('puts the deposit back on undo', () => {
+    const { closed, rest } = takeFromDeposit(deposit, '2026-12-07', 400000, 'r');
+    expect(
+      undoTakeFromDeposit([closed, rest!], { depositId: 'd', amount: 400000, restId: 'r' }),
+    ).toEqual([{ ...deposit, withdrawnDate: undefined }]);
+  });
+
+  it('splits a payment across several savings', () => {
+    const picks = [
+      { id: 'a', value: 1000000 },
+      { id: 'b', value: 3000000 },
+    ];
+    expect(allocateSavings(picks, 2411433.22)).toEqual([
+      { id: 'a', amount: 1000000 },
+      { id: 'b', amount: 1411433.22 },
+    ]);
+    expect(allocateSavings([{ ...picks[0], typed: 500000 }, picks[1]], 2411433.22)).toEqual([
+      { id: 'a', amount: 500000 },
+      { id: 'b', amount: 1911433.22 },
+    ]);
+    expect(allocateSavings([{ id: 'a', value: 100, typed: 500 }], 50)).toEqual([
+      { id: 'a', amount: 50 },
+    ]);
   });
 });
