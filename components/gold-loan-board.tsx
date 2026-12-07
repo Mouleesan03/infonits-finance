@@ -23,6 +23,9 @@ import {
   daysBetween,
   DEFAULT_DEPOSIT_TAX,
   depositPosition,
+  takeFromDeposit,
+  allocateSavings,
+  undoTakeFromDeposit,
   forecast,
   indications,
   loanTotals,
@@ -33,6 +36,7 @@ import {
   ticketBalance,
   type GoldLoanTicket,
   type GoldPlan,
+  type SavingFunding,
   type Indication,
   type SavingsDeposit,
   type TermUnit,
@@ -98,6 +102,8 @@ type PaymentDraft = {
   closes: boolean;
   /** Loan taken (the ticket's Advance), corrected while closing when it was entered wrong. */
   principal: string;
+  /** Savings picked to pay from, in the order picked, with any amount typed for each. */
+  sources: Array<{ id: string; typed: string }>;
 };
 
 /** Bank-style LKR amount, always with two decimals: LKR 2,445,344.20. */
@@ -261,6 +267,29 @@ export function GoldLoanBoard({
     const amount = Number(paymentDraft.amount);
     if (!(amount > 0)) return;
     const loan = Number(paymentDraft.principal);
+    const date = paymentDraft.date || today;
+    const ticket = ticketById.get(paymentDraft.ticketId);
+    const fromSavings: SavingFunding[] = [];
+    let nextDeposits = deposits;
+    for (const { id, amount: wanted } of savingsSplit(paymentDraft)) {
+      const source = nextDeposits.find((deposit) => deposit.id === id);
+      if (!source || wanted <= 0) continue;
+      const restId = newId();
+      const { taken, closed, rest } = takeFromDeposit(
+        source,
+        date,
+        wanted,
+        restId,
+        `Left after paying ticket #${ticket?.ticketNumber ?? ''}`,
+      );
+      if (taken <= 0) continue;
+      fromSavings.push({ depositId: id, amount: taken, ...(rest ? { restId } : {}) });
+      nextDeposits = [
+        ...nextDeposits.map((deposit) => (deposit.id === id ? closed : deposit)),
+        ...(rest ? [rest] : []),
+      ];
+    }
+    if (fromSavings.length > 0) onDepositsChange(nextDeposits);
     onTicketsChange(
       tickets.map((ticket) =>
         ticket.id === paymentDraft.ticketId
@@ -271,9 +300,10 @@ export function GoldLoanBoard({
                 ...(ticket.payments ?? []),
                 {
                   id: newId(),
-                  date: paymentDraft.date || today,
+                  date,
                   amount,
                   ...(paymentDraft.closes ? { closes: true } : {}),
+                  ...(fromSavings.length > 0 ? { fromSavings } : {}),
                 },
               ],
             }
@@ -327,6 +357,34 @@ export function GoldLoanBoard({
   const closingInterest = paymentBalance
     ? Math.max(0, paymentAmount - paymentBalance.principal)
     : 0;
+  const paymentDate = paymentDraft?.date || today;
+  /** Deposits holding money on the payment day, to pay from. */
+  const usableDeposits = deposits
+    .map((deposit) => ({ deposit, value: depositPosition(deposit, paymentDate).value }))
+    .filter(({ value }) => value > 0);
+  /** How the payment is split across the savings picked, in LKR per deposit. */
+  function savingsSplit(draft: PaymentDraft) {
+    const day = draft.date || today;
+    return allocateSavings(
+      draft.sources.flatMap(({ id, typed }) => {
+        const deposit = deposits.find((item) => item.id === id);
+        return deposit
+          ? [{ id, value: depositPosition(deposit, day).value, typed: Number(typed) || undefined }]
+          : [];
+      }),
+      Number(draft.amount) || 0,
+    );
+  }
+  const split = paymentDraft ? savingsSplit(paymentDraft) : [];
+  const fromSavingsTotal = split.reduce((sum, part) => sum + part.amount, 0);
+  const toggleSource = (id: string) =>
+    paymentDraft &&
+    setPaymentDraft({
+      ...paymentDraft,
+      sources: paymentDraft.sources.some((source) => source.id === id)
+        ? paymentDraft.sources.filter((source) => source.id !== id)
+        : [...paymentDraft.sources, { id, typed: '' }],
+    });
   const closingCheck =
     paymentTicket && paymentDraft?.closes && paymentAmount > 0
       ? compareWithBank(paymentTicket, paymentDraft.date || today, paymentAmount)
@@ -442,6 +500,12 @@ export function GoldLoanBoard({
                   .filter((payment) => payment.date <= today)
                   .reduce((latest, payment) => (payment.date > latest ? payment.date : latest), '');
                 const interestDays = Math.max(0, daysBetween(lastPaid || ticket.startDate, today));
+                const fromSavings = (ticket.payments ?? []).reduce(
+                  (sum, payment) =>
+                    sum +
+                    (payment.fromSavings ?? []).reduce((total, part) => total + part.amount, 0),
+                  0,
+                );
                 const atMaturity =
                   ticket.maturityDate && ticket.maturityDate > today
                     ? ticketBalance(ticket, ticket.maturityDate)
@@ -483,6 +547,14 @@ export function GoldLoanBoard({
                           Principal {money(ticket.principal)} + interest{' '}
                           <b>{money(now.interestToDate)}</b>
                         </small>
+                        {fromSavings > 0 && (
+                          <small>
+                            {money(fromSavings)} from savings
+                            {now.paid - fromSavings >= 0.5
+                              ? ` · ${money(now.paid - fromSavings)} from other money`
+                              : ''}
+                          </small>
+                        )}
                       </div>
                     ) : (
                       <div className="gl-hero">
@@ -559,6 +631,7 @@ export function GoldLoanBoard({
                               amount: '',
                               closes: false,
                               principal: String(ticket.principal),
+                              sources: [],
                             })
                           }
                         >
@@ -581,15 +654,20 @@ export function GoldLoanBoard({
                           type="button"
                           className="button button-ghost button-sm"
                           title="Undo the last payment"
-                          onClick={() =>
+                          onClick={() => {
+                            const last = ticket.payments.at(-1);
+                            if (last?.fromSavings?.length)
+                              onDepositsChange(
+                                last.fromSavings.toReversed().reduce(undoTakeFromDeposit, deposits),
+                              );
                             onTicketsChange(
                               tickets.map((item) =>
                                 item.id === ticket.id
                                   ? { ...item, payments: item.payments.slice(0, -1) }
                                   : item,
                               ),
-                            )
-                          }
+                            );
+                          }}
                         >
                           <Undo2 size={14} />
                           Undo payment
@@ -1198,6 +1276,82 @@ export function GoldLoanBoard({
                 </span>
               </p>
             )}
+            <fieldset className="gl-sources wide">
+              <legend>Paid from</legend>
+              {usableDeposits.length === 0 ? (
+                <p className="gl-form-hint">
+                  Other money (cash, bank account). Add savings deposits to pay from them.
+                </p>
+              ) : (
+                <>
+                  <small>Tick the savings used. Leave an amount blank to fill what is left.</small>
+                  <ul>
+                    {usableDeposits.map(({ deposit, value }) => {
+                      const picked = paymentDraft.sources.find(
+                        (source) => source.id === deposit.id,
+                      );
+                      const part = split.find((item) => item.id === deposit.id);
+                      return (
+                        <li key={deposit.id} className={picked ? 'is-picked' : ''}>
+                          <label className="gl-source-pick">
+                            <input
+                              type="checkbox"
+                              checked={Boolean(picked)}
+                              onChange={() => toggleSource(deposit.id)}
+                            />
+                            <span>
+                              <b>{deposit.place}</b>
+                              <small>
+                                {deposit.accountNumber ? `${deposit.accountNumber} · ` : ''}
+                                {money(value)}
+                                {picked && part
+                                  ? part.amount >= value - 0.5
+                                    ? ' · all used'
+                                    : ` · ${money(value - part.amount)} left`
+                                  : ''}
+                              </small>
+                            </span>
+                          </label>
+                          {picked && (
+                            <input
+                              type="number"
+                              min="0"
+                              step="0.01"
+                              inputMode="decimal"
+                              aria-label={`Amount from ${deposit.place}`}
+                              placeholder={(part?.amount ?? 0).toFixed(2)}
+                              value={picked.typed}
+                              onChange={(e) =>
+                                setPaymentDraft({
+                                  ...paymentDraft,
+                                  sources: paymentDraft.sources.map((source) =>
+                                    source.id === deposit.id
+                                      ? { ...source, typed: e.target.value }
+                                      : source,
+                                  ),
+                                })
+                              }
+                            />
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                  <p className="gl-form-hint">
+                    <span>
+                      From savings <b>{money(fromSavingsTotal)}</b> · other money{' '}
+                      <b>{money(Math.max(0, paymentAmount - fromSavingsTotal))}</b>
+                      {split.length > 0 && (
+                        <>
+                          . A saving that is partly used starts a new term with what is left on{' '}
+                          {formatDate(paymentDate)}.
+                        </>
+                      )}
+                    </span>
+                  </p>
+                </>
+              )}
+            </fieldset>
             <button className="button button-primary" type="submit">
               <Check size={16} />
               Save payment

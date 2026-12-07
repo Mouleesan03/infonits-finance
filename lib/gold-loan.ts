@@ -21,7 +21,12 @@ export type LoanPayment = {
    * beyond the principal was the interest, even when it differs from the estimate here.
    */
   closes?: boolean;
+  /** Money for this payment taken from savings deposits; the rest came from other money. */
+  fromSavings?: SavingFunding[];
 };
+
+/** How much of a payment came from a deposit, and the deposit that holds what was left. */
+export type SavingFunding = { depositId: string; amount: number; restId?: string };
 
 export type GoldLoanTicket = {
   id: string;
@@ -282,6 +287,68 @@ export function savingsTotals(deposits: SavingsDeposit[], date: string) {
       .map(([place, total]) => ({ place, ...total }))
       .toSorted((left, right) => right.value - left.value),
   };
+}
+
+/**
+ * Takes money out of a deposit on a day, as a bank does when part of it is used:
+ * the deposit closes on that day and what is left starts again as a new deposit
+ * on the same terms. Interest still building in the running term is not paid out.
+ */
+export function takeFromDeposit(
+  deposit: SavingsDeposit,
+  date: string,
+  amount: number,
+  restId: string,
+  note?: string,
+): { taken: number; closed: SavingsDeposit; rest?: SavingsDeposit } {
+  const available = depositPosition(deposit, date).value;
+  const taken = round(Math.min(Math.max(0, amount), available));
+  const left = round(available - taken);
+  const closed = { ...deposit, withdrawnDate: date };
+  if (left < 0.5) return { taken, closed };
+  const rest: SavingsDeposit = {
+    ...deposit,
+    id: restId,
+    amount: left,
+    startDate: date,
+    withdrawnDate: undefined,
+    notes: note ?? deposit.notes,
+  };
+  return { taken, closed, rest };
+}
+
+/**
+ * Splits a payment across the savings picked for it. An amount typed for a saving is
+ * used as it is (up to what it holds); savings left blank fill what is still needed,
+ * in the order they were picked. Nothing goes beyond the payment.
+ */
+export function allocateSavings(
+  picks: Array<{ id: string; value: number; typed?: number }>,
+  payment: number,
+): Array<{ id: string; amount: number }> {
+  let left = Math.max(0, payment);
+  const fixed = new Map<string, number>();
+  for (const pick of picks) {
+    if (!(pick.typed && pick.typed > 0)) continue;
+    const amount = round(Math.min(pick.typed, pick.value, left));
+    fixed.set(pick.id, amount);
+    left = round(left - amount);
+  }
+  return picks.map((pick) => {
+    if (fixed.has(pick.id)) return { id: pick.id, amount: fixed.get(pick.id)! };
+    const amount = round(Math.min(pick.value, left));
+    left = round(left - amount);
+    return { id: pick.id, amount };
+  });
+}
+
+/** Puts a deposit back as it was before a payment took money from it. */
+export function undoTakeFromDeposit(deposits: SavingsDeposit[], funding: SavingFunding) {
+  return deposits
+    .filter((deposit) => deposit.id !== funding.restId)
+    .map((deposit) =>
+      deposit.id === funding.depositId ? { ...deposit, withdrawnDate: undefined } : deposit,
+    );
 }
 
 // ---------- Plan ----------

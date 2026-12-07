@@ -514,6 +514,9 @@
   }
 }
 @media (max-width: 480px) {
+  .gl-sources li.is-picked {
+    grid-template-columns: minmax(0, 1fr);
+  }
   .gl-kpis {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -537,6 +540,7 @@
     text-align: left;
   }
   .gl-form-hint,
+  .office-form.gl-form > .gl-sources,
   .office-form.gl-form .gl-check.wide,
   .office-form.gl-form > label.wide,
   .office-form.gl-form > .gl-warn {
@@ -630,6 +634,88 @@
   flex: none;
   margin-top: 1px;
   color: var(--c-warn);
+}
+
+/* "Paid from": savings picked for a ticket payment. */
+.office-form.gl-form > .gl-sources {
+  grid-column: span 2;
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.gl-sources legend {
+  margin-bottom: 6px;
+  padding: 0;
+  color: var(--c-ink);
+  font-size: 13px;
+  font-weight: 600;
+}
+.gl-sources > .gl-form-hint {
+  grid-column: auto;
+}
+.gl-sources > small {
+  color: var(--c-muted);
+  font-size: 12.5px;
+}
+.gl-sources ul {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.gl-sources li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 170px;
+  gap: 10px;
+  align-items: center;
+  padding: 8px 10px;
+  border: 1px solid var(--c-line);
+  border-radius: 10px;
+}
+.gl-sources li.is-picked {
+  border-color: color-mix(in srgb, var(--c-accent) 45%, var(--c-line));
+  background: color-mix(in srgb, var(--c-accent) 6%, var(--c-surface));
+}
+.gl-sources li:not(.is-picked) {
+  grid-template-columns: minmax(0, 1fr);
+}
+.office-form.gl-form .gl-source-pick {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  min-width: 0;
+  cursor: pointer;
+}
+.gl-source-pick input {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  min-height: 18px;
+}
+.gl-source-pick > span {
+  display: grid;
+  min-width: 0;
+}
+.gl-source-pick b {
+  color: var(--c-ink);
+  font-size: 13.5px;
+  font-weight: 600;
+}
+.gl-source-pick small {
+  overflow: hidden;
+  color: var(--c-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gl-sources li > input {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
 }
 
 /* Small extra next to a figure, e.g. "· 136 days" or "of LKR 6,000 · 3 months". */
