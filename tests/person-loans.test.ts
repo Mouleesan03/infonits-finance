@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { dueState, peopleSummary, personLoanBalance, type PersonLoan } from '@/lib/person-loans';
+import {
+  dueState,
+  interestPosition,
+  monthlyInterestTotals,
+  peopleSummary,
+  personLoanBalance,
+  type PersonLoan,
+} from '@/lib/person-loans';
 
 const loan = (patch: Partial<PersonLoan> = {}): PersonLoan => ({
   id: 'l1',
@@ -71,5 +78,60 @@ describe('dueState', () => {
       repayments: [{ id: 'r', date: '2026-11-30', amount: 100_000 }],
     });
     expect(dueState(paid, '2026-12-04')).toBeNull();
+  });
+});
+
+describe('monthly interest', () => {
+  const withInterest = (patch: Partial<PersonLoan> = {}) =>
+    loan({ date: '2026-09-15', interest: { type: 'percent', value: 2 }, ...patch });
+
+  it('falls due on the loan day each month', () => {
+    const position = interestPosition(withInterest(), '2026-12-07');
+    // 15 Oct and 15 Nov have passed; 15 Dec has not.
+    expect(position).toMatchObject({
+      monthly: 2000,
+      monthsDue: 2,
+      dueToDate: 4000,
+      paid: 0,
+      owed: 4000,
+      nextDate: '2026-10-15',
+    });
+  });
+
+  it('counts interest payments apart from paying the amount back', () => {
+    const record = withInterest({
+      repayments: [
+        { id: 'i1', date: '2026-10-15', amount: 2000, kind: 'interest' },
+        { id: 'i2', date: '2026-11-15', amount: 2000, kind: 'interest' },
+      ],
+    });
+    expect(personLoanBalance(record).outstanding).toBe(100_000);
+    expect(interestPosition(record, '2026-12-07')).toMatchObject({
+      owed: 0,
+      nextDate: '2026-12-15',
+    });
+  });
+
+  it('takes a smaller amount owed into the next month', () => {
+    const record = withInterest({
+      repayments: [{ id: 'r', date: '2026-10-20', amount: 50_000 }],
+    });
+    // Each month uses what was owed at its start: 15 Sep–15 Oct and 15 Oct–15 Nov on
+    // 100,000; from 15 Nov on 50,000.
+    expect(interestPosition(record, '2026-12-15')?.dueToDate).toBe(5000);
+    expect(interestPosition(record, '2026-12-15')?.monthly).toBe(1000);
+  });
+
+  it('takes a fixed amount each month and totals what you pay', () => {
+    const fixed = withInterest({ interest: { type: 'fixed', value: 5000 } });
+    expect(interestPosition(fixed, '2026-12-07')?.dueToDate).toBe(10_000);
+    expect(monthlyInterestTotals([fixed, loan()], '2026-12-07')).toMatchObject({
+      iPay: 5000,
+      iOweNow: 10_000,
+    });
+  });
+
+  it('has no interest when none is set', () => {
+    expect(interestPosition(loan(), '2026-12-07')).toBeNull();
   });
 });

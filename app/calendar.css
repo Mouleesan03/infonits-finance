@@ -102,6 +102,7 @@
   --k-payment: #15803d;
   --k-invoice: #2563eb;
   --k-renewal: #b45309;
+  --k-money: #a16207;
   --k-post: #7c3aed;
   --k-event: #0f766e;
 }
@@ -116,6 +117,9 @@
 }
 .is-renewal {
   --kind: var(--k-renewal);
+}
+.is-money {
+  --kind: var(--k-money);
 }
 .is-post {
   --kind: var(--k-post);

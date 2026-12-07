@@ -15,8 +15,11 @@ import {
 import { formatCompactMoney, formatDate, formatMoney } from '@/lib/format';
 import {
   dueState,
+  interestPosition,
+  monthlyInterestTotals,
   peopleSummary,
   personLoanBalance,
+  type MonthlyInterest,
   type PersonLoan,
   type PersonLoanDirection,
 } from '@/lib/person-loans';
@@ -40,9 +43,12 @@ type LoanDraft = {
   date: string;
   dueDate: string;
   note: string;
+  /** No interest, a percent of what is owed each month, or a fixed amount each month. */
+  interestType: 'none' | MonthlyInterest['type'];
+  interestValue: string;
 };
 
-type RepayDraft = { loanId: string; date: string; amount: string };
+type RepayDraft = { loanId: string; date: string; amount: string; kind: 'amount' | 'interest' };
 
 /** Lets the Finance tracker's Add menu open this board's form. */
 export type PeopleMoneyBoardHandle = { add: () => void };
@@ -63,17 +69,30 @@ export function PeopleMoneyBoard({
   const [repay, setRepay] = useState<RepayDraft | null>(null);
   const [removing, setRemoving] = useState<PersonLoan | null>(null);
   const summary = peopleSummary(items);
+  const interestTotals = monthlyInterestTotals(items, today);
 
   function add() {
-    setDraft({ person: '', direction: 'borrowed', amount: '', date: today, dueDate: '', note: '' });
+    setDraft({
+      person: '',
+      direction: 'borrowed',
+      amount: '',
+      date: today,
+      dueDate: '',
+      note: '',
+      interestType: 'none',
+      interestValue: '',
+    });
   }
 
   useImperativeHandle(ref, () => ({ add }));
   const people = [...new Set(items.map((item) => item.person.trim()).filter(Boolean))];
 
+  /** Settled once the amount is back and no interest is left unpaid. */
+  const isSettled = (item: PersonLoan) =>
+    personLoanBalance(item).settled && !((interestPosition(item, today)?.owed ?? 0) > 0);
   const shown = items
     .filter((item) => {
-      const { settled } = personLoanBalance(item);
+      const settled = isSettled(item);
       if (filter === 'settled') return settled;
       if (settled) return false;
       return filter === 'open' || item.direction === filter;
@@ -90,7 +109,13 @@ export function PeopleMoneyBoard({
     if (!draft) return;
     const amount = Number(draft.amount);
     if (!draft.person.trim() || !(amount > 0)) return;
+    const interestValue = Number(draft.interestValue);
+    const interest: MonthlyInterest | undefined =
+      draft.interestType !== 'none' && interestValue > 0
+        ? { type: draft.interestType, value: interestValue }
+        : undefined;
     const fields = {
+      interest,
       person: draft.person.trim(),
       direction: draft.direction,
       amount,
@@ -118,7 +143,12 @@ export function PeopleMoneyBoard({
               ...item,
               repayments: [
                 ...(item.repayments ?? []),
-                { id: crypto.randomUUID(), date: repay.date || today, amount },
+                {
+                  id: crypto.randomUUID(),
+                  date: repay.date || today,
+                  amount,
+                  ...(repay.kind === 'interest' ? { kind: 'interest' as const } : {}),
+                },
               ],
             }
           : item,
@@ -129,6 +159,11 @@ export function PeopleMoneyBoard({
 
   const repayLoan = repay ? items.find((item) => item.id === repay.loanId) : undefined;
   const repayLeft = repayLoan ? personLoanBalance(repayLoan).outstanding : 0;
+  const repayInterest = repayLoan ? interestPosition(repayLoan, repay?.date || today) : null;
+  const interestDue = items.flatMap((item) => {
+    const position = interestPosition(item, today);
+    return position && position.owed > 0 ? [{ item, position }] : [];
+  });
 
   return (
     <section className="gl-board" aria-labelledby="pm-title">
@@ -149,12 +184,20 @@ export function PeopleMoneyBoard({
         <article className="gl-kpi is-interest">
           <span>I owe people</span>
           <strong title={formatMoney(summary.iOwe)}>{formatMoney(summary.iOwe)}</strong>
-          <small>Money I got and must give back</small>
+          <small>
+            {interestTotals.iPay > 0
+              ? `Interest ${formatMoney(interestTotals.iPay)} a month`
+              : 'Money I got and must give back'}
+          </small>
         </article>
         <article className="gl-kpi is-saving">
           <span>People owe me</span>
           <strong title={formatMoney(summary.owedToMe)}>{formatMoney(summary.owedToMe)}</strong>
-          <small>Money I gave and should get back</small>
+          <small>
+            {interestTotals.iGet > 0
+              ? `Interest ${formatMoney(interestTotals.iGet)} a month to me`
+              : 'Money I gave and should get back'}
+          </small>
         </article>
         <article className="gl-kpi">
           <span>Net</span>
@@ -165,8 +208,18 @@ export function PeopleMoneyBoard({
         </article>
       </div>
 
-      {overdue.length > 0 && (
+      {overdue.length + interestDue.length > 0 && (
         <ul className="gl-signals" aria-label="Overdue">
+          {interestDue.map(({ item, position }) => (
+            <li key={`interest-${item.id}`} className="is-bad">
+              <HandCoins size={15} />
+              <span>
+                {item.direction === 'borrowed'
+                  ? `Interest to pay ${item.person}: ${formatMoney(position.owed)}, due since ${formatDate(position.nextDate ?? today)}.`
+                  : `${item.person} owes you ${formatMoney(position.owed)} interest, due since ${formatDate(position.nextDate ?? today)}.`}
+              </span>
+            </li>
+          ))}
           {overdue.map((item) => (
             <li key={item.id} className="is-bad">
               <HandCoins size={15} />
@@ -232,9 +285,10 @@ export function PeopleMoneyBoard({
             {shown.map((item) => {
               const balance = personLoanBalance(item);
               const due = dueState(item, today);
+              const interest = interestPosition(item, today);
               const borrowed = item.direction === 'borrowed';
               return (
-                <li key={item.id} className={balance.settled ? 'is-cleared' : ''}>
+                <li key={item.id} className={isSettled(item) ? 'is-cleared' : ''}>
                   <div className="gl-item-head">
                     <div>
                       <strong>{item.person}</strong>
@@ -243,7 +297,7 @@ export function PeopleMoneyBoard({
                         {borrowed ? 'I got from them' : 'I gave to them'} · {formatDate(item.date)}
                       </span>
                     </div>
-                    {balance.settled ? (
+                    {isSettled(item) ? (
                       <em className="gl-tag is-good">Settled</em>
                     ) : item.dueDate ? (
                       <em
@@ -273,13 +327,66 @@ export function PeopleMoneyBoard({
                       </div>
                     )}
                   </dl>
+                  {interest && (
+                    <dl className="gl-figures pm-interest">
+                      <div>
+                        <dt>
+                          Interest a month
+                          {item.interest?.type === 'percent' ? ` · ${item.interest.value}%` : ''}
+                        </dt>
+                        <dd>{formatMoney(interest.monthly)}</dd>
+                      </div>
+                      <div>
+                        <dt>Interest {borrowed ? 'paid' : 'received'}</dt>
+                        <dd>
+                          {formatMoney(interest.paid)}
+                          <small>
+                            {' '}
+                            of {formatMoney(interest.dueToDate)} · {interest.monthsDue} month
+                            {interest.monthsDue === 1 ? '' : 's'}
+                          </small>
+                        </dd>
+                      </div>
+                      <div>
+                        <dt>Interest not {borrowed ? 'paid' : 'received'}</dt>
+                        <dd className={interest.owed > 0 ? 'is-strong pm-owed' : ''}>
+                          {formatMoney(interest.owed)}
+                        </dd>
+                      </div>
+                      {interest.nextDate && (
+                        <div>
+                          <dt>{interest.owed > 0 ? 'Due since' : 'Next interest'}</dt>
+                          <dd>{formatDate(interest.nextDate)}</dd>
+                        </div>
+                      )}
+                    </dl>
+                  )}
                   {item.note && <p className="gl-note">{item.note}</p>}
                   <div className="gl-actions">
+                    {interest && (interest.owed > 0 || !balance.settled) && (
+                      <button
+                        type="button"
+                        className="button button-outline button-sm"
+                        onClick={() =>
+                          setRepay({
+                            loanId: item.id,
+                            date: today,
+                            amount: String(interest.owed || interest.monthly),
+                            kind: 'interest',
+                          })
+                        }
+                      >
+                        <HandCoins size={14} />
+                        {borrowed ? 'Pay interest' : 'Got interest'}
+                      </button>
+                    )}
                     {!balance.settled && (
                       <button
                         type="button"
                         className="button button-outline button-sm"
-                        onClick={() => setRepay({ loanId: item.id, date: today, amount: '' })}
+                        onClick={() =>
+                          setRepay({ loanId: item.id, date: today, amount: '', kind: 'amount' })
+                        }
                       >
                         <HandCoins size={14} />
                         {borrowed ? 'Pay back' : 'Got back'}
@@ -316,6 +423,8 @@ export function PeopleMoneyBoard({
                           date: item.date,
                           dueDate: item.dueDate ?? '',
                           note: item.note ?? '',
+                          interestType: item.interest?.type ?? 'none',
+                          interestValue: item.interest ? String(item.interest.value) : '',
                         })
                       }
                     >
@@ -340,7 +449,7 @@ export function PeopleMoneyBoard({
       {draft && (
         <FormModal
           title={draft.id ? 'Edit money record' : 'Add money record'}
-          subtitle="Money between you and a person, with no interest."
+          subtitle="Money between you and a person, with or without monthly interest."
           icon={<UsersRound size={19} />}
           onClose={() => setDraft(null)}
         >
@@ -399,6 +508,51 @@ export function PeopleMoneyBoard({
                 onChange={(e) => setDraft({ ...draft, dueDate: e.target.value })}
               />
             </label>
+            <label>
+              <span>Monthly interest</span>
+              <select
+                value={draft.interestType}
+                onChange={(e) =>
+                  setDraft({ ...draft, interestType: e.target.value as LoanDraft['interestType'] })
+                }
+              >
+                <option value="none">No interest</option>
+                <option value="percent">% of what is owed, each month</option>
+                <option value="fixed">Fixed amount each month</option>
+              </select>
+            </label>
+            {draft.interestType !== 'none' && (
+              <label>
+                <span>
+                  {draft.interestType === 'percent' ? 'Percent a month *' : 'LKR a month *'}
+                </span>
+                <input
+                  required
+                  type="number"
+                  min="0.01"
+                  step="0.01"
+                  inputMode="decimal"
+                  value={draft.interestValue}
+                  onChange={(e) => setDraft({ ...draft, interestValue: e.target.value })}
+                />
+              </label>
+            )}
+            {draft.interestType !== 'none' && Number(draft.interestValue) > 0 && (
+              <p className="gl-form-hint wide">
+                <span>
+                  {draft.direction === 'borrowed' ? 'You pay' : 'They pay you'}{' '}
+                  <b>
+                    {formatMoney(
+                      draft.interestType === 'fixed'
+                        ? Number(draft.interestValue)
+                        : (Number(draft.amount) || 0) * (Number(draft.interestValue) / 100),
+                    )}
+                  </b>{' '}
+                  interest each month, due on day {Number((draft.date || today).slice(8, 10))} of
+                  the month.
+                </span>
+              </p>
+            )}
             <label className="wide">
               <span>Note</span>
               <input
@@ -417,11 +571,19 @@ export function PeopleMoneyBoard({
       {repay && repayLoan && (
         <FormModal
           title={
-            repayLoan.direction === 'borrowed'
-              ? `Pay back ${repayLoan.person}`
-              : `Money back from ${repayLoan.person}`
+            repay.kind === 'interest'
+              ? repayLoan.direction === 'borrowed'
+                ? `Pay interest to ${repayLoan.person}`
+                : `Interest from ${repayLoan.person}`
+              : repayLoan.direction === 'borrowed'
+                ? `Pay back ${repayLoan.person}`
+                : `Money back from ${repayLoan.person}`
           }
-          subtitle={`${formatMoney(repayLeft)} left of ${formatMoney(repayLoan.amount)}.`}
+          subtitle={
+            repay.kind === 'interest' && repayInterest
+              ? `${formatMoney(repayInterest.owed)} interest not paid · ${formatMoney(repayInterest.monthly)} a month.`
+              : `${formatMoney(repayLeft)} left of ${formatMoney(repayLoan.amount)}.`
+          }
           icon={<HandCoins size={19} />}
           onClose={() => setRepay(null)}
         >
@@ -447,13 +609,34 @@ export function PeopleMoneyBoard({
               />
             </label>
             <p className="gl-form-hint wide">
-              <button
-                type="button"
-                className="button button-ghost button-sm"
-                onClick={() => setRepay({ ...repay, amount: String(repayLeft) })}
-              >
-                All of it ({formatMoney(repayLeft)})
-              </button>
+              {repay.kind === 'interest' && repayInterest ? (
+                <>
+                  <button
+                    type="button"
+                    className="button button-ghost button-sm"
+                    onClick={() => setRepay({ ...repay, amount: String(repayInterest.monthly) })}
+                  >
+                    One month ({formatMoney(repayInterest.monthly)})
+                  </button>
+                  {repayInterest.owed > repayInterest.monthly && (
+                    <button
+                      type="button"
+                      className="button button-ghost button-sm"
+                      onClick={() => setRepay({ ...repay, amount: String(repayInterest.owed) })}
+                    >
+                      All unpaid ({formatMoney(repayInterest.owed)})
+                    </button>
+                  )}
+                </>
+              ) : (
+                <button
+                  type="button"
+                  className="button button-ghost button-sm"
+                  onClick={() => setRepay({ ...repay, amount: String(repayLeft) })}
+                >
+                  All of it ({formatMoney(repayLeft)})
+                </button>
+              )}
             </p>
             <button className="button button-primary" type="submit">
               <Check size={16} />
