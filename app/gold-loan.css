@@ -536,7 +536,10 @@
     padding-left: 36px;
     text-align: left;
   }
-  .gl-form-hint {
+  .gl-form-hint,
+  .office-form.gl-form .gl-check.wide,
+  .office-form.gl-form > label.wide,
+  .office-form.gl-form > .gl-warn {
     grid-column: auto;
   }
 }
@@ -586,7 +589,7 @@
 
 /* "The bank closed the ticket" option in the payment form. */
 .office-form.gl-form .gl-check.wide {
-  grid-column: 1 / -1;
+  grid-column: span 2;
   align-items: flex-start;
   padding: 10px 12px;
   border: 1px solid var(--c-line);
@@ -603,6 +606,30 @@
 .gl-form .gl-check.wide small {
   color: var(--c-muted);
   font-size: 12.5px;
+}
+
+/* Loan amount field and mismatch warning when closing a ticket. */
+.office-form.gl-form > label.wide,
+.office-form.gl-form > .gl-warn {
+  grid-column: span 2;
+}
+.gl-warn {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--c-warn) 40%, var(--c-line));
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--c-warn) 10%, var(--c-surface));
+  color: var(--c-ink);
+  font-size: 13px;
+  line-height: 1.45;
+}
+.gl-warn > svg {
+  flex: none;
+  margin-top: 1px;
+  color: var(--c-warn);
 }
 
 /* Small extra next to a figure, e.g. "· 136 days" or "of LKR 6,000 · 3 months". */

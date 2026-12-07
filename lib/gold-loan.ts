@@ -555,12 +555,17 @@ export function compareWithBank(ticket: GoldLoanTicket, date: string, bankAmount
   const days = Math.max(0, daysBetween(lastPaid || ticket.startDate, date));
   const bankInterest = round(bankAmount - balance.principal);
   const perDay = balance.principal * dailyRate(ticket.annualRate);
+  const difference = round(bankAmount - balance.payable);
   return {
     estimate: balance.payable,
     estimateInterest: balance.interestDue,
     bankInterest,
-    difference: round(bankAmount - balance.payable),
+    difference,
     days,
+    /** True when the bank's figure is within one day's interest of the estimate. */
+    matches: Math.abs(difference) <= Math.max(1, perDay),
+    /** Loan amount that the bank's figure fits at the ticket's rate over the days counted here. */
+    loanFits: round(bankAmount / (1 + dailyRate(ticket.annualRate) * days)),
     /** Days of interest the bank's figure covers at the ticket's rate. */
     bankDays: perDay > 0 ? Math.round((bankInterest / perDay) * 10) / 10 : 0,
     /** Yearly rate the bank's figure works out to over the days counted here. */

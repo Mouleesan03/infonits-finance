@@ -98,18 +98,26 @@ export function GoldTicketSchedule({
               </div>
               <div>
                 <dt>Difference</dt>
-                <dd className={Math.abs(check.difference) < 1 ? 'is-good' : 'is-warn'}>
+                <dd className={check.matches ? 'is-good' : 'is-warn'}>
                   {Math.abs(check.difference) < 1
                     ? 'Matches'
                     : `${money(Math.abs(check.difference))} ${check.difference < 0 ? 'less' : 'more'}`}
                 </dd>
               </div>
-              {Math.abs(check.difference) >= 1 && (
+              {check.matches && Math.abs(check.difference) >= 1 && (
                 <p>
-                  The bank&apos;s interest equals <b>{check.bankDays} days</b> at{' '}
-                  {ticket.annualRate}%, or <b>{check.bankRate}% a year</b> over {check.days} days.
-                  If the bank counts from a later date (a renewal or a part payment) or uses another
-                  rate, edit the ticket to match its receipt.
+                  Within one day&apos;s interest of the estimate: the difference is likely a bank
+                  charge or rounding.
+                </p>
+              )}
+              {!check.matches && (
+                <p>
+                  The bank&apos;s amount fits a loan of about <b>{money(check.loanFits)}</b> at{' '}
+                  {ticket.annualRate}% for {check.days} days. If that is the{' '}
+                  <b>Advance / Overdraft</b> on the ticket, edit the ticket&apos;s loan amount to it
+                  (not the &quot;Amount Payable&quot; total). Otherwise the bank counts from another
+                  date or rate: its interest equals {check.bankDays} days at {ticket.annualRate}%,
+                  or {check.bankRate}% a year.
                 </p>
               )}
             </dl>
