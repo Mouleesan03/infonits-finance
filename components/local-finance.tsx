@@ -66,6 +66,7 @@ import {
   X,
 } from 'lucide-react';
 import type { OfficeSection } from './local-office-modules';
+import { invoiceMoneyByProject, projectReceipts } from '@/lib/project-receipts';
 import { AttentionBoard, type AttentionHealth, type AttentionItem } from './attention-board';
 import { whatsappNumber } from './invoice-share';
 import { invoiceReminderMessage } from '@/lib/invoice-reminder';
@@ -950,7 +951,8 @@ export function LocalFinance() {
         return {
           ...row,
           manualStatus,
-          receivedLkr,
+          // A project marked Paid has received its whole value: nothing is left to collect.
+          receivedLkr: status === 'Paid' ? Math.max(receivedLkr, value) : receivedLkr,
           status,
           completedMonth: projectCompletionMonth({ ...row, status }, receipts?.lastReceiptMonth),
         };
@@ -1077,7 +1079,18 @@ export function LocalFinance() {
           (item) =>
             item.kind === 'Invoice' && item.status === 'Paid' && !linkedInvoices.has(item.id),
         )
-        .reduce((sum, item) => sum + value(item.amount, item.exchangeRate), 0);
+        .reduce((sum, item) => sum + value(item.amount, item.exchangeRate), 0) +
+      // Client money recorded on projects that invoices have not already counted.
+      (() => {
+        const invoiceMoney = invoiceMoneyByProject(officeOverview.documents, paid);
+        return effectiveRows
+          .flatMap((row) => projectReceipts(row, invoiceMoney.get(row.id) ?? 0, today()))
+          .filter((receipt) => receipt.date <= today())
+          .reduce((sum, receipt) => {
+            const row = effectiveRows.find((item) => item.id === receipt.projectId);
+            return sum + value(receipt.amount, row?.exchangeRate || 1);
+          }, 0);
+      })();
     const moneyOut =
       paidExpenses.reduce((sum, item) => sum + value(item.amount, item.exchangeRate), 0) +
       paid

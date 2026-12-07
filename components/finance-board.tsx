@@ -33,7 +33,7 @@ export type FinanceEntry = {
   value: number;
   date: string;
   status: 'Paid' | 'Pending';
-  source: 'manual' | 'invoice' | 'expense' | 'work';
+  source: 'manual' | 'invoice' | 'expense' | 'work' | 'project';
 };
 
 export type UpcomingItem = {
@@ -45,6 +45,10 @@ export type UpcomingItem = {
 };
 
 export const OPENING_BALANCE_CATEGORY = 'Opening balance';
+/** Paying workers and suppliers for a project: it comes out of the project value. */
+export const PROJECT_COST_CATEGORY = 'Project cost';
+/** Money a client paid on a project (advances, or the rest once the project is Paid). */
+export const CLIENT_PAYMENT_CATEGORY = 'Client payment';
 
 type Period = 'month' | 'quarter' | 'year' | 'all';
 
@@ -96,14 +100,18 @@ const isFlow = (entry: FinanceEntry) =>
 function sumFlows(entries: FinanceEntry[], from?: string, to?: string) {
   let moneyIn = 0;
   let moneyOut = 0;
+  let projectCost = 0;
   for (const entry of entries) {
     if (!isFlow(entry)) continue;
     const month = monthKey(entry.date);
     if (from && (month < from || month > (to ?? from))) continue;
     if (entry.type === 'Income') moneyIn += entry.value;
-    else moneyOut += entry.value;
+    else {
+      moneyOut += entry.value;
+      if (entry.category === PROJECT_COST_CATEGORY) projectCost += entry.value;
+    }
   }
-  return { moneyIn, moneyOut, net: moneyIn - moneyOut };
+  return { moneyIn, moneyOut, projectCost, net: moneyIn - moneyOut };
 }
 
 function change(current: number, previous: number) {
@@ -135,7 +143,8 @@ const sourceLabels: Record<FinanceEntry['source'], string> = {
   manual: 'Added by you',
   invoice: 'From invoices',
   expense: 'From expenses',
-  work: 'Project work',
+  work: 'Paid for project work',
+  project: 'From projects',
 };
 
 /** Cash in hand from paid records: money in minus money out, plus savings and loans recorded. */
@@ -202,7 +211,9 @@ export function FinanceBoard({
   const spending = (() => {
     const byCategory = new Map<string, number>();
     for (const entry of entries) {
-      if (!isFlow(entry) || entry.type !== 'Expense') continue;
+      // Project cost is paid out of project value, so it is not running spending.
+      if (!isFlow(entry) || entry.type !== 'Expense' || entry.category === PROJECT_COST_CATEGORY)
+        continue;
       const month = monthKey(entry.date);
       if (range && (month < range.from || month > range.to)) continue;
       byCategory.set(entry.category, (byCategory.get(entry.category) ?? 0) + entry.value);
@@ -252,12 +263,6 @@ export function FinanceBoard({
       list.push({
         tone: 'info',
         text: `Monthly bills cost ${formatCompactMoney(monthlyBills)} a month, ${formatCompactMoney(monthlyBills * 12)} a year. Cancel subscriptions you no longer use.`,
-      });
-    const work = spending.slices.find((slice) => slice.label === 'Project work');
-    if (work && work.share >= 40)
-      list.push({
-        tone: 'info',
-        text: `Team and freelancer costs are ${work.share}% of spending. Check project prices cover them.`,
       });
     if (!list.length)
       list.push({ tone: 'good', text: 'Spending is under control for this period. Keep it up.' });
@@ -422,6 +427,11 @@ export function FinanceBoard({
               <span className="fin-flow-legend">
                 <span className="is-in">In {formatCompactMoney(current.moneyIn)}</span>
                 <span className="is-out">Out {formatCompactMoney(current.moneyOut)}</span>
+                {current.projectCost > 0 && (
+                  <span title="Workers and suppliers, paid from project value">
+                    incl. {formatCompactMoney(current.projectCost)} project cost
+                  </span>
+                )}
                 {current.moneyIn > 0 && (
                   <b>{Math.round((current.moneyOut / current.moneyIn) * 100)}% of income spent</b>
                 )}
@@ -509,6 +519,17 @@ export function FinanceBoard({
             </div>
           ) : (
             <p className="fin-empty-line">No paid expenses in this period.</p>
+          )}
+          {current.projectCost > 0 && (
+            <p className="fin-project-cost">
+              <span>Project cost paid</span>
+              <b title={formatMoney(current.projectCost)}>
+                {formatCompactMoney(current.projectCost)}
+              </b>
+              <small>
+                Workers and suppliers, paid from project value. Not counted as spending.
+              </small>
+            </p>
           )}
           <div className="fin-tips">
             <h3>

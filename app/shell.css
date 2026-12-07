@@ -347,6 +347,111 @@
   }
 }
 
+/* ---------- Invoice form: pick projects to bill ---------- */
+.inv-project-picker {
+  display: grid;
+  gap: 8px;
+}
+.inv-project-picker-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.inv-project-picker-head > span {
+  font-size: 13px;
+  font-weight: 600;
+}
+.inv-project-picker-head small,
+.inv-project-hint,
+.inv-project-empty {
+  color: var(--c-muted);
+  font-size: 12px;
+}
+.inv-project-empty {
+  margin: 0;
+  padding: 12px;
+  border: 1px dashed var(--c-line);
+  border-radius: 10px;
+}
+.inv-project-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 8px;
+}
+.office-form .inv-project-option {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--c-line);
+  border-radius: 10px;
+  background: var(--c-surface);
+  cursor: pointer;
+}
+.office-form .inv-project-option:hover {
+  border-color: var(--c-accent);
+}
+.office-form .inv-project-option.is-on {
+  border-color: var(--c-accent);
+  background: color-mix(in srgb, var(--c-accent) 8%, var(--c-surface));
+}
+.office-form .inv-project-option:has(input:disabled) {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.office-form .inv-project-option input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--c-accent);
+}
+.inv-project-name,
+.inv-project-money {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.inv-project-name strong {
+  overflow: hidden;
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.inv-project-money {
+  text-align: right;
+}
+.inv-project-money strong {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.inv-project-name small,
+.inv-project-money small {
+  color: var(--c-muted);
+  font-size: 11px;
+}
+.inv-date-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.inv-date-row > label {
+  display: grid;
+  gap: 5px;
+  align-content: start;
+  min-width: 0;
+}
+@media (max-width: 560px) {
+  .inv-date-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .inv-project-list {
+    grid-template-columns: 1fr;
+  }
+}
+
 /* ---------- Invoice form: extra project lines ---------- */
 .inv-lines-editor {
   display: grid;
