@@ -630,6 +630,94 @@ body:has(.finance-workspace) {
 }
 
 /* Vertical timeline */
+/* Project details: items, prices and who does each one. */
+.project-items {
+  margin: 16px 20px 0;
+  padding: 16px 18px 10px;
+  border: 1px solid #e2e5ee;
+  border-radius: 16px;
+  background: #fff;
+}
+.project-items > header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+  margin-bottom: 8px;
+}
+.project-items > header strong {
+  color: #19233b;
+  font-size: 16px;
+  font-weight: 700;
+}
+.project-items > header span {
+  color: #667085;
+  font-size: 13px;
+}
+.project-items-scroll {
+  overflow-x: auto;
+}
+.project-items table {
+  width: 100%;
+  min-width: 560px;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.project-items th {
+  padding: 8px 8px;
+  border-bottom: 1px solid #e2e5ee;
+  color: #667085;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-align: left;
+  text-transform: uppercase;
+}
+.project-items td {
+  padding: 10px 8px;
+  border-bottom: 1px solid #eef0f5;
+  color: #19233b;
+  vertical-align: top;
+  font-variant-numeric: tabular-nums;
+}
+.project-items :is(th, td):nth-child(n + 2):not(:nth-child(4)) {
+  text-align: right;
+  white-space: nowrap;
+}
+.project-items td small {
+  display: block;
+  margin-top: 2px;
+  color: #667085;
+  font-size: 11.5px;
+}
+.project-items td small.is-due {
+  color: #b45309;
+}
+.project-items td small.is-paid {
+  color: #15803d;
+}
+.project-items-own {
+  color: #667085;
+}
+.project-items tbody tr:last-child td {
+  border-bottom: 0;
+}
+.project-items tfoot td {
+  padding-top: 10px;
+  border-top: 1px solid #e2e5ee;
+  font-weight: 700;
+}
+.project-detail-facts dd.is-late {
+  color: #b42318;
+}
+@media (max-width: 720px) {
+  .project-items {
+    margin: 14px 14px 0;
+    padding: 14px 14px 8px;
+  }
+}
+
 .project-activity {
   margin: 16px 20px 0;
   padding: 16px 18px 8px;

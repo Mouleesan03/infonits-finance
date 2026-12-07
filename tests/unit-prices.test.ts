@@ -1,9 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { costDraftsFrom, emptyProjectDraft, parseProjectDraft } from '@/components/project-sheet';
+import {
+  costDraftsFrom,
+  emptyProjectDraft,
+  entryDraftsFrom,
+  parseProjectDraft,
+} from '@/components/project-sheet';
 import {
   chargedInvoiceRows,
   cleanCosts,
   knownSuppliers,
+  paidParts,
+  supplierMoney,
   supplierMonths,
   supplierSummaries,
 } from '@/lib/project-costs';
@@ -17,10 +24,8 @@ const printLine = {
   outside: true,
   qty: '3',
   cost: '350',
-  paid: '',
+  payments: [],
   charged: '500',
-  paidOn: '',
-  paidBefore: 0,
 };
 
 describe('unit prices on outside work', () => {
@@ -234,6 +239,103 @@ describe('supplier orders by month', () => {
     expect(supplierMonths(krs.jobs)).toEqual([
       { month: '2026-12', orders: 2, qty: 10, cost: 4150, paid: 1000, due: 3150 },
       { month: '2026-11', orders: 1, qty: 1, cost: 500, paid: 200, due: 300 },
+    ]);
+  });
+});
+
+describe('advances and payments recorded one by one', () => {
+  it('adds up each advance and each payment with its day', () => {
+    const result = parseProjectDraft(
+      {
+        ...emptyProjectDraft,
+        project: 'Fleet system',
+        value: '5000',
+        advances: [
+          { id: 'a2', date: '2026-11-20', amount: '1000' },
+          { id: 'a1', date: '2026-10-07', amount: '2000' },
+          { id: 'a3', date: '2026-12-01', amount: '' },
+        ],
+        costs: [
+          {
+            ...printLine,
+            qty: '',
+            cost: '1800',
+            charged: '5000',
+            payments: [
+              { id: 'p1', date: '2026-10-10', amount: '1000' },
+              { id: 'p2', date: '2026-11-25', amount: '360' },
+            ],
+          },
+        ],
+      },
+      '2026-10-07',
+    );
+    if (!('values' in result)) throw new Error(result.error);
+    expect(result.values.advance).toBe(3000);
+    expect(result.values.advances?.map((entry) => entry.date)).toEqual([
+      '2026-10-07',
+      '2026-11-20',
+    ]);
+    expect(result.values.costs?.[0]).toMatchObject({ paid: 1360, paidOn: '2026-11-25' });
+    expect(result.values.workPaid).toBe(1360);
+    expect(result.values.workDue).toBe(440);
+  });
+
+  it('needs a date for each amount', () => {
+    const result = parseProjectDraft(
+      {
+        ...emptyProjectDraft,
+        project: 'Fleet system',
+        value: '5000',
+        advances: [{ id: 'a1', date: '', amount: '2000' }],
+      },
+      '2026-10-07',
+    );
+    expect(result).toEqual({ error: 'Add the date of each advance.' });
+  });
+
+  it('opens an older single figure as one dated entry', () => {
+    expect(entryDraftsFrom(undefined, 3000, '2026-10-07')).toMatchObject([
+      { date: '2026-10-07', amount: '3000' },
+    ]);
+    expect(entryDraftsFrom(undefined, 0, '2026-10-07')).toEqual([]);
+  });
+
+  it('keeps payments when reading costs and splits them by day', () => {
+    const [line] = cleanCosts([
+      {
+        id: 'c1',
+        item: 'Build',
+        supplier: 'Jhon',
+        kind: 'Worker',
+        cost: 1800,
+        paid: 5,
+        payments: [
+          { id: 'b', date: '2026-11-25', amount: 360 },
+          { id: 'a', date: '2026-10-10', amount: 1000 },
+        ],
+      },
+    ])!;
+    expect(line).toMatchObject({ kind: 'Worker', paid: 1360, paidOn: '2026-11-25' });
+    const [money] = supplierMoney(
+      [
+        {
+          id: 'x',
+          project: 'Fleet',
+          clientId: '',
+          currency: 'AUD',
+          exchangeRate: 219,
+          createdAt: '2026-10-07',
+          costs: [line],
+          workDue: 440,
+          workPaid: 1360,
+        },
+      ],
+      '2026-12-07',
+    );
+    expect(paidParts(money).map(({ date, amount }) => [date, amount])).toEqual([
+      ['2026-10-10', 1000],
+      ['2026-11-25', 360],
     ]);
   });
 });

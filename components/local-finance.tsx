@@ -36,6 +36,7 @@ import {
   Download,
   LayoutDashboard,
   ListTodo,
+  Flag,
   RadioTower,
   Mail,
   Menu,
@@ -97,13 +98,22 @@ import {
 } from './daily-briefing';
 import {
   costDraftsFrom,
+  entryDraftsFrom,
   emptyProjectDraft,
   ProjectSheet,
   type ProjectDraft,
   type ProjectValues,
 } from './project-sheet';
 import { SuppliersBoard } from './suppliers-board';
-import { cleanCosts, knownSuppliers, supplierMoney, type ProjectCost } from '@/lib/project-costs';
+import {
+  cleanCosts,
+  cleanEntries,
+  knownSuppliers,
+  supplierMoney,
+  withTeamWorkers,
+  type MoneyEntry,
+  type ProjectCost,
+} from '@/lib/project-costs';
 import { DescriptionAssistant } from './ui/description-assistant';
 import { formatWorkspaceMonth, workspaceToday as today } from '@/lib/workspace-date';
 import { advanceRecurringDate, type RecurringFrequency } from '@/lib/recurring';
@@ -206,10 +216,14 @@ type LocalRow = {
   endDate?: string;
   /** Outside work by people, printers or companies; sets workDue and workPaid. */
   costs?: ProjectCost[];
+  /** Each advance from the client with its day; when present, `advance` is their total. */
+  advances?: MoneyEntry[];
 };
 type LocalExpense = ExpenseRecord;
 type FxRate = { date: string; base: string; quote: string; rate: number };
 type OfficeOverview = MoneySources & {
+  /** Team members from the Team page, offered as workers on project items. */
+  team?: Array<{ name: string; status?: string }>;
   documents: Array<{
     id: string;
     kind: 'Invoice' | 'Quotation';
@@ -395,6 +409,10 @@ const localValue = (value: number, rate: number) => value * rate;
 const clientLabel = (client: Pick<LocalClient, 'name' | 'company'>) =>
   client.company.trim() || client.name;
 
+/** Whole days from one YYYY-MM-DD date to another. */
+const daysBetweenIso = (from: string, to: string) =>
+  Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
+
 function readOfficeOverview(): OfficeOverview {
   try {
     const saved = JSON.parse(
@@ -420,6 +438,7 @@ function readOfficeOverview(): OfficeOverview {
       goldLoans: saved.goldLoans ?? [],
       savingsDeposits: saved.savingsDeposits ?? [],
       personLoans: saved.personLoans ?? [],
+      team: saved.team ?? [],
     };
   } catch {
     return {
@@ -508,6 +527,13 @@ export function LocalFinance() {
     recurringInvoices: [],
   });
   const [selectedProjectId, setSelectedProjectId] = useState('');
+  /** Suppliers used before, plus active team members offered as workers. */
+  const supplierList = withTeamWorkers(
+    knownSuppliers(rows, currentMonth),
+    (officeOverview.team ?? [])
+      .filter((member) => member.status !== 'Inactive')
+      .map((member) => member.name),
+  );
   const [quickAddOpen, setQuickAddOpen] = useState(false);
   const [globalSearchOpen, setGlobalSearchOpen] = useState(false);
   const [officeFormRequest, setOfficeFormRequest] = useState<OfficeSection | null>(null);
@@ -631,6 +657,7 @@ export function LocalFinance() {
                 ? row.endDate
                 : undefined,
             costs: cleanCosts(row.costs),
+            advances: cleanEntries(row.advances),
           }))
           .filter(
             (row) =>
@@ -2139,7 +2166,7 @@ export function LocalFinance() {
                       currencies={currencies}
                       rates={fxRates}
                       defaultStartDate={month === today().slice(0, 7) ? today() : `${month}-01`}
-                      suppliers={knownSuppliers(rows, currentMonth)}
+                      suppliers={supplierList}
                       onSubmit={addProject}
                       onCancel={() => setProjectFormOpen(false)}
                     />
@@ -2200,7 +2227,7 @@ export function LocalFinance() {
                   <ProjectTable
                     key={`${month}-${projectTab}-${projectQuery}-${projectSort}`}
                     rows={filteredProjects}
-                    suppliers={knownSuppliers(rows, currentMonth)}
+                    suppliers={supplierList}
                     totals={
                       projectTab === 'active' && !projectSearch
                         ? activeProjectTotals
@@ -2755,7 +2782,7 @@ function ProjectDetail({
   const timeline: Array<{
     id: string;
     date: string;
-    kind: 'project' | 'invoice' | 'payment' | 'task';
+    kind: 'project' | 'invoice' | 'payment' | 'task' | 'deadline' | 'advance' | 'payout';
     title: string;
     detail: string;
     amount?: string;
@@ -2790,6 +2817,45 @@ function ProjectDetail({
       status: payment.status,
       done: true,
     })),
+    ...(row.advances ?? []).map((entry, index, list) => ({
+      id: `advance-${entry.id}`,
+      date: entry.date,
+      kind: 'advance' as const,
+      title: list.length > 1 ? `Advance ${index + 1} of ${list.length}` : 'Advance received',
+      detail: client ? clientLabel(client) : 'From the client',
+      amount: formatMoney(entry.amount, row.currency),
+      done: true,
+    })),
+    ...(row.costs ?? []).flatMap((line) =>
+      (line.payments ?? []).map((entry) => ({
+        id: `payout-${line.id}-${entry.id}`,
+        date: entry.date,
+        kind: 'payout' as const,
+        title: `Paid ${line.supplier || 'supplier'}`,
+        detail: [line.kind, line.item].filter(Boolean).join(' · '),
+        amount: `−${formatMoney(entry.amount, row.currency)}`,
+        done: true,
+      })),
+    ),
+    ...(row.endDate && !row.recurring
+      ? [
+          {
+            id: `deadline-${row.id}`,
+            date: row.endDate,
+            kind: 'deadline' as const,
+            title: 'Deadline',
+            detail:
+              row.status === 'Paid'
+                ? 'Project paid'
+                : row.endDate < todayIso
+                  ? `${daysBetweenIso(row.endDate, todayIso)} days late`
+                  : row.endDate === todayIso
+                    ? 'Today'
+                    : `In ${daysBetweenIso(todayIso, row.endDate)} days`,
+            done: row.status === 'Paid',
+          },
+        ]
+      : []),
     ...tasks.map((task) => ({
       id: `task-${task.id}`,
       date: task.date,
@@ -2805,7 +2871,15 @@ function ProjectDetail({
     invoice: ReceiptText,
     payment: CircleDollarSign,
     task: ListTodo,
+    deadline: Flag,
+    advance: HandCoins,
+    payout: Wallet,
   } as const;
+  const lines = row.costs ?? [];
+  const itemsTotal = lines.reduce((sum, line) => sum + (line.charged ?? 0), 0);
+  const outside = lines.filter((line) => line.supplier || line.cost > 0);
+  const outsideCost = outside.reduce((sum, line) => sum + line.cost, 0);
+  const outsidePaid = outside.reduce((sum, line) => sum + line.paid, 0);
   return (
     <div className="local-modal-layer" role="presentation" onMouseDown={onClose}>
       <section
@@ -2822,9 +2896,12 @@ function ProjectDetail({
               {row.phase && <span className="project-phase-tag">{row.phase}</span>}
             </h2>
             <p>
-              {[client ? clientLabel(client) : 'No client assigned', shortDate(row.createdAt)].join(
-                ' · ',
-              )}
+              {[
+                client ? clientLabel(client) : 'No client assigned',
+                row.endDate
+                  ? `${shortDate(row.createdAt)} → ${shortDate(row.endDate)}`
+                  : shortDate(row.createdAt),
+              ].join(' · ')}
             </p>
           </div>
           <span className={`local-detail-status ${row.status.toLowerCase()}`}>{row.status}</span>
@@ -2851,7 +2928,10 @@ function ProjectDetail({
             <span className="project-detail-meter" aria-label={`${collectedShare}% collected`}>
               <i style={{ width: `${collectedShare}%` }} />
             </span>
-            <small>{collectedShare}% collected</small>
+            <small>
+              {collectedShare}% collected
+              {(row.advances?.length ?? 0) > 1 ? ` · ${row.advances!.length} advances` : ''}
+            </small>
           </article>
           <article className={toCollect.lkr ? 'tone-amber' : 'tone-green'}>
             <span>To collect</span>
@@ -2887,6 +2967,26 @@ function ProjectDetail({
             <dt>Contact</dt>
             <dd>{client?.email || client?.phone || 'Not added'}</dd>
           </div>
+          {row.endDate && !row.recurring ? (
+            <div>
+              <dt>Deadline</dt>
+              <dd className={row.status !== 'Paid' && row.endDate < todayIso ? 'is-late' : ''}>
+                {shortDate(row.endDate)}
+                {row.status !== 'Paid' && row.endDate < todayIso
+                  ? ` · ${daysBetweenIso(row.endDate, todayIso)}d late`
+                  : ''}
+              </dd>
+            </div>
+          ) : null}
+          {outside.length ? (
+            <div>
+              <dt>Done by</dt>
+              <dd>
+                {[...new Set(outside.map((line) => line.supplier).filter(Boolean))].join(', ') ||
+                  'Not named'}
+              </dd>
+            </div>
+          ) : null}
           {row.recurring ? (
             <div>
               <dt>Billing</dt>
@@ -2899,6 +2999,110 @@ function ProjectDetail({
             <span>Description</span>
             <p>{row.note}</p>
           </div>
+        ) : null}
+        {lines.length ? (
+          <section className="project-items">
+            <header>
+              <strong>Items & who does it</strong>
+              <span>
+                {lines.length} {lines.length === 1 ? 'item' : 'items'}
+                {outside.length
+                  ? ` · pay them ${compactCurrency(outsideCost, row.currency)}, ${
+                      outsideCost - outsidePaid > 0.005
+                        ? `${compactCurrency(outsideCost - outsidePaid, row.currency)} still to pay`
+                        : 'all paid'
+                    }`
+                  : ''}
+              </span>
+            </header>
+            <div className="project-items-scroll">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Item</th>
+                    <th>Qty</th>
+                    <th>Price</th>
+                    <th>Done by</th>
+                    <th>You pay</th>
+                    <th>Paid</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {lines.map((line) => {
+                    const qty = line.qty ?? 1;
+                    const isOutside = Boolean(line.supplier) || line.cost > 0;
+                    const due = Math.max(0, line.cost - line.paid);
+                    return (
+                      <tr key={line.id}>
+                        <td>
+                          <strong>{line.item || 'Item'}</strong>
+                        </td>
+                        <td>{formatNumber(qty)}</td>
+                        <td>
+                          {line.charged ? (
+                            <>
+                              {formatMoney(line.charged, row.currency)}
+                              {qty !== 1 ? (
+                                <small>{formatMoney(line.charged / qty, row.currency)} each</small>
+                              ) : null}
+                            </>
+                          ) : (
+                            '—'
+                          )}
+                        </td>
+                        <td>
+                          {isOutside ? (
+                            <>
+                              {line.supplier || 'Not named'}
+                              <small>{line.kind}</small>
+                            </>
+                          ) : (
+                            <span className="project-items-own">We do it</span>
+                          )}
+                        </td>
+                        <td>{isOutside ? formatMoney(line.cost, row.currency) : '—'}</td>
+                        <td>
+                          {isOutside ? (
+                            <>
+                              {formatMoney(line.paid, row.currency)}
+                              {(line.payments?.length ?? 0) > 1 ? (
+                                <small>
+                                  in {line.payments!.length} payments, last{' '}
+                                  {shortDate(line.payments!.at(-1)!.date)}
+                                </small>
+                              ) : line.paidOn ? (
+                                <small>on {shortDate(line.paidOn)}</small>
+                              ) : null}
+                              {due > 0.005 ? (
+                                <small className="is-due">
+                                  {formatMoney(due, row.currency)} to pay
+                                </small>
+                              ) : (
+                                <small className="is-paid">Paid</small>
+                              )}
+                            </>
+                          ) : (
+                            '—'
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+                {itemsTotal > 0 ? (
+                  <tfoot>
+                    <tr>
+                      <td colSpan={2}>Total</td>
+                      <td>{formatMoney(itemsTotal, row.currency)}</td>
+                      <td />
+                      <td>{outside.length ? formatMoney(outsideCost, row.currency) : ''}</td>
+                      <td>{outside.length ? formatMoney(outsidePaid, row.currency) : ''}</td>
+                    </tr>
+                  </tfoot>
+                ) : null}
+              </table>
+            </div>
+          </section>
         ) : null}
         <section className="project-activity">
           <header>
@@ -2947,7 +3151,7 @@ function ProjectDetail({
               );
             })}
           </ol>
-          {!projectPayments.length && received > 0 ? (
+          {!projectPayments.length && !row.advances?.length && received > 0 ? (
             <p className="project-activity-note">
               {compactCurrency(receivedOriginal, row.currency)} received is recorded on the project
               but not linked to a payment record yet.
@@ -3968,9 +4172,14 @@ function projectDraftFromRow(row: LocalRow): ProjectDraft {
     value: String(row.value ?? 0),
     discount: text(row.discount),
     advance: text(row.advance),
+    advances: entryDraftsFrom(row.advances, row.advance, row.createdAt),
     workDue: text(row.workDue),
     workPaid: text(row.workPaid),
-    costs: costDraftsFrom(row.costs, { value: row.value ?? 0, title: row.project }),
+    costs: costDraftsFrom(row.costs, {
+      value: row.value ?? 0,
+      title: row.project,
+      start: row.createdAt,
+    }),
     recurring: row.recurring,
     startDate: row.createdAt,
     endDate: row.endDate ?? '',
