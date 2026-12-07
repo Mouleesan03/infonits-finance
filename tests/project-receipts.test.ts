@@ -21,7 +21,7 @@ describe('projectReceipts', () => {
           { id: 'b', date: '2026-11-02', amount: 1500 },
         ],
       },
-      0,
+      undefined,
       '2026-12-08',
     );
     expect(receipts.map((r) => [r.date, r.amount])).toEqual([
@@ -31,14 +31,14 @@ describe('projectReceipts', () => {
   });
 
   it('counts an undated advance on the project start', () => {
-    const [receipt] = projectReceipts({ ...base, advance: 400 }, 0, '2026-12-08');
+    const [receipt] = projectReceipts({ ...base, advance: 400 }, undefined, '2026-12-08');
     expect(receipt).toMatchObject({ date: '2026-10-01', amount: 400 });
   });
 
   it('counts the rest of the value once the project is Paid', () => {
     const receipts = projectReceipts(
       { ...base, advance: 1000, discount: 500, status: 'Paid', endDate: '2026-11-20' },
-      0,
+      undefined,
       '2026-12-08',
     );
     expect(receipts.map((r) => [r.date, r.amount, r.note])).toEqual([
@@ -47,7 +47,18 @@ describe('projectReceipts', () => {
     ]);
   });
 
-  it('skips money invoices already counted, oldest first', () => {
+  it('keeps advances when invoices billed the rest', () => {
+    const project = { ...base, advance: 1000, status: 'Paid' };
+    const receipts = projectReceipts(project, { invoices: 4000 * 200, manual: 0 }, '2026-12-08');
+    expect(receipts.map((r) => [r.note, r.amount])).toEqual([['Advance', 1000]]);
+    const partly = projectReceipts(project, { invoices: 1500 * 200, manual: 0 }, '2026-12-08');
+    expect(partly.map((r) => [r.note, r.amount])).toEqual([
+      ['Advance', 1000],
+      ['Paid in full', 2500],
+    ]);
+  });
+
+  it('skips advances already recorded by hand, oldest first', () => {
     const receipts = projectReceipts(
       {
         ...base,
@@ -57,7 +68,7 @@ describe('projectReceipts', () => {
           { id: 'b', date: '2026-11-02', amount: 1000 },
         ],
       },
-      2500 * 200,
+      { invoices: 0, manual: 2500 * 200 },
       '2026-12-08',
     );
     expect(receipts.map((r) => r.amount)).toEqual([500]);
@@ -66,7 +77,7 @@ describe('projectReceipts', () => {
   it('counts only advances for recurring projects', () => {
     const receipts = projectReceipts(
       { ...base, recurring: true, advance: 100, status: 'Paid' },
-      0,
+      undefined,
       '2026-12-08',
     );
     expect(receipts.map((r) => r.amount)).toEqual([100]);
@@ -100,6 +111,10 @@ describe('invoiceMoneyByProject', () => {
         { projectId: 'p3', type: 'Income', status: 'Paid', amount: 20, exchangeRate: 1 },
       ],
     );
-    expect(Object.fromEntries(money)).toEqual({ p1: 12000, p2: 50, p3: 20 });
+    expect(Object.fromEntries(money)).toEqual({
+      p1: { invoices: 12000, manual: 0 },
+      p2: { invoices: 50, manual: 0 },
+      p3: { invoices: 0, manual: 20 },
+    });
   });
 });

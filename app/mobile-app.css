@@ -47,6 +47,12 @@
     > :is([aria-label^='Edit '], [aria-label^='Download '], [aria-label^='Delete ']) {
     display: none !important;
   }
+  /* The compact action group (Preview, Edit, Pay, More) fills the row. */
+  html body .finance-workspace .sales-document-row .office-row-actions > .row-action-group {
+    grid-column: 1 / -1;
+    display: flex !important;
+    width: 100%;
+  }
 
   /* Top bar: sync status only when something is wrong. */
   .finance-workspace .local-topbar-actions .local-cloud-button:not(.error) {
