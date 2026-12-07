@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   addMonths,
+  compareWithBank,
+  ticketSchedule,
   clearOrder,
   contributionMonths,
   depositPosition,
@@ -292,5 +294,37 @@ describe('a ticket the bank closes', () => {
   it('stays open with the gap owed when the payment does not close it', () => {
     const open = { ...ticket, payments: [{ ...ticket.payments[0], closes: undefined }] };
     expect(ticketBalance(open, '2026-12-07').cleared).toBe(false);
+  });
+});
+
+describe('day by day and the bank check', () => {
+  const ticket = {
+    id: 't',
+    ticketNumber: '202600250377',
+    bank: 'Commercial Bank',
+    principal: 2332368.12,
+    annualRate: 13,
+    startDate: '2026-07-24',
+    payments: [],
+  };
+
+  it('lists what it takes to clear the ticket each day', () => {
+    const rows = ticketSchedule(ticket, '2026-12-06', '2026-12-08');
+    expect(rows).toEqual([
+      { date: '2026-12-06', days: 135, interest: 112145.37, payable: 2444513.49 },
+      { date: '2026-12-07', days: 136, interest: 112976.08, payable: 2445344.2 },
+      { date: '2026-12-08', days: 137, interest: 113806.78, payable: 2446174.9 },
+    ]);
+  });
+
+  it('reads the bank’s amount as days and as a yearly rate', () => {
+    expect(compareWithBank(ticket, '2026-12-07', 2411433.22)).toMatchObject({
+      estimate: 2445344.2,
+      bankInterest: 79065.1,
+      difference: -33910.98,
+      days: 136,
+      bankDays: 95.2,
+      bankRate: 9.1,
+    });
   });
 });

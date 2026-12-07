@@ -38,17 +38,6 @@ export type CalendarItem = {
   ref?: unknown;
 };
 
-/** A project running across several days, drawn as a bar. */
-export type CalendarSpan = {
-  id: string;
-  title: string;
-  subtitle?: string;
-  start: string;
-  end: string;
-  color: string;
-  ref?: unknown;
-};
-
 export const calendarKinds: Array<{ key: CalendarKind; label: string }> = [
   { key: 'project', label: 'Projects' },
   { key: 'payment', label: 'Payments' },
@@ -60,7 +49,7 @@ export const calendarKinds: Array<{ key: CalendarKind; label: string }> = [
 ];
 
 const weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-const maxLanes = 3;
+const maxChips = 3;
 
 const iso = (date: Date) =>
   `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
@@ -83,41 +72,10 @@ function kindIcon(kind: CalendarKind, tone?: CalendarItem['tone']) {
   return <CalendarDays size={12} />;
 }
 
-/** Splits spans into per-week segments and stacks overlapping ones into lanes. */
-function weekSegments(week: string[], spans: CalendarSpan[]) {
-  const first = week[0];
-  const last = week[6];
-  const segments = spans
-    .filter((span) => span.start <= last && span.end >= first)
-    .map((span) => {
-      const startCol = span.start < first ? 0 : week.indexOf(span.start);
-      const endCol = span.end > last ? 6 : week.indexOf(span.end);
-      return {
-        span,
-        startCol,
-        endCol,
-        continuesBefore: span.start < first,
-        continuesAfter: span.end > last,
-      };
-    })
-    .filter((segment) => segment.startCol >= 0 && segment.endCol >= 0)
-    .sort((a, b) => a.startCol - b.startCol || b.endCol - a.endCol);
-  const laneEnds: number[] = [];
-  return segments.map((segment) => {
-    let lane = laneEnds.findIndex((end) => end < segment.startCol);
-    if (lane === -1) {
-      lane = laneEnds.length;
-      laneEnds.push(segment.endCol);
-    } else laneEnds[lane] = segment.endCol;
-    return { ...segment, lane };
-  });
-}
-
 export function CalendarBoard({
   month,
   today,
   items,
-  spans,
   hidden,
   selected,
   onMonthChange,
@@ -130,7 +88,6 @@ export function CalendarBoard({
   month: string;
   today: string;
   items: CalendarItem[];
-  spans: CalendarSpan[];
   hidden: Set<CalendarKind>;
   selected: string;
   onMonthChange: (month: string) => void;
@@ -155,7 +112,6 @@ export function CalendarBoard({
   }, [year, monthNumber]);
 
   const visibleItems = items.filter((item) => !hidden.has(item.kind));
-  const visibleSpans = hidden.has('project') ? [] : spans;
   const byDate = new Map<string, CalendarItem[]>();
   for (const item of visibleItems) {
     const list = byDate.get(item.date) ?? [];
@@ -164,7 +120,6 @@ export function CalendarBoard({
   }
   const counts = new Map<CalendarKind, number>();
   for (const item of items) counts.set(item.kind, (counts.get(item.kind) ?? 0) + 1);
-  counts.set('project', (counts.get('project') ?? 0) + spans.length);
 
   const shift = (delta: number) => {
     const next = new Date(year, monthNumber - 1 + delta, 1);
@@ -174,9 +129,6 @@ export function CalendarBoard({
     new Date(year, monthNumber - 1, 1),
   );
   const selectedItems = byDate.get(selected) ?? [];
-  const selectedSpans = visibleSpans.filter(
-    (span) => span.start <= selected && span.end >= selected,
-  );
   const selectedTitle = new Intl.DateTimeFormat('en', {
     weekday: 'long',
     day: 'numeric',
@@ -232,24 +184,11 @@ export function CalendarBoard({
             ))}
           </div>
           {weeks.map((week) => {
-            const segments = weekSegments(week, visibleSpans);
-            const lanes = Math.min(
-              maxLanes,
-              segments.reduce((max, s) => Math.max(max, s.lane + 1), 0),
-            );
-            const hiddenBars = segments.filter((segment) => segment.lane >= maxLanes);
             return (
-              <div
-                className="cal-week"
-                key={week[0]}
-                style={{ '--cal-lanes': lanes } as React.CSSProperties}
-              >
+              <div className="cal-week" key={week[0]}>
                 {week.map((date, col) => {
                   const dayItems = byDate.get(date) ?? [];
                   const outside = !date.startsWith(month);
-                  const extraBars = hiddenBars.filter(
-                    (segment) => segment.startCol <= col && segment.endCol >= col,
-                  ).length;
                   return (
                     <div
                       key={date}
@@ -275,7 +214,7 @@ export function CalendarBoard({
                     >
                       <span className="cal-date">{Number(date.slice(8))}</span>
                       <div className="cal-chips">
-                        {dayItems.slice(0, 3).map((item) => (
+                        {dayItems.slice(0, maxChips).map((item) => (
                           <button
                             type="button"
                             key={item.id}
@@ -300,40 +239,13 @@ export function CalendarBoard({
                             </span>
                           </button>
                         ))}
-                        {dayItems.length + extraBars > 3 && (
-                          <small className="cal-more">
-                            +{Math.max(0, dayItems.length - 3) + extraBars} more
-                          </small>
+                        {dayItems.length > maxChips && (
+                          <small className="cal-more">+{dayItems.length - maxChips} more</small>
                         )}
                       </div>
                     </div>
                   );
                 })}
-                {segments
-                  .filter((segment) => segment.lane < maxLanes)
-                  .map((segment) => (
-                    <button
-                      type="button"
-                      key={`${segment.span.id}-${week[0]}`}
-                      className={[
-                        'cal-bar',
-                        segment.continuesBefore ? 'cont-before' : '',
-                        segment.continuesAfter ? 'cont-after' : '',
-                      ].join(' ')}
-                      style={
-                        {
-                          '--bar': segment.span.color,
-                          '--col': segment.startCol,
-                          '--span': segment.endCol - segment.startCol + 1,
-                          '--lane': segment.lane,
-                        } as React.CSSProperties
-                      }
-                      title={`${segment.span.title}${segment.span.subtitle ? ` · ${segment.span.subtitle}` : ''}`}
-                      onClick={() => onSelect(week[segment.startCol])}
-                    >
-                      <span>{segment.span.title}</span>
-                    </button>
-                  ))}
               </div>
             );
           })}
@@ -363,26 +275,10 @@ export function CalendarBoard({
                 <Plus size={15} /> Event
               </button>
             </header>
-            {selectedSpans.length === 0 && selectedItems.length === 0 ? (
+            {selectedItems.length === 0 ? (
               <p className="cal-empty">Nothing on this day. Double-click a date to add an event.</p>
             ) : (
               <ul>
-                {selectedSpans.map((span) => (
-                  <li key={span.id} className="is-project">
-                    <i style={{ background: span.color }} aria-hidden="true" />
-                    <div>
-                      <strong>{span.title}</strong>
-                      <small>
-                        {span.start === selected
-                          ? 'Starts today'
-                          : span.end === selected
-                            ? 'Deadline today'
-                            : 'In progress'}
-                        {span.subtitle ? ` · ${span.subtitle}` : ''}
-                      </small>
-                    </div>
-                  </li>
-                ))}
                 {selectedItems.map((item) => (
                   <li key={item.id}>
                     <button type="button" onClick={() => onItemClick(item)}>

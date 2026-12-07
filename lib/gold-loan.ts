@@ -512,3 +512,61 @@ export function indications(
   }
   return list;
 }
+
+export type ScheduleRow = {
+  date: string;
+  /** Days of interest counted by the end of that day, since the start or the last payment. */
+  days: number;
+  /** Interest not paid yet on that day. */
+  interest: number;
+  /** What it takes to clear the ticket on that day. */
+  payable: number;
+};
+
+/** What clearing the ticket costs on every day from `from` to `to`, inclusive. */
+export function ticketSchedule(ticket: GoldLoanTicket, from: string, to: string): ScheduleRow[] {
+  const rows: ScheduleRow[] = [];
+  const start = from < ticket.startDate ? ticket.startDate : from;
+  for (let date = start; date <= to; date = addDays(date, 1)) {
+    const balance = ticketBalance(ticket, date);
+    if (balance.cleared) break;
+    const lastPaid = (ticket.payments ?? [])
+      .filter((payment) => payment.date <= date)
+      .reduce((latest, payment) => (payment.date > latest ? payment.date : latest), '');
+    rows.push({
+      date,
+      days: daysBetween(lastPaid || ticket.startDate, date),
+      interest: balance.interestDue,
+      payable: balance.payable,
+    });
+  }
+  return rows;
+}
+
+/**
+ * Compares the bank's figure for a day with the estimate here. The interest the bank took
+ * is read as days at the ticket's rate, and as the rate for the days counted here.
+ */
+export function compareWithBank(ticket: GoldLoanTicket, date: string, bankAmount: number) {
+  const balance = ticketBalance(ticket, date);
+  const lastPaid = (ticket.payments ?? [])
+    .filter((payment) => payment.date <= date)
+    .reduce((latest, payment) => (payment.date > latest ? payment.date : latest), '');
+  const days = Math.max(0, daysBetween(lastPaid || ticket.startDate, date));
+  const bankInterest = round(bankAmount - balance.principal);
+  const perDay = balance.principal * dailyRate(ticket.annualRate);
+  return {
+    estimate: balance.payable,
+    estimateInterest: balance.interestDue,
+    bankInterest,
+    difference: round(bankAmount - balance.payable),
+    days,
+    /** Days of interest the bank's figure covers at the ticket's rate. */
+    bankDays: perDay > 0 ? Math.round((bankInterest / perDay) * 10) / 10 : 0,
+    /** Yearly rate the bank's figure works out to over the days counted here. */
+    bankRate:
+      days > 0 && balance.principal > 0
+        ? Math.round(((bankInterest * 365 * 100) / (balance.principal * days)) * 100) / 100
+        : 0,
+  };
+}
