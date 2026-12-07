@@ -583,3 +583,46 @@
     grid-column: 1 / -1;
   }
 }
+
+/* "The bank closed the ticket" option in the payment form. */
+.office-form.gl-form .gl-check.wide {
+  grid-column: 1 / -1;
+  align-items: flex-start;
+  padding: 10px 12px;
+  border: 1px solid var(--c-line);
+  border-radius: 10px;
+}
+.gl-form .gl-check.wide input {
+  flex: none;
+  margin-top: 2px;
+}
+.gl-form .gl-check.wide span {
+  display: grid;
+  gap: 2px;
+}
+.gl-form .gl-check.wide small {
+  color: var(--c-muted);
+  font-size: 12.5px;
+}
+
+/* Small extra next to a figure, e.g. "· 136 days" or "of LKR 6,000 · 3 months". */
+.gl-figures :is(dt, dd) small {
+  color: var(--c-muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+/* Monthly interest on money with people. */
+.gl-figures.pm-interest {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--c-line);
+}
+.gl-figures dd.pm-owed {
+  color: #b45309;
+}
+:where(html[data-theme='dark']) .gl-figures dd.pm-owed {
+  color: #fbbf24;
+}
+.gl-figures dd:has(small) {
+  white-space: normal;
+}

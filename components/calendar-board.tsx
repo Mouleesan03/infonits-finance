@@ -10,6 +10,7 @@ import {
   ChevronRight,
   CircleDollarSign,
   Flag,
+  Landmark,
   Globe2,
   Megaphone,
   Plus,
@@ -17,7 +18,8 @@ import {
 } from 'lucide-react';
 
 /** Kinds of things the calendar shows, also used as filter keys. */
-export type CalendarKind = 'project' | 'payment' | 'invoice' | 'renewal' | 'post' | 'event';
+export type CalendarKind =
+  'project' | 'payment' | 'invoice' | 'renewal' | 'money' | 'post' | 'event';
 
 /** A single-day entry on the calendar. */
 export type CalendarItem = {
@@ -25,6 +27,8 @@ export type CalendarItem = {
   date: string;
   kind: CalendarKind;
   title: string;
+  /** Short text for the chip in a day cell; the full title shows on hover and in the day list. */
+  label?: string;
   subtitle?: string;
   amount?: string;
   /** Visual state: paid invoice, late invoice, project start or finish, etc. */
@@ -50,6 +54,7 @@ export const calendarKinds: Array<{ key: CalendarKind; label: string }> = [
   { key: 'payment', label: 'Payments' },
   { key: 'invoice', label: 'Invoices' },
   { key: 'renewal', label: 'Renewals' },
+  { key: 'money', label: 'Loans & savings' },
   { key: 'post', label: 'Posts' },
   { key: 'event', label: 'Events' },
 ];
@@ -71,6 +76,7 @@ function kindIcon(kind: CalendarKind, tone?: CalendarItem['tone']) {
       <ReceiptText size={12} />
     );
   if (kind === 'renewal') return <Globe2 size={12} />;
+  if (kind === 'money') return <Landmark size={12} />;
   if (kind === 'post') return <Megaphone size={12} />;
   if (kind === 'project')
     return tone === 'end' ? <Flag size={12} /> : <BriefcaseBusiness size={12} />;
@@ -289,7 +295,8 @@ export function CalendarBoard({
                           >
                             {kindIcon(item.kind, item.tone)}
                             <span>
-                              {item.amount && item.kind === 'payment' ? item.amount : item.title}
+                              {item.label ??
+                                (item.amount && item.kind === 'payment' ? item.amount : item.title)}
                             </span>
                           </button>
                         ))}

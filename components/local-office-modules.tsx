@@ -4842,6 +4842,7 @@ function CalendarModule({
           kind: 'project',
           tone: 'end',
           title: `Deadline · ${project.project}`,
+          label: project.project,
           subtitle,
           color,
         });
@@ -4852,6 +4853,7 @@ function CalendarModule({
         kind: 'project',
         tone: 'start',
         title: `Start · ${project.project}`,
+        label: project.project,
         subtitle,
         color,
       });
@@ -4885,6 +4887,8 @@ function CalendarModule({
       kind: 'invoice',
       tone: status === 'Paid' ? 'paid' : status === 'Overdue' ? 'overdue' : 'due',
       title: `${document.number}${status === 'Paid' ? ' paid' : ' due'}`,
+      // Numbers share a long prefix (INV-2026-…), so the cell shows the client instead.
+      label: clientName.get(document.clientId) || document.number,
       subtitle: [document.kind, clientName.get(document.clientId), status]
         .filter(Boolean)
         .join(' · '),
@@ -4919,17 +4923,18 @@ function CalendarModule({
       });
     }
   }
-  // Gold loan maturity, deposit maturity and pay-back dates show under Payments.
+  // Gold loan and deposit maturity, pay-back and monthly interest dates, apart from money received.
   for (const item of moneyReminders(moneySources, now)) {
     if (!inGrid(item.date)) continue;
     calendarItems.push({
       id: `money-${item.id}`,
       date: item.date,
-      kind: 'payment',
+      kind: 'money',
       tone: item.overdue ? 'overdue' : 'due',
       title: item.title,
-      // Payment chips show their amount instead of the title, so the amount goes here.
-      subtitle: `${item.detail} · ${formatCompactMoney(item.amount)}`,
+      label: item.short,
+      subtitle: item.detail,
+      amount: formatCompactMoney(item.amount),
     });
   }
   for (const event of items) {

@@ -271,3 +271,26 @@ describe('plan', () => {
     expect(list.find((item) => item.id === 'cover')?.tone).toBe('good');
   });
 });
+
+describe('a ticket the bank closes', () => {
+  const ticket = {
+    id: 't',
+    ticketNumber: '202600250377',
+    bank: 'Commercial Bank',
+    principal: 2332368.12,
+    annualRate: 13,
+    startDate: '2026-07-24',
+    payments: [{ id: 'p', date: '2026-12-07', amount: 2411433.22, closes: true }],
+  };
+
+  it('is cleared at the bank’s amount, even when it is below the estimate', () => {
+    const balance = ticketBalance(ticket, '2026-12-07');
+    expect(balance).toMatchObject({ payable: 0, cleared: true, paid: 2411433.22 });
+    expect(balance.interestToDate).toBe(79065.1);
+  });
+
+  it('stays open with the gap owed when the payment does not close it', () => {
+    const open = { ...ticket, payments: [{ ...ticket.payments[0], closes: undefined }] };
+    expect(ticketBalance(open, '2026-12-07').cleared).toBe(false);
+  });
+});

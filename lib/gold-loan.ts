@@ -11,7 +11,17 @@
 
 import { formatDate } from './format';
 
-export type LoanPayment = { id: string; date: string; amount: number; note?: string };
+export type LoanPayment = {
+  id: string;
+  date: string;
+  amount: number;
+  note?: string;
+  /**
+   * The bank closed the ticket with this payment. Its figure is final: whatever it took
+   * beyond the principal was the interest, even when it differs from the estimate here.
+   */
+  closes?: boolean;
+};
 
 export type GoldLoanTicket = {
   id: string;
@@ -119,6 +129,12 @@ export function ticketBalance(ticket: GoldLoanTicket, date: string): TicketBalan
   for (const payment of payments) {
     accrue(payment.date);
     paid += payment.amount;
+    if (payment.closes) {
+      interestToDate += Math.max(0, payment.amount - principal) - interestDue;
+      principal = 0;
+      interestDue = 0;
+      continue;
+    }
     const toInterest = Math.min(interestDue, payment.amount);
     interestDue -= toInterest;
     principal = Math.max(0, principal - (payment.amount - toInterest));
