@@ -89,7 +89,6 @@ import {
   CalendarBoard,
   type CalendarItem,
   type CalendarKind,
-  type CalendarSpan,
 } from './calendar-board';
 import {
   advanceRecurringDate,
@@ -4809,44 +4808,19 @@ function CalendarModule({
   const documentById = new Map(documents.map((document) => [document.id, document]));
   const paidByInvoice = invoicePaymentsById(payments);
   const now = today();
-  // Show the visible grid (with spill-over days) so bars and chips near the edges stay correct.
+  // Show the visible grid (with spill-over days) so chips near the edges stay correct.
   const gridStart = addDays(`${month}-01`, -7);
   const gridEnd = addDays(`${month}-01`, 42);
   const inGrid = (date?: string) => Boolean(date && date >= gridStart && date <= gridEnd);
   const inMonth = (date?: string) => Boolean(date && date.startsWith(month));
 
-  const spans: CalendarSpan[] = [];
   const calendarItems: CalendarItem[] = [];
   projects.forEach((project, index) => {
     const start = project.createdAt?.slice(0, 10);
-    if (!start) return;
     const color = projectBarColors[index % projectBarColors.length];
     const subtitle = clientName.get(project.clientId) ?? '';
-    if (project.endDate && project.endDate >= start) {
-      if (start <= gridEnd && project.endDate >= gridStart)
-        spans.push({
-          id: `project-${project.id}`,
-          title: project.project,
-          subtitle: [subtitle, `${formatDate(start)} → ${formatDate(project.endDate)}`]
-            .filter(Boolean)
-            .join(' · '),
-          start,
-          end: project.endDate,
-          color,
-          ref: project,
-        });
-      if (inGrid(project.endDate) && project.status !== 'Paid')
-        calendarItems.push({
-          id: `project-end-${project.id}`,
-          date: project.endDate,
-          kind: 'project',
-          tone: 'end',
-          title: `Deadline · ${project.project}`,
-          label: project.project,
-          subtitle,
-          color,
-        });
-    } else if (inGrid(start)) {
+    const hasEnd = Boolean(project.endDate && (!start || project.endDate >= start));
+    if (start && inGrid(start))
       calendarItems.push({
         id: `project-start-${project.id}`,
         date: start,
@@ -4854,10 +4828,24 @@ function CalendarModule({
         tone: 'start',
         title: `Start · ${project.project}`,
         label: project.project,
-        subtitle,
+        subtitle: [subtitle, hasEnd ? `Deadline ${formatDate(project.endDate!)}` : '']
+          .filter(Boolean)
+          .join(' · '),
         color,
       });
-    }
+    if (hasEnd && inGrid(project.endDate) && project.status !== 'Paid')
+      calendarItems.push({
+        id: `project-end-${project.id}`,
+        date: project.endDate!,
+        kind: 'project',
+        tone: 'end',
+        title: `Deadline · ${project.project}`,
+        label: project.project,
+        subtitle: [subtitle, start ? `Started ${formatDate(start)}` : '']
+          .filter(Boolean)
+          .join(' · '),
+        color,
+      });
   });
   for (const payment of payments) {
     if (payment.type !== 'Income' || payment.status !== 'Paid' || !inGrid(payment.date)) continue;
@@ -5029,7 +5017,6 @@ function CalendarModule({
         month={month}
         today={now}
         items={calendarItems}
-        spans={spans}
         hidden={hidden}
         selected={selected}
         summary={summary}

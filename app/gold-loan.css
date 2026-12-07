@@ -626,3 +626,292 @@
 .gl-figures dd:has(small) {
   white-space: normal;
 }
+
+/* Loan ticket card: what it takes to clear today, how far the term has run, then details. */
+.gl-list > li.gl-ticket {
+  gap: 12px;
+  padding: 16px;
+}
+.gl-list > li.gl-ticket.is-cleared {
+  opacity: 0.8;
+}
+.gl-owner {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 1px 8px;
+  border-radius: 99px;
+  background: var(--c-surface);
+  color: var(--c-muted);
+  font-size: 11.5px;
+  font-style: normal;
+  font-weight: 600;
+  vertical-align: 2px;
+}
+.gl-hero {
+  display: grid;
+  gap: 3px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--c-surface);
+  box-shadow: inset 3px 0 0 var(--c-accent);
+}
+.gl-hero.is-cleared {
+  box-shadow: inset 3px 0 0 var(--c-good);
+}
+.gl-hero > span {
+  color: var(--c-muted);
+  font-size: 11.5px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.gl-hero > strong {
+  color: var(--c-ink);
+  font-size: 24px;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+}
+.gl-hero > small {
+  color: var(--c-muted);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+.gl-hero > small b {
+  color: var(--c-ink);
+  font-weight: 650;
+}
+.gl-term {
+  display: grid;
+  gap: 5px;
+}
+.gl-term-bar {
+  height: 6px;
+  overflow: hidden;
+  border-radius: 99px;
+  background: var(--c-line);
+}
+.gl-term-bar > i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--c-accent);
+}
+.gl-term-dates {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--c-muted);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+.gl-term-dates > span:nth-child(2) {
+  color: var(--c-ink);
+  font-weight: 600;
+}
+.gl-mini {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 10px 14px;
+  margin: 0;
+  padding-top: 10px;
+  border-top: 1px solid var(--c-line);
+}
+.gl-mini > div {
+  display: grid;
+  align-content: start;
+  gap: 1px;
+  min-width: 0;
+}
+.gl-mini dt {
+  color: var(--c-muted);
+  font-size: 11.5px;
+}
+.gl-mini dd {
+  margin: 0;
+  color: var(--c-ink);
+  font-size: 13.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.gl-mini small {
+  color: var(--c-muted);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Day-by-day amounts for one ticket. */
+.gl-schedule-modal {
+  width: min(640px, calc(100vw - 24px));
+}
+.gl-schedule {
+  display: grid;
+  gap: 14px;
+  padding: 16px 20px 20px;
+}
+.gl-bank-check {
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--c-line);
+  border-radius: 12px;
+  background: var(--c-surface-2);
+}
+.gl-bank-check h4 {
+  margin: 0;
+  color: var(--c-ink);
+  font-size: 13.5px;
+}
+.gl-bank-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
+  gap: 10px;
+}
+.gl-bank-fields label {
+  display: grid;
+  gap: 5px;
+}
+.gl-bank-fields span {
+  color: var(--c-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+.gl-bank-fields input {
+  min-height: 40px;
+  padding: 0 10px;
+  border: 1px solid var(--c-line);
+  border-radius: 9px;
+  background: var(--c-surface);
+  color: var(--c-ink);
+  font: inherit;
+}
+.gl-bank-result {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px 12px;
+  margin: 0;
+}
+.gl-bank-result dt {
+  color: var(--c-muted);
+  font-size: 11.5px;
+}
+.gl-bank-result dd {
+  margin: 1px 0 0;
+  color: var(--c-ink);
+  font-size: 13.5px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.gl-bank-result dd.is-good {
+  color: var(--c-good);
+}
+.gl-bank-result dd.is-warn {
+  color: var(--c-warn);
+}
+.gl-bank-result p {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--c-muted);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.gl-bank-result p b {
+  color: var(--c-ink);
+}
+.gl-schedule-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.gl-schedule-nav button {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--c-line);
+  border-radius: 9px;
+  background: var(--c-surface);
+  color: var(--c-ink);
+  cursor: pointer;
+}
+.gl-schedule-nav button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.gl-schedule-nav strong {
+  color: var(--c-ink);
+  font-size: 14px;
+}
+.gl-schedule-table {
+  max-height: 46vh;
+  overflow-y: auto;
+  border: 1px solid var(--c-line);
+  border-radius: 12px;
+}
+.gl-schedule-table table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.gl-schedule-table th {
+  position: sticky;
+  top: 0;
+  padding: 8px 12px;
+  background: var(--c-surface-2);
+  color: var(--c-muted);
+  font-size: 11.5px;
+  font-weight: 700;
+  text-align: right;
+}
+.gl-schedule-table td {
+  padding: 7px 12px;
+  border-top: 1px solid var(--c-line);
+  color: var(--c-ink);
+  text-align: right;
+  white-space: nowrap;
+}
+.gl-schedule-table :is(th, td):first-child {
+  text-align: left;
+}
+.gl-schedule-table tbody tr {
+  cursor: pointer;
+}
+.gl-schedule-table tbody tr:hover td {
+  background: var(--c-surface-2);
+}
+.gl-schedule-table tr.is-today td {
+  background: color-mix(in srgb, var(--c-accent) 10%, transparent);
+  font-weight: 650;
+}
+.gl-schedule-table tr.is-checked td {
+  box-shadow:
+    inset 0 -1px 0 var(--c-accent),
+    inset 0 1px 0 var(--c-accent);
+}
+.gl-schedule-table td em {
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 99px;
+  background: var(--c-accent);
+  color: #fff;
+  font-size: 10.5px;
+  font-style: normal;
+  font-weight: 700;
+}
+.gl-schedule-table tr.is-maturity td em {
+  background: var(--c-warn);
+}
+@media (max-width: 560px) {
+  .gl-bank-fields,
+  .gl-bank-result {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .gl-schedule {
+    padding: 14px;
+  }
+  .gl-schedule-table :is(th, td) {
+    padding: 7px 8px;
+  }
+}

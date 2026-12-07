@@ -18,6 +18,7 @@ import {
   Undo2,
 } from 'lucide-react';
 import { formatCompactMoney, formatDate } from '@/lib/format';
+import { GoldTicketSchedule } from './gold-ticket-schedule';
 import {
   daysBetween,
   DEFAULT_DEPOSIT_TAX,
@@ -126,6 +127,8 @@ export function GoldLoanBoard({
   const [ticketDraft, setTicketDraft] = useState<TicketDraft | null>(null);
   const [depositDraft, setDepositDraft] = useState<DepositDraft | null>(null);
   const [paymentDraft, setPaymentDraft] = useState<PaymentDraft | null>(null);
+  /** Ticket whose day-by-day amounts are open. */
+  const [scheduleId, setScheduleId] = useState<string | null>(null);
   const [removing, setRemoving] = useState<{ kind: 'ticket' | 'deposit'; id: string } | null>(null);
   const date = onDate || today;
 
@@ -423,13 +426,22 @@ export function GoldLoanBoard({
                   ticket.maturityDate && ticket.maturityDate > today
                     ? ticketBalance(ticket, ticket.maturityDate)
                     : null;
+                // How far through the loan term today is, for the progress bar.
+                const termDays = ticket.maturityDate
+                  ? Math.max(1, daysBetween(ticket.startDate, ticket.maturityDate))
+                  : 0;
+                const daysIn = Math.max(0, daysBetween(ticket.startDate, today));
+                const progress = termDays ? Math.min(100, (daysIn / termDays) * 100) : 0;
                 return (
-                  <li key={ticket.id} className={now.cleared ? 'is-cleared' : ''}>
+                  <li key={ticket.id} className={`gl-ticket${now.cleared ? ' is-cleared' : ''}`}>
                     <div className="gl-item-head">
                       <div>
-                        <strong>#{ticket.ticketNumber}</strong>
+                        <strong>
+                          #{ticket.ticketNumber}
+                          {ticket.notes && <i className="gl-owner">{ticket.notes}</i>}
+                        </strong>
                         <span>
-                          {ticket.bank} · {ticket.annualRate}% · from {formatDate(ticket.startDate)}
+                          {ticket.bank} · {ticket.annualRate}% a year
                         </span>
                       </div>
                       {now.cleared ? (
@@ -442,55 +454,79 @@ export function GoldLoanBoard({
                         </em>
                       ) : null}
                     </div>
-                    <dl className="gl-figures">
-                      <div>
-                        <dt>Principal</dt>
-                        <dd>{money(now.principal)}</dd>
+
+                    {now.cleared ? (
+                      <div className="gl-hero is-cleared">
+                        <span>Closed{lastPaid ? ` on ${formatDate(lastPaid)}` : ''}</span>
+                        <strong>{money(now.paid)}</strong>
+                        <small>
+                          Principal {money(ticket.principal)} + interest{' '}
+                          <b>{money(now.interestToDate)}</b>
+                        </small>
                       </div>
-                      <div>
-                        <dt>
-                          {now.cleared ? 'Interest paid' : 'Interest till today'}
-                          {!now.cleared && <small> · {interestDays} days</small>}
-                        </dt>
-                        <dd>{money(now.cleared ? now.interestToDate : now.interestDue)}</dd>
+                    ) : (
+                      <div className="gl-hero">
+                        <span>Payable today</span>
+                        <strong>{money(now.payable)}</strong>
+                        <small>
+                          Principal {money(now.principal)} + interest{' '}
+                          <b>{money(now.interestDue)}</b> · {interestDays} days
+                        </small>
                       </div>
-                      {!now.cleared && now.interestToDate - now.interestDue >= 0.5 && (
-                        <div>
-                          <dt>Total interest so far</dt>
-                          <dd>{money(now.interestToDate)}</dd>
+                    )}
+
+                    {!now.cleared && ticket.maturityDate && (
+                      <div className="gl-term">
+                        <div
+                          className="gl-term-bar"
+                          role="progressbar"
+                          aria-label="Loan term used"
+                          aria-valuenow={Math.round(progress)}
+                          aria-valuemin={0}
+                          aria-valuemax={100}
+                        >
+                          <i style={{ width: `${progress}%` }} />
                         </div>
-                      )}
-                      {!now.cleared && atMaturity && (
-                        <div>
-                          <dt>Interest at maturity</dt>
-                          <dd>
-                            {money(atMaturity.interestDue)}
-                            <small> · {formatDate(ticket.maturityDate)}</small>
-                          </dd>
+                        <div className="gl-term-dates">
+                          <span>{formatDate(ticket.startDate)}</span>
+                          <span>
+                            Day {Math.min(daysIn, termDays)} of {termDays}
+                          </span>
+                          <span>{formatDate(ticket.maturityDate)}</span>
                         </div>
-                      )}
-                      <div>
-                        <dt>Per day</dt>
-                        <dd>{money(now.dailyInterest)}</dd>
                       </div>
-                      <div>
-                        <dt>Payable today</dt>
-                        <dd className="is-strong">{money(now.payable)}</dd>
-                      </div>
-                      {date !== today && (
+                    )}
+
+                    {!now.cleared && (
+                      <dl className="gl-mini">
                         <div>
-                          <dt>On {formatDate(date)}</dt>
-                          <dd className="is-strong">{money(then.payable)}</dd>
+                          <dt>Per day</dt>
+                          <dd>{money(now.dailyInterest)}</dd>
                         </div>
-                      )}
-                      {now.paid > 0 && (
-                        <div>
-                          <dt>Paid so far</dt>
-                          <dd>{money(now.paid)}</dd>
-                        </div>
-                      )}
-                    </dl>
-                    {ticket.notes && <p className="gl-note">{ticket.notes}</p>}
+                        {atMaturity && (
+                          <div>
+                            <dt>At maturity</dt>
+                            <dd>{money(atMaturity.payable)}</dd>
+                            <small>interest {money(atMaturity.interestDue)}</small>
+                          </div>
+                        )}
+                        {date !== today && (
+                          <div>
+                            <dt>On {formatDate(date)}</dt>
+                            <dd>{money(then.payable)}</dd>
+                          </div>
+                        )}
+                        {now.paid > 0 && (
+                          <div>
+                            <dt>Paid so far</dt>
+                            <dd>{money(now.paid)}</dd>
+                            {now.interestToDate - now.interestDue >= 0.5 && (
+                              <small>total interest {money(now.interestToDate)}</small>
+                            )}
+                          </div>
+                        )}
+                      </dl>
+                    )}
                     <div className="gl-actions">
                       {!now.cleared && (
                         <button
@@ -507,6 +543,16 @@ export function GoldLoanBoard({
                         >
                           <HandCoins size={14} />
                           Pay
+                        </button>
+                      )}
+                      {!now.cleared && (
+                        <button
+                          type="button"
+                          className="button button-ghost button-sm"
+                          onClick={() => setScheduleId(ticket.id)}
+                        >
+                          <CalendarClock size={14} />
+                          Day by day
                         </button>
                       )}
                       {(ticket.payments ?? []).length > 0 && (
@@ -842,7 +888,7 @@ export function GoldLoanBoard({
               />
             </label>
             <label>
-              <span>Amount (LKR) *</span>
+              <span>Loan taken · Advance (LKR) *</span>
               <input
                 required
                 type="number"
@@ -853,6 +899,12 @@ export function GoldLoanBoard({
                 onChange={(e) => setTicketDraft({ ...ticketDraft, principal: e.target.value })}
               />
             </label>
+            <p className="gl-form-hint wide">
+              <span>
+                Use the <b>Advance / Overdraft</b> line on the ticket, not the &quot;Amount
+                Payable&quot; total. That total is only the most the bank would lend.
+              </span>
+            </p>
             <label>
               <span>Interest rate % a year *</span>
               <input
@@ -1105,6 +1157,14 @@ export function GoldLoanBoard({
             </button>
           </form>
         </FormModal>
+      )}
+
+      {scheduleId && ticketById.get(scheduleId) && (
+        <GoldTicketSchedule
+          ticket={ticketById.get(scheduleId)!}
+          today={today}
+          onClose={() => setScheduleId(null)}
+        />
       )}
 
       {removing && (
