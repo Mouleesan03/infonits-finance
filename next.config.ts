@@ -53,7 +53,8 @@ const config: NextConfig = {
       {
         // Private pages and API responses are never cached. Logo and icon files are
         // left out so the browser keeps them between visits.
-        source: '/((?!infonits-logo\\.png|infonits-white-logo\\.png|icon\\.svg|icons/).*)',
+        source:
+          '/((?!infonits-logo\\.png|infonits-logo-dark\\.png|infonits-white-logo\\.png|icon\\.svg|icons/).*)',
         headers: [
           {
             key: 'Cache-Control',

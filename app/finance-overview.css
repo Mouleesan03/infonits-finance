@@ -73,7 +73,7 @@
   border: 1px solid var(--c-line);
   border-radius: 14px;
   background: var(--c-surface);
-  box-shadow: 0 14px 36px rgb(15 29 51 / 0.16);
+  box-shadow: 0 14px 36px rgb(0 0 0 / 16%);
 }
 .ft-add-menu button {
   display: flex;
@@ -304,20 +304,20 @@
   border-radius: 10px;
 }
 .ft-tile-icon.is-cash {
-  background: rgb(27 86 148 / 0.12);
+  background: color-mix(in srgb, var(--c-accent) 12%, transparent);
   color: var(--c-accent);
 }
 .ft-tile-icon.is-gold {
-  background: rgb(217 119 6 / 0.14);
-  color: #d97706;
+  background: color-mix(in srgb, var(--c-warn) 14%, transparent);
+  color: var(--c-warn);
 }
 .ft-tile-icon.is-save {
-  background: rgb(21 128 61 / 0.12);
+  background: color-mix(in srgb, var(--c-good) 12%, transparent);
   color: var(--c-good);
 }
 .ft-tile-icon.is-people {
-  background: rgb(124 58 237 / 0.12);
-  color: #7c3aed;
+  background: color-mix(in srgb, var(--c-data-4) 12%, transparent);
+  color: color-mix(in srgb, var(--c-data-4) 70%, var(--c-ink));
 }
 .ft-tile-label {
   color: var(--c-muted);
@@ -350,7 +350,7 @@
 .ft-attention h2 b {
   padding: 0 7px;
   border-radius: 9px;
-  background: rgb(180 83 9 / 0.14);
+  background: color-mix(in srgb, var(--c-warn) 14%, transparent);
   color: var(--c-warn);
   font-size: 12px;
   line-height: 20px;
@@ -392,11 +392,11 @@
   color: var(--c-muted);
 }
 .ft-attention li.is-urgent .ft-dot {
-  background: rgb(180 35 24 / 0.12);
+  background: color-mix(in srgb, var(--c-bad) 12%, transparent);
   color: var(--c-bad);
 }
 .ft-attention li.is-warning .ft-dot {
-  background: rgb(180 83 9 / 0.13);
+  background: color-mix(in srgb, var(--c-warn) 13%, transparent);
   color: var(--c-warn);
 }
 .ft-att-text {

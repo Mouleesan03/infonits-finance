@@ -521,16 +521,7 @@ function InvoiceProjectPicker({
     </div>
   );
 }
-const clientColors = [
-  '#12b8b0',
-  '#ef4444',
-  '#1b5694',
-  '#f59e0b',
-  '#ec4899',
-  '#2563eb',
-  '#16a34a',
-  '#334155',
-];
+const clientColors = ['#1766b3', '#0b766c', '#b8431f', '#7447c2', '#a3325f', '#8a5a10', '#565960'];
 const clientColor = (clientId = '') => {
   const hash = [...clientId].reduce((value, character) => value + character.charCodeAt(0), 0);
   return clientColors[hash % clientColors.length];
@@ -3440,7 +3431,7 @@ const invoiceTheme = {
   accent: '#082d53',
   accentSoft: '#f2f6fa',
   dots: '#d9e3ee',
-  orange: '#ff6036',
+  orange: '#f1623d',
   orangeInk: '#c2410c',
   paper: '#ffffff',
 };
@@ -5032,7 +5023,7 @@ function TodoModule({
   );
 }
 
-const projectBarColors = ['#1b5694', '#0f766e', '#7c3aed', '#c2410c', '#be185d', '#4d7c0f'];
+const projectBarColors = ['#1766b3', '#0b766c', '#7447c2', '#b8431f', '#a3325f', '#8a5a10'];
 
 function CalendarModule({
   items,

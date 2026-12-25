@@ -100,7 +100,14 @@ const bestTimes: Record<SocialPlatform, string> = {
   TikTok: 'Tue–Thu, 18:00–22:00',
   YouTube: 'Thu–Sat, 15:00–18:00',
 };
-const pillarColors = ['#2563eb', '#10b981', '#f97316', '#a855f7', '#eab308', '#ef4444'];
+const pillarColors = [
+  'var(--c-data-1)',
+  'var(--c-data-2)',
+  'var(--c-data-3)',
+  'var(--c-data-4)',
+  'var(--c-data-5)',
+  'var(--c-none)',
+];
 const pillarTargets: Record<string, number> = {
   'Work showcase': 30,
   'Tips & how-to': 25,

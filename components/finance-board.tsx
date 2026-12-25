@@ -59,7 +59,14 @@ const periodLabels: Record<Period, string> = {
   all: 'All time',
 };
 
-const palette = ['#2563eb', '#f97316', '#10b981', '#a855f7', '#eab308', '#94a3b8'];
+const palette = [
+  'var(--c-data-1)',
+  'var(--c-data-2)',
+  'var(--c-data-3)',
+  'var(--c-data-4)',
+  'var(--c-data-5)',
+  'var(--c-none)',
+];
 
 function monthKey(date: string) {
   return date.slice(0, 7);

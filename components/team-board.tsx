@@ -41,7 +41,8 @@ export type TeamBoardTask = {
 };
 
 const employmentTypes = ['Full-time', 'Part-time', 'Freelance'];
-const avatarColors = ['#2563eb', '#10b981', '#f97316', '#a855f7', '#ec4899', '#0ea5e9', '#eab308'];
+// Dark enough for white initials in light and dark mode.
+const avatarColors = ['#1766b3', '#0b766c', '#b8431f', '#7447c2', '#a3325f', '#8a5a10', '#565960'];
 const avatarColor = (id: string) =>
   avatarColors[[...id].reduce((sum, char) => sum + char.charCodeAt(0), 0) % avatarColors.length];
 const initials = (name: string) =>

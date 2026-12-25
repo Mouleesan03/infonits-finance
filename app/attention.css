@@ -1,12 +1,12 @@
 /* Attention: summary strip, grouped priority queue, 14-day outlook, workspace health. */
 
 .att-board {
-  --att-red: #f43f5e;
-  --att-amber: #f59e0b;
-  --att-green: #10b981;
-  --att-money: #3b82f6;
-  --att-work: #8b5cf6;
-  --att-websites: #14b8a6;
+  --att-red: var(--c-bad);
+  --att-amber: var(--c-data-5);
+  --att-green: var(--c-good);
+  --att-money: var(--c-data-1);
+  --att-work: var(--c-data-4);
+  --att-websites: var(--c-good);
   display: grid;
   gap: 14px;
   min-width: 0;
@@ -291,7 +291,7 @@
 }
 .att-icon.is-websites {
   background: color-mix(in srgb, var(--att-websites) 14%, transparent);
-  color: #0d9488;
+  color: var(--c-good);
 }
 .att-text {
   display: grid;
@@ -329,7 +329,7 @@
 }
 .att-due.is-today {
   background: color-mix(in srgb, var(--att-amber) 16%, transparent);
-  color: #d97706;
+  color: var(--c-warn);
 }
 .att-go {
   flex: none;
@@ -428,7 +428,7 @@
 }
 .att-health-icon.is-warn {
   background: color-mix(in srgb, var(--att-amber) 16%, transparent);
-  color: #d97706;
+  color: var(--c-warn);
 }
 .att-health-icon.is-bad {
   background: color-mix(in srgb, var(--att-red) 13%, transparent);
@@ -573,17 +573,17 @@
   gap: 5px;
   height: 30px;
   padding: 0 10px;
-  border: 1px solid color-mix(in srgb, #25d366 45%, var(--c-line));
+  border: 1px solid color-mix(in srgb, var(--c-good) 45%, var(--c-line));
   border-radius: 9px;
-  background: color-mix(in srgb, #25d366 9%, var(--c-surface));
-  color: #128c4a;
+  background: color-mix(in srgb, var(--c-good) 9%, var(--c-surface));
+  color: var(--c-good);
   font-size: 12px;
   font-weight: 600;
   text-decoration: none;
 }
 .att-remind:hover {
-  background: color-mix(in srgb, #25d366 16%, var(--c-surface));
+  background: color-mix(in srgb, var(--c-good) 16%, var(--c-surface));
 }
 html[data-theme='dark'] .att-remind {
-  color: #4ade80;
+  color: var(--c-good);
 }

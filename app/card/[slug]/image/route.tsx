@@ -5,8 +5,8 @@ import { findPublishedCard } from '@/lib/team-card-server';
 
 export const dynamic = 'force-dynamic';
 
-const navy = '#082d53';
-const accent = '#e8572a';
+const navy = '#06080e';
+const accent = '#ff6846';
 
 async function asset(origin: string, path: string) {
   const response = await fetch(new URL(path, origin));
@@ -31,7 +31,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ slug
       width: 360,
       margin: 1,
       errorCorrectionLevel: 'M',
-      color: { dark: '#0b1f3a', light: '#ffffff' },
+      color: { dark: '#0c111d', light: '#ffffff' },
     });
   } catch {
     qr = '';
@@ -71,7 +71,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ slug
           flexDirection: 'column',
           justifyContent: 'space-between',
           padding: '56px 64px 0',
-          backgroundImage: `linear-gradient(155deg, #1b4f85 0%, ${navy} 58%, #051a31 100%)`,
+          backgroundImage: `linear-gradient(200deg, ${navy} 45%, #0a2a5c 72%, #1766b3 88%, ${accent} 130%)`,
           position: 'relative',
         }}
       >
@@ -113,7 +113,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ slug
             height: 320,
             borderRadius: 999,
             border: '12px solid #ffffff',
-            background: '#e8eef7',
+            background: '#ececee',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
@@ -148,7 +148,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ slug
               fontSize: 30,
               fontWeight: 600,
               letterSpacing: 4,
-              color: accent,
+              color: '#b8401f',
               textTransform: 'uppercase',
             }}
           >
@@ -207,7 +207,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ slug
         style={{
           height: 14,
           display: 'flex',
-          backgroundImage: `linear-gradient(90deg, ${navy}, #1b4f85 60%, ${accent})`,
+          backgroundImage: `linear-gradient(90deg, ${navy}, #1766b3 60%, ${accent})`,
         }}
       />
     </div>,

@@ -2,7 +2,7 @@
 // Pages and data always come from the network, so nothing private is kept on the device.
 // Only the hashed build files and public icons/fonts are cached, which makes the
 // installed app open faster. When there is no connection a small offline page is shown.
-const CACHE = 'infonits-static-v2';
+const CACHE = 'infonits-static-v3';
 // On a local machine nothing is cached, so code changes always show up.
 const IS_LOCAL = ['localhost', '127.0.0.1', '[::1]'].includes(self.location.hostname);
 const OFFLINE_URL = '/offline.html';

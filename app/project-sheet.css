@@ -67,10 +67,10 @@
     background: #fff;
   }
   .finance-workspace .local-main .local-project-records > .local-project-record:nth-child(even) {
-    background: #fafbfc;
+    background: var(--c-surface-2);
   }
   .finance-workspace .local-main .local-project-record.is-clickable:hover {
-    background: #f2f6fa;
+    background: var(--c-surface-2);
   }
 
   /* Row number: small and centred like a sheet's row header */
@@ -124,7 +124,7 @@
   .finance-workspace .local-main .local-project-ledger .local-project-totals {
     display: grid !important;
     min-height: 48px;
-    border-top: 1px solid #cfd6e0;
+    border-top: 1px solid var(--c-line-strong);
     background: var(--sheet-head) !important;
   }
   .finance-workspace .local-main .local-project-totals::before {

@@ -8,11 +8,6 @@ html[data-theme='dark'] .finance-workspace {
   color: var(--c-ink);
 }
 
-/* Navy logo turns white on the dark sidebar; the orange dot stays orange. */
-html[data-theme='dark'] .local-brand img {
-  filter: brightness(0) invert(1);
-}
-
 /* Native controls (date pickers, scrollbars) follow the theme. */
 html[data-theme='dark'] :is(input, select, textarea) {
   color-scheme: dark;

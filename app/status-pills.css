@@ -5,24 +5,24 @@
  * team and leads. Loaded last so it wins over the older per-page rules.
  */
 :root {
-  --pill-green-bg: #e8f6ef;
-  --pill-green-edge: #bfe5d1;
-  --pill-green-ink: #126245;
-  --pill-amber-bg: #fff4e2;
-  --pill-amber-edge: #f3d9ad;
-  --pill-amber-ink: #8a5300;
-  --pill-blue-bg: #eaf2ff;
-  --pill-blue-edge: #c4d9fb;
-  --pill-blue-ink: #1d5fbf;
-  --pill-violet-bg: #f2f6fa;
-  --pill-violet-edge: #e6edf5;
-  --pill-violet-ink: #082d53;
-  --pill-red-bg: #fdecec;
-  --pill-red-edge: #f5c6c4;
-  --pill-red-ink: #b4231f;
-  --pill-gray-bg: #f1f3f7;
-  --pill-gray-edge: #dde1ea;
-  --pill-gray-ink: #4b5873;
+  --pill-green-bg: var(--c-good-bg);
+  --pill-green-edge: color-mix(in srgb, var(--c-good) 25%, transparent);
+  --pill-green-ink: var(--c-good);
+  --pill-amber-bg: var(--c-warn-bg);
+  --pill-amber-edge: color-mix(in srgb, var(--c-warn) 25%, transparent);
+  --pill-amber-ink: var(--c-warn);
+  --pill-blue-bg: var(--c-info-bg);
+  --pill-blue-edge: var(--c-line);
+  --pill-blue-ink: var(--c-accent);
+  --pill-violet-bg: var(--c-surface-2);
+  --pill-violet-edge: var(--c-line);
+  --pill-violet-ink: var(--c-ink);
+  --pill-red-bg: var(--c-bad-bg);
+  --pill-red-edge: color-mix(in srgb, var(--c-bad) 25%, transparent);
+  --pill-red-ink: var(--c-bad);
+  --pill-gray-bg: var(--c-hover);
+  --pill-gray-edge: var(--c-line);
+  --pill-gray-ink: var(--c-muted);
 }
 
 /* The base sheets size every status dropdown from these variables */

@@ -59,13 +59,13 @@ html:not([data-theme='dark'])
   .finance-workspace
   .local-dashboard-page
   :is(.dash-attention, .dash-month, .dash-panel) {
-  border: 1px solid #ebebeb;
+  border: 1px solid var(--c-line);
   box-shadow: 0 1px 2px rgb(0 0 0 / 4%);
 }
 
 /* Month stepper and Create: BoardUI-style buttons. */
 html:not([data-theme='dark']) .finance-workspace .finance-overview-controls .dash-month-stepper {
-  border: 1px solid #ebebeb;
+  border: 1px solid var(--c-line);
   background: #fff;
   box-shadow: 0 1px 2px rgb(0 0 0 / 5%);
 }
@@ -74,13 +74,13 @@ html:not([data-theme='dark'])
   .finance-overview-controls
   .dash-month-stepper
   > button:hover {
-  background: #f7f7f7;
+  background: var(--c-surface-2);
 }
 html:not([data-theme='dark']) .finance-workspace .finance-overview-controls .button-primary {
-  border: 1px solid #061f3a;
-  background: linear-gradient(180deg, #1a4a7d 0%, #082d53 100%);
+  border: 1px solid var(--c-fill);
+  background: linear-gradient(180deg, var(--c-fill) 0%, var(--c-fill) 100%);
   box-shadow:
-    0 1px 2px rgb(8 45 83 / 25%),
+    0 1px 2px rgb(0 0 0 / 25%),
     inset 0 1px 0 rgb(255 255 255 / 18%);
 }
 html:not([data-theme='dark']) .finance-workspace .finance-overview-controls .button-primary:hover {
@@ -89,29 +89,26 @@ html:not([data-theme='dark']) .finance-workspace .finance-overview-controls .but
 
 /* Small outline link buttons in panel headers. */
 html:not([data-theme='dark']) .finance-workspace .local-dashboard-page .dash-link {
-  border: 1px solid #ebebeb;
+  border: 1px solid var(--c-line);
   background: #fff;
   box-shadow: 0 1px 2px rgb(0 0 0 / 5%);
-  color: #171717;
+  color: var(--c-ink);
 }
 html:not([data-theme='dark']) .finance-workspace .local-dashboard-page .dash-link:hover {
-  background: #f7f7f7;
+  background: var(--c-surface-2);
 }
 
 /* Attention rows: soft neutral tiles that lift on hover. */
 html:not([data-theme='dark']) .finance-workspace .local-dashboard-page .dash-attention-item {
   border: 1px solid transparent;
-  background: #f7f7f7;
+  background: var(--c-surface-2);
   transition:
     background 0.15s ease,
     border-color 0.15s ease,
     box-shadow 0.15s ease;
 }
-html:not([data-theme='dark'])
-  .finance-workspace
-  .local-dashboard-page
-  .dash-attention-item:hover {
-  border-color: #ebebeb;
+html:not([data-theme='dark']) .finance-workspace .local-dashboard-page .dash-attention-item:hover {
+  border-color: var(--c-line);
   background: #fff;
   box-shadow: 0 1px 2px rgb(0 0 0 / 5%);
 }
@@ -122,14 +119,14 @@ html:not([data-theme='dark'])
   .local-dashboard-page
   .dash-kpi:has(.dash-meter)
   > small {
-  background: #e7f7d9;
-  color: #2f6b12;
+  background: var(--c-good-bg);
+  color: var(--c-good);
 }
 
 /* Dark mode, every page: bright blue primary buttons like the sidebar pill. */
 html[data-theme='dark'] .finance-workspace .button-primary {
-  border-color: #2563eb !important;
-  background: linear-gradient(180deg, #3b82f6 0%, #1d4ed8 100%) !important;
+  border-color: var(--c-accent) !important;
+  background: linear-gradient(180deg, var(--c-data-1) 0%, var(--c-data-1) 100%) !important;
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 20%);
   color: #fff !important;
 }
