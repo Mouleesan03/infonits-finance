@@ -72,7 +72,7 @@
   background: var(--c-surface);
 }
 .gl-kpi.is-loan {
-  --gl-tone: #d97706;
+  --gl-tone: var(--c-data-5);
 }
 .gl-kpi.is-interest {
   --gl-tone: var(--c-bad);
@@ -429,10 +429,10 @@
   border-radius: 3px;
 }
 .gl-chart .is-loan {
-  background: #f59e0b;
+  background: var(--c-data-5);
 }
 .gl-chart .is-saving {
-  background: #10b981;
+  background: var(--c-good);
 }
 .gl-bars {
   display: grid;
@@ -731,10 +731,10 @@
   border-top: 1px dashed var(--c-line);
 }
 .gl-figures dd.pm-owed {
-  color: #b45309;
+  color: var(--c-warn);
 }
 :where(html[data-theme='dark']) .gl-figures dd.pm-owed {
-  color: #fbbf24;
+  color: var(--c-warn);
 }
 .gl-figures dd:has(small) {
   white-space: normal;

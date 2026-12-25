@@ -7,17 +7,17 @@
   --glass-bg: rgba(255, 255, 255, 0.72);
   --glass-bg-strong: rgba(255, 255, 255, 0.86);
   --glass-border: rgba(255, 255, 255, 0.65);
-  --glass-edge: rgba(25, 35, 59, 0.08);
+  --glass-edge: color-mix(in srgb, var(--c-ink) 8%, transparent);
   --glass-shadow:
-    0 1px 0 rgba(255, 255, 255, 0.7) inset, 0 24px 60px -18px rgba(25, 35, 59, 0.28),
-    0 2px 8px rgba(25, 35, 59, 0.06);
+    0 1px 0 rgba(255, 255, 255, 0.7) inset, 0 24px 60px -18px rgb(0 0 0 / 28%),
+    0 2px 8px rgb(0 0 0 / 6%);
   --glass-blur: saturate(180%) blur(22px);
   --glass-field: rgba(255, 255, 255, 0.78);
-  --glass-field-edge: rgba(25, 35, 59, 0.12);
-  --glass-accent: #082d53;
-  --glass-ring: 0 0 0 3.5px rgba(8, 45, 83, 0.2);
-  --glass-ink: #19233b;
-  --glass-muted: #5d6a82;
+  --glass-field-edge: color-mix(in srgb, var(--c-ink) 12%, transparent);
+  --glass-accent: var(--c-fill);
+  --glass-ring: 0 0 0 3.5px rgb(0 0 0 / 20%);
+  --glass-ink: var(--c-ink);
+  --glass-muted: var(--c-muted);
 }
 
 /* ---------- Sign in ---------- */
@@ -31,9 +31,18 @@
   padding: 32px 16px;
   overflow: hidden;
   background:
-    radial-gradient(60vmax 60vmax at 12% 8%, rgba(27, 86, 148, 0.35), transparent 60%),
-    radial-gradient(50vmax 50vmax at 92% 18%, rgba(76, 168, 255, 0.28), transparent 60%),
-    radial-gradient(55vmax 55vmax at 70% 100%, rgba(255, 170, 205, 0.3), transparent 60%), #eef0f8;
+    radial-gradient(
+      60vmax 60vmax at 12% 8%,
+      color-mix(in srgb, var(--c-accent) 35%, transparent),
+      transparent 60%
+    ),
+    radial-gradient(
+      50vmax 50vmax at 92% 18%,
+      color-mix(in srgb, var(--c-accent) 28%, transparent),
+      transparent 60%
+    ),
+    radial-gradient(55vmax 55vmax at 70% 100%, rgba(255, 170, 205, 0.3), transparent 60%),
+    var(--c-hover);
   color: var(--glass-ink);
 }
 .auth-glass-card {
@@ -130,7 +139,7 @@
   cursor: pointer;
 }
 .auth-glass-card .auth-reveal:hover {
-  background: rgba(25, 35, 59, 0.06);
+  background: color-mix(in srgb, var(--c-ink) 6%, transparent);
 }
 .auth-glass-card .auth-pin-grid {
   display: grid;
@@ -165,10 +174,10 @@
   margin-top: 4px;
   border: 0;
   border-radius: 12px;
-  background: linear-gradient(180deg, #1b5694, var(--glass-accent));
+  background: linear-gradient(180deg, var(--c-data-1), var(--glass-accent));
   box-shadow:
     0 1px 0 rgba(255, 255, 255, 0.25) inset,
-    0 8px 20px -8px rgba(8, 45, 83, 0.7);
+    0 8px 20px -8px rgb(0 0 0 / 70%);
   color: #fff;
   font-size: 16px;
   font-weight: 600;
@@ -189,16 +198,16 @@
   line-height: 1.45;
 }
 .auth-glass-card .error-message {
-  background: rgba(220, 38, 38, 0.08);
-  color: #b4231f;
+  background: color-mix(in srgb, var(--c-bad) 8%, transparent);
+  color: var(--c-bad);
 }
 .auth-glass-card .auth-success {
-  background: rgba(18, 98, 69, 0.08);
-  color: #126245;
+  background: color-mix(in srgb, var(--c-good) 8%, transparent);
+  color: var(--c-good);
 }
 .auth-glass-card .notice {
   margin-bottom: 14px;
-  background: rgba(8, 45, 83, 0.08);
+  background: color-mix(in srgb, var(--c-ink) 8%, transparent);
   color: var(--glass-accent);
 }
 .auth-glass-footer {
@@ -228,7 +237,7 @@
 /* ---------- Dialogs: frosted sheet over a blurred workspace ---------- */
 .local-app .local-modal-layer,
 .local-modal-layer {
-  background: rgba(30, 36, 56, 0.28);
+  background: color-mix(in srgb, var(--c-ink) 28%, transparent);
   -webkit-backdrop-filter: blur(8px) saturate(140%);
   backdrop-filter: blur(8px) saturate(140%);
 }
@@ -259,7 +268,7 @@
   width: 36px;
   height: 36px;
   border-radius: 10px;
-  background: rgba(8, 45, 83, 0.1);
+  background: color-mix(in srgb, var(--c-ink) 10%, transparent);
   color: var(--glass-accent);
 }
 .local-modal > header > button {
@@ -267,11 +276,11 @@
   height: 30px;
   border: 0;
   border-radius: 999px;
-  background: rgba(25, 35, 59, 0.06);
+  background: color-mix(in srgb, var(--c-ink) 6%, transparent);
   color: var(--glass-muted);
 }
 .local-modal > header > button:hover {
-  background: rgba(25, 35, 59, 0.12);
+  background: color-mix(in srgb, var(--c-ink) 12%, transparent);
   color: var(--glass-ink);
 }
 
@@ -404,8 +413,8 @@
   color: #fff;
 }
 .local-modal .button-primary:hover:not(:disabled) {
-  border-color: #061f3a;
-  background: #061f3a;
+  border-color: var(--c-fill);
+  background: var(--c-fill);
 }
 .local-modal .button-primary:disabled {
   opacity: 0.5;
@@ -559,13 +568,13 @@
   white-space: nowrap;
 }
 .project-detail-kpis strong.is-in {
-  color: #126245;
+  color: var(--c-good);
 }
 .project-detail-kpis strong.is-due {
-  color: #b45309;
+  color: var(--c-warn);
 }
 .project-detail-kpis strong.is-out {
-  color: #b4231f;
+  color: var(--c-bad);
 }
 .project-detail-kpis small {
   min-height: 16px;
@@ -577,13 +586,13 @@
   height: 5px;
   overflow: hidden;
   border-radius: 999px;
-  background: rgba(25, 35, 59, 0.08);
+  background: color-mix(in srgb, var(--c-ink) 8%, transparent);
 }
 .project-detail-meter i {
   display: block;
   height: 100%;
   border-radius: inherit;
-  background: #12a773;
+  background: var(--c-good);
 }
 .project-detail-facts {
   display: flex;
@@ -662,10 +671,10 @@
   transition: background 0.15s;
 }
 .finance-workspace .local-main .invoice-kpis > article:hover {
-  background: #fafbfe !important;
+  background: var(--c-surface-2) !important;
 }
 .finance-workspace .office-table td small.is-late {
-  color: #b4231f;
+  color: var(--c-bad);
   font-weight: 600;
 }
 .finance-workspace .office-table td.office-row-actions {
@@ -687,11 +696,11 @@
   color: var(--glass-muted);
 }
 .finance-workspace .office-table td.office-row-actions > button:hover {
-  background: rgba(8, 45, 83, 0.08);
+  background: color-mix(in srgb, var(--c-ink) 8%, transparent);
   color: var(--glass-accent);
 }
 .finance-workspace .office-table tbody tr:hover > td {
-  background: #fafbfe;
+  background: var(--c-surface-2);
 }
 @media (max-width: 720px) {
   .finance-workspace .office-table td.office-row-actions {
@@ -713,14 +722,14 @@
 
 /* ---------- Clients: directory table ---------- */
 .finance-workspace .client-due {
-  color: #b45309 !important;
+  color: var(--c-warn) !important;
 }
 .finance-workspace .client-clear {
-  color: #126245;
+  color: var(--c-good);
 }
 .client-directory {
   overflow: hidden;
-  border: 1px solid var(--finance-line, #e2e5ee);
+  border: 1px solid var(--finance-line, var(--c-line));
   border-radius: 16px;
   background: var(--finance-paper, #fff);
 }
@@ -729,7 +738,7 @@
   align-items: center;
   gap: 12px;
   padding: 12px 14px;
-  border-bottom: 1px solid var(--finance-line, #e2e5ee);
+  border-bottom: 1px solid var(--finance-line, var(--c-line));
 }
 .client-directory-toolbar > span {
   margin-left: auto;
@@ -753,9 +762,9 @@
   width: 100%;
   height: 36px;
   padding: 0 12px 0 34px;
-  border: 1px solid var(--finance-line, #e2e5ee);
+  border: 1px solid var(--finance-line, var(--c-line));
   border-radius: 10px;
-  background: #f7f8fb;
+  background: var(--c-surface-2);
   font-size: 13px;
   outline: none;
 }
@@ -776,8 +785,8 @@
 }
 .client-directory-head {
   height: 36px;
-  border-bottom: 1px solid var(--finance-line, #e2e5ee);
-  background: #fafbfd;
+  border-bottom: 1px solid var(--finance-line, var(--c-line));
+  background: var(--c-surface-2);
   color: var(--glass-muted);
   font-size: 12px;
   font-weight: 600;
@@ -789,14 +798,14 @@
 }
 .client-directory-row {
   min-height: 62px;
-  border-bottom: 1px solid #eef0f5;
+  border-bottom: 1px solid var(--c-line);
   transition: background 0.15s;
 }
 .client-directory-row:last-of-type {
   border-bottom: 0;
 }
 .client-directory-row:hover {
-  background: #fafbfe;
+  background: var(--c-surface-2);
 }
 .client-directory-main {
   display: flex;
@@ -817,7 +826,7 @@
   height: 36px;
   place-items: center;
   border-radius: 10px;
-  background: var(--finance-soft, #f2f6fa);
+  background: var(--finance-soft, var(--c-surface-2));
   color: var(--glass-accent);
   font-size: 13px;
   font-weight: 700;
@@ -868,15 +877,15 @@
   gap: 4px;
   padding: 3px 8px;
   border-radius: 999px;
-  background: #f1f3f8;
+  background: var(--c-hover);
   color: var(--glass-muted);
   font-size: 12px;
   font-style: normal;
   font-weight: 600;
 }
 .client-directory-follow em.due {
-  background: #fff1e6;
-  color: #b45309;
+  background: var(--c-warn-bg);
+  color: var(--c-warn);
 }
 .client-directory-actions {
   display: flex;
@@ -895,12 +904,12 @@
   cursor: pointer;
 }
 .client-directory-actions button:hover {
-  background: rgba(8, 45, 83, 0.08);
+  background: color-mix(in srgb, var(--c-ink) 8%, transparent);
   color: var(--glass-accent);
 }
 .client-directory-actions button.danger:hover {
-  background: rgba(220, 38, 38, 0.08);
-  color: #b4231f;
+  background: color-mix(in srgb, var(--c-bad) 8%, transparent);
+  color: var(--c-bad);
 }
 .client-directory-empty {
   margin: 0;
@@ -943,7 +952,7 @@
     gap: 2px;
     padding: 8px 10px;
     border-radius: 10px;
-    background: #f7f8fb;
+    background: var(--c-surface-2);
     text-align: left;
   }
   .client-directory-row > .client-directory-num::before,
@@ -1004,8 +1013,8 @@
   place-items: center;
   margin-bottom: 12px;
   border-radius: 999px;
-  background: rgba(220, 38, 38, 0.1);
-  color: #b4231f;
+  background: color-mix(in srgb, var(--c-bad) 10%, transparent);
+  color: var(--c-bad);
 }
 .confirm-dialog-title {
   margin: 0;
@@ -1032,9 +1041,9 @@
 }
 .local-modal .confirm-dialog-danger {
   border: 0;
-  background: #d92d20;
+  background: var(--c-bad);
   color: #fff;
 }
 .local-modal .confirm-dialog-danger:hover {
-  background: #b4231f;
+  background: var(--c-bad);
 }

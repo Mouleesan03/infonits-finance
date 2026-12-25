@@ -5,8 +5,8 @@ import { findPublishedCard } from '@/lib/team-card-server';
 
 export const dynamic = 'force-dynamic';
 
-const navy = '#082d53';
-const accent = '#e8572a';
+const navy = '#06080e';
+const accent = '#ff6846';
 
 /** The card as an Apple Wallet pass. Needs a Pass Type ID certificate (see lib/apple-wallet). */
 export async function GET(request: Request, { params }: { params: Promise<{ slug: string }> }) {
@@ -96,8 +96,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ slug
             gap: 14 * s,
             padding: `0 ${16 * s}px`,
             borderRadius: 14 * s,
-            backgroundColor: '#123f6e',
-            backgroundImage: `radial-gradient(circle at ${1 * s}px ${1 * s}px, rgba(255,255,255,0.10) ${0.9 * s}px, transparent 0), linear-gradient(140deg, #1d5690 0%, #0f3a66 60%, #0a2f55 100%)`,
+            backgroundColor: '#0c111d',
+            backgroundImage: `radial-gradient(circle at ${1 * s}px ${1 * s}px, rgba(255,255,255,0.10) ${0.9 * s}px, transparent 0), linear-gradient(140deg, #232936 0%, #11161f 60%, #0c111d 100%)`,
             backgroundSize: `${7 * s}px ${7 * s}px, 100% 100%`,
             position: 'relative',
           }}
@@ -123,7 +123,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ slug
               justifyContent: 'center',
               borderRadius: 999,
               border: `${2.5 * s}px solid rgba(255,255,255,0.92)`,
-              background: '#0a2f55',
+              background: '#0c111d',
               color: '#fff',
               fontSize: 24 * s,
               fontWeight: 700,
@@ -160,7 +160,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ slug
               <div
                 style={{
                   marginTop: 5 * s,
-                  color: '#d3deeb',
+                  color: '#d3d4d8',
                   fontSize: 10.5 * s,
                   lineHeight: 1.32,
                 }}
@@ -171,7 +171,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ slug
             <div
               style={{
                 marginTop: 5 * s,
-                color: '#ffb59a',
+                color: '#ffb39e',
                 fontSize: 10 * s,
                 fontWeight: 700,
                 letterSpacing: 0.3 * s,
@@ -220,7 +220,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ slug
     logoText: logoSrc ? undefined : company,
     foregroundColor: 'rgb(255, 255, 255)',
     labelColor: 'rgb(255, 181, 154)',
-    backgroundColor: 'rgb(8, 45, 83)',
+    backgroundColor: 'rgb(6, 8, 14)',
     sharingProhibited: false,
     // A store card shows a full-width banner (strip) under the logo, like a LinkedIn card.
     storeCard: {

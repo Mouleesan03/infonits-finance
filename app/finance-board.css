@@ -93,8 +93,12 @@
   padding: 14px 16px;
   border: 0;
   background:
-    radial-gradient(circle at 100% 0%, rgb(255 96 54 / 0.3), transparent 50%),
-    linear-gradient(135deg, #082d53, #0d3d6e);
+    radial-gradient(
+      circle at 100% 0%,
+      color-mix(in srgb, var(--brand-orange) 30%, transparent),
+      transparent 50%
+    ),
+    linear-gradient(135deg, var(--c-fill), var(--c-fill));
   color: #fff;
 }
 .fin-holding header {
@@ -189,7 +193,7 @@
 .fin-opening-form .button-primary {
   border-color: #fff !important;
   background: #fff !important;
-  color: #082d53 !important;
+  color: var(--c-ink) !important;
 }
 .fin-opening-form .button-outline {
   border-color: rgb(255 255 255 / 0.3) !important;
@@ -774,8 +778,8 @@
   color: var(--c-bad);
 }
 .fin-row.is-gold .fin-row-icon {
-  background: color-mix(in srgb, #eab308 16%, transparent);
-  color: #b48a06;
+  background: color-mix(in srgb, var(--c-data-5) 16%, transparent);
+  color: var(--c-warn);
 }
 .fin-row-main {
   display: grid;
@@ -992,7 +996,7 @@
   align-items: center;
   padding: 8px 12px;
   border-radius: 10px;
-  background: linear-gradient(135deg, #082d53, #0d3d6e);
+  background: linear-gradient(135deg, var(--c-fill), var(--c-fill));
   color: #fff;
   cursor: pointer;
 }

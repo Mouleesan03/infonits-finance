@@ -12,11 +12,11 @@
   --type-lg: 16px; /* panel titles */
   --type-xl: 20px; /* page titles */
   --type-2xl: 22px; /* big numbers */
-  --type-ink: #19233b;
-  --type-muted: #4f5b70;
-  --sheet-line: #e3e6ec;
-  --sheet-head: #f5f6f8;
-  --sheet-hover: #f8fafc;
+  --type-ink: var(--c-ink);
+  --type-muted: var(--c-muted);
+  --sheet-line: var(--c-line);
+  --sheet-head: var(--c-surface-2);
+  --sheet-hover: var(--c-surface-2);
 }
 
 html,

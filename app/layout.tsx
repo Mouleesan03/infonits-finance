@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from 'next';
 import { Inter } from 'next/font/google';
+import localFont from 'next/font/local';
 import Script from 'next/script';
 import './globals.css';
 import './finance-workspace.css';
@@ -40,14 +41,23 @@ import './agent-leads.css';
 import './team-card.css';
 import './team-polish.css';
 import './mobile-app.css';
+import './infonits-theme.css';
+import './infonits.css';
 import { DeploymentRefresh } from '@/components/deployment-refresh';
 import { ServiceWorkerRegister } from '@/components/service-worker-register';
 
-// One app-wide typeface: Inter reads clearly at small sizes and its figures line up in tables.
+// Inter for all text: it reads clearly at small sizes and its figures line up in tables.
 const inter = Inter({
   subsets: ['latin'],
   display: 'swap',
   variable: '--font-inter',
+});
+// Geist for titles and large numbers, as on infonits.io.
+const geist = localFont({
+  src: '../public/fonts/Geist-SemiBold.ttf',
+  weight: '600',
+  display: 'swap',
+  variable: '--font-geist',
 });
 
 export const metadata: Metadata = {
@@ -62,13 +72,13 @@ export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
   interactiveWidget: 'resizes-content',
-  themeColor: '#082d53',
+  themeColor: '#06080e',
 };
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   const deploymentVersion =
     process.env.VERCEL_GIT_COMMIT_SHA ?? process.env.VERCEL_DEPLOYMENT_ID ?? 'local';
   return (
-    <html lang="en" className={inter.variable} suppressHydrationWarning>
+    <html lang="en" className={`${inter.variable} ${geist.variable}`} suppressHydrationWarning>
       <body>
         {/* Apply the saved light/dark choice before the first paint, so pages never flash. */}
         <Script id="theme-init" strategy="beforeInteractive">

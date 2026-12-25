@@ -104,13 +104,13 @@
 
 /* Kind colours */
 .cal {
-  --k-project: #1b5694;
-  --k-payment: #15803d;
-  --k-invoice: #2563eb;
-  --k-renewal: #b45309;
-  --k-money: #a16207;
-  --k-post: #7c3aed;
-  --k-event: #0f766e;
+  --k-project: var(--c-data-1);
+  --k-payment: var(--c-good);
+  --k-invoice: var(--c-data-1);
+  --k-renewal: var(--c-warn);
+  --k-money: var(--c-warn);
+  --k-post: var(--c-data-4);
+  --k-event: var(--c-good);
 }
 .is-project {
   --kind: var(--k-project);
@@ -218,7 +218,7 @@
   font-variant-numeric: tabular-nums;
 }
 .cal-day.is-today .cal-date {
-  background: var(--brand-orange, #ff6036);
+  background: var(--brand-orange, var(--brand-orange));
   color: #fff;
 }
 
@@ -264,7 +264,7 @@
   --chip: var(--k-payment);
 }
 .cal-chip.tone-overdue {
-  --chip: #dc2626;
+  --chip: var(--c-bad);
 }
 .cal-chip.tone-start {
   background: var(--c-surface);
@@ -367,7 +367,7 @@
   padding: 0 10px;
   border: 0;
   border-radius: 9px;
-  background: var(--brand-navy, #082d53);
+  background: var(--c-fill);
   color: #fff;
   font-size: 12.5px;
   font-weight: 600;
@@ -445,7 +445,7 @@
   color: var(--chip);
 }
 .cal-agenda-icon.tone-overdue {
-  --chip: #dc2626;
+  --chip: var(--c-bad);
 }
 .cal-agenda-icon.tone-paid.is-invoice {
   --chip: var(--k-payment);

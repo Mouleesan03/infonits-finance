@@ -119,7 +119,6 @@ export function SuppliersBoard({
     <div className="sup-board">
       <header className="sup-head">
         <div>
-          <span>WORK</span>
           <h1>Suppliers &amp; commission</h1>
           <p>
             Printers, people, workers and companies you pay for a job, with every order by month.

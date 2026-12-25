@@ -1,11 +1,11 @@
 /* Website care: KPI strip, site cards, attention list, renewals, site drawer. */
 
 :root {
-  --care-green: #10b981;
-  --care-amber: #f59e0b;
-  --care-red: #f43f5e;
-  --care-blue: #3b82f6;
-  --care-violet: #8b5cf6;
+  --care-green: var(--c-good);
+  --care-amber: var(--c-data-5);
+  --care-red: var(--c-bad);
+  --care-blue: var(--c-data-1);
+  --care-violet: var(--c-data-4);
 }
 .care-board {
   display: grid;
@@ -312,7 +312,7 @@
 }
 .care-status.is-issue {
   background: color-mix(in srgb, var(--care-amber) 15%, transparent);
-  color: #d97706;
+  color: var(--c-warn);
 }
 .care-status.is-offline {
   background: color-mix(in srgb, var(--care-red) 13%, transparent);
@@ -384,7 +384,7 @@
 }
 .care-updates.has-updates {
   background: color-mix(in srgb, var(--care-amber) 16%, transparent);
-  color: #d97706;
+  color: var(--c-warn);
 }
 .care-updates:disabled {
   background: var(--c-hover);
@@ -420,7 +420,7 @@
   background: color-mix(in srgb, var(--care-amber) 8%, transparent);
 }
 .care-renewal-chips .is-warn b {
-  color: #d97706;
+  color: var(--c-warn);
 }
 .care-renewal-chips .is-bad {
   border-color: color-mix(in srgb, var(--care-red) 40%, transparent);
@@ -461,7 +461,7 @@
   color: var(--care-green);
 }
 .care-agent.is-silent {
-  color: #d97706;
+  color: var(--c-warn);
 }
 .care-icon-button,
 .care-manage {
@@ -633,7 +633,7 @@
 }
 .care-renewal-icon.is-warn {
   background: color-mix(in srgb, var(--care-amber) 16%, transparent);
-  color: #d97706;
+  color: var(--c-warn);
 }
 .care-renewal-icon.is-bad {
   background: color-mix(in srgb, var(--care-red) 13%, transparent);
@@ -649,7 +649,7 @@
   color: var(--care-green);
 }
 .care-renewals em.is-warn {
-  color: #d97706;
+  color: var(--c-warn);
 }
 .care-renewals em.is-bad {
   color: var(--care-red);
@@ -802,7 +802,7 @@
 }
 .care-health-item.is-warn b,
 .care-health-item.is-warn em {
-  color: #d97706;
+  color: var(--c-warn);
 }
 .care-health-item.is-bad {
   border-color: color-mix(in srgb, var(--care-red) 40%, transparent);
@@ -948,7 +948,7 @@
   font-size: 12px;
 }
 .care-plugin-name em {
-  color: #d97706;
+  color: var(--c-warn);
   font-style: normal;
   font-weight: 700;
 }
@@ -988,7 +988,7 @@
   height: 14px;
   border-radius: 50%;
   background: #fff;
-  box-shadow: 0 1px 2px rgb(0 0 0 / 0.2);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 20%);
   content: '';
   transition: transform 0.15s;
 }
@@ -1035,7 +1035,7 @@
   font-weight: 600;
 }
 .care-queued {
-  color: #d97706;
+  color: var(--c-warn);
 }
 .care-current {
   color: var(--care-green);
@@ -1109,7 +1109,7 @@
 .care-renewal-card.is-warn header span,
 .care-renewal-card.is-warn header em {
   background: color-mix(in srgb, var(--care-amber) 16%, transparent);
-  color: #d97706;
+  color: var(--c-warn);
 }
 .care-renewal-card.is-bad {
   border-color: color-mix(in srgb, var(--care-red) 40%, transparent);
@@ -1395,7 +1395,7 @@
 }
 .care-shop-row.is-quiet {
   border-color: color-mix(in srgb, var(--care-amber) 45%, transparent);
-  color: #d97706;
+  color: var(--c-warn);
 }
 .care-shop-row > span:nth-child(2) {
   display: grid;
@@ -1460,7 +1460,7 @@
   padding: 2px 8px;
   border-radius: 999px;
   background: color-mix(in srgb, var(--care-amber) 16%, transparent);
-  color: #d97706;
+  color: var(--c-warn);
   font-size: 11px;
   font-weight: 700;
 }

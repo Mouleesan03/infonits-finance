@@ -50,7 +50,15 @@ const periodLabels: Record<Period, string> = {
   year: 'Year to date',
   '12m': 'Last 12 months',
 };
-const palette = ['#84cc16', '#3b82f6', '#a855f7', '#ec4899', '#f59e0b', '#14b8a6'];
+// Order is fixed: --c-data-1 is always the first series.
+const palette = [
+  'var(--c-data-1)',
+  'var(--c-data-2)',
+  'var(--c-data-3)',
+  'var(--c-data-4)',
+  'var(--c-data-5)',
+  'var(--c-none)',
+];
 
 const monthStart = (ym: string) => `${ym}-01`;
 const shiftMonth = (ym: string, months: number) => {
@@ -286,10 +294,18 @@ export function ReportsBoard({
 
   // Ageing of unpaid invoices.
   const buckets = [
-    { label: 'Not due yet', tone: '#3b82f6', test: (days: number) => days <= 0 },
-    { label: '1–30 days late', tone: '#f59e0b', test: (days: number) => days > 0 && days <= 30 },
-    { label: '31–60 days late', tone: '#f97316', test: (days: number) => days > 30 && days <= 60 },
-    { label: '60+ days late', tone: '#ef4444', test: (days: number) => days > 60 },
+    { label: 'Not due yet', tone: 'var(--c-data-1)', test: (days: number) => days <= 0 },
+    {
+      label: '1–30 days late',
+      tone: 'var(--c-data-5)',
+      test: (days: number) => days > 0 && days <= 30,
+    },
+    {
+      label: '31–60 days late',
+      tone: 'var(--c-data-2)',
+      test: (days: number) => days > 30 && days <= 60,
+    },
+    { label: '60+ days late', tone: 'var(--c-bad)', test: (days: number) => days > 60 },
   ].map((bucket) => {
     const items = open.filter((invoice) => bucket.test(daysBetween(invoice.dueDate, today)));
     return {
@@ -606,7 +622,7 @@ export function ReportsBoard({
                         cx="100"
                         cy="100"
                         r={r}
-                        stroke={palette[(index + 4) % palette.length]}
+                        stroke={palette[index % palette.length]}
                         strokeDasharray={`${Math.max(0.02, share) * length} ${length}`}
                         className="rep-ring"
                       >
@@ -621,7 +637,7 @@ export function ReportsBoard({
               <ul className="rep-legend is-stacked">
                 {rings.map((ring, index) => (
                   <li key={ring.label}>
-                    <i style={{ background: palette[(index + 4) % palette.length] }} />
+                    <i style={{ background: palette[index % palette.length] }} />
                     <span>{ring.label}</span>
                     <b>{spending > 0 ? Math.round((ring.amount / spending) * 100) : 0}%</b>
                   </li>
@@ -975,7 +991,11 @@ export function ReportsBoard({
                 <tr key={row.id}>
                   <td>
                     <div className="rep-client">
-                      <span style={{ background: palette[index % palette.length] }}>
+                      <span
+                        style={{
+                          background: `color-mix(in srgb, ${palette[index % palette.length]} 22%, var(--c-surface))`,
+                        }}
+                      >
                         {initials(row.label)}
                       </span>
                       <div>

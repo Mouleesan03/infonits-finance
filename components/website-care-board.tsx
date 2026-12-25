@@ -209,7 +209,8 @@ const hostKey = (value: string) =>
     .replace(/^https?:\/\//, '')
     .replace(/^www\./, '')
     .replace(/[/?#].*$/, '');
-const avatarColors = ['#2563eb', '#10b981', '#f97316', '#a855f7', '#ec4899', '#0ea5e9'];
+// Dark enough for white initials in light and dark mode.
+const avatarColors = ['#1766b3', '#0b766c', '#b8431f', '#7447c2', '#a3325f', '#8a5a10', '#565960'];
 const avatarColor = (id: string) =>
   avatarColors[[...id].reduce((sum, char) => sum + char.charCodeAt(0), 0) % avatarColors.length];
 // The agent reports every 15 minutes; an hour of silence means it has stopped.

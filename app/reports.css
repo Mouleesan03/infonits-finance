@@ -1,9 +1,9 @@
 /* Reports: KPI strip, gauge, rings, heatmap, trend, ageing, forecast, client table. */
 
 .rep-board {
-  --rep-lime: #84cc16;
-  --rep-blue: #3b82f6;
-  --rep-red: #f43f5e;
+  --rep-lime: var(--c-good);
+  --rep-blue: var(--c-data-1);
+  --rep-red: var(--c-bad);
   display: grid;
   gap: 14px;
   min-width: 0;
@@ -521,7 +521,7 @@
   background: var(--rep-blue);
 }
 .rep-key .is-recurring::before {
-  background: #a855f7;
+  background: var(--c-data-4);
 }
 .rep-bars {
   display: grid;
@@ -699,7 +699,7 @@
   background: var(--rep-blue);
 }
 .rep-forecast li .is-recurring {
-  background: #a855f7;
+  background: var(--c-data-4);
 }
 
 /* Client table */
@@ -830,8 +830,8 @@
   color: color-mix(in srgb, var(--rep-lime) 45%, var(--c-ink));
 }
 .rep-pill.is-warn {
-  background: color-mix(in srgb, #f59e0b 18%, transparent);
-  color: color-mix(in srgb, #f59e0b 55%, var(--c-ink));
+  background: color-mix(in srgb, var(--c-data-5) 18%, transparent);
+  color: color-mix(in srgb, var(--c-warn) 55%, var(--c-ink));
 }
 .rep-muted {
   color: var(--c-muted);
@@ -858,7 +858,7 @@
   background: var(--rep-lime);
 }
 .rep-margin b.is-warn {
-  background: #f59e0b;
+  background: var(--c-data-5);
 }
 .rep-margin b.is-bad {
   background: var(--rep-red);

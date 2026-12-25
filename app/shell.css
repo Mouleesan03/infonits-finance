@@ -76,7 +76,7 @@
     padding: 0;
     overflow: hidden;
     border-radius: 999px;
-    background: var(--brand-orange, #ff6036);
+    background: var(--brand-orange, var(--brand-orange));
     color: transparent;
     font-size: 0;
   }
@@ -133,21 +133,21 @@
   height: 20px;
   border-radius: 999px;
   background: #fff;
-  box-shadow: 0 1px 3px rgba(15, 32, 56, 0.25);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 25%);
   transition: transform 0.2s ease;
 }
 .local-theme-toggle.is-light .local-theme-track > svg:first-of-type {
-  color: #d97706;
+  color: var(--c-warn);
 }
 .local-theme-toggle.is-dark .local-theme-track {
-  background: #282828;
+  background: var(--c-fill);
 }
 .local-theme-toggle.is-dark .local-theme-track > i {
   transform: translateX(24px);
-  background: #eeeeee;
+  background: var(--c-selected);
 }
 .local-theme-toggle.is-dark .local-theme-track > svg:last-of-type {
-  color: #111111;
+  color: var(--c-ink);
 }
 
 /* ---------- Daily briefing ---------- */
@@ -161,7 +161,7 @@
   min-height: 0;
   padding: 20px 22px 16px;
   border-bottom: 0;
-  background: linear-gradient(135deg, #082d53, #1b5694);
+  background: linear-gradient(135deg, var(--c-fill), var(--c-data-1));
   color: #fff;
 }
 .brief-head > div {
@@ -575,21 +575,21 @@
 
 /* Selected page in the sidebar: a clear filled pill, not just bold text. */
 .finance-workspace .local-nav button.active {
-  background: color-mix(in srgb, var(--brand-navy, #082d53) 9%, var(--c-surface)) !important;
+  background: color-mix(in srgb, var(--c-fill) 9%, var(--c-surface)) !important;
   box-shadow:
-    inset 0 0 0 1px color-mix(in srgb, var(--brand-navy, #082d53) 12%, transparent),
+    inset 0 0 0 1px color-mix(in srgb, var(--c-ink) 12%, transparent),
     0 1px 2px var(--c-shadow);
   font-weight: 650;
 }
 .finance-workspace .local-nav button.active svg {
-  color: var(--brand-orange, #ff6036) !important;
+  color: var(--brand-orange, var(--brand-orange-ink)) !important;
 }
 .finance-workspace .local-nav button:not(.active):hover {
   background: var(--c-hover);
 }
 html[data-theme='dark'] .finance-workspace .local-nav button.active {
-  background: color-mix(in srgb, #5b8cff 18%, var(--c-surface)) !important;
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, #5b8cff 30%, transparent);
+  background: color-mix(in srgb, var(--c-data-1) 18%, var(--c-surface)) !important;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c-data-1) 30%, transparent);
   color: #fff !important;
 }
 
@@ -641,7 +641,7 @@ html[data-theme='dark'] .finance-workspace .local-nav button.active {
   button[aria-expanded='true'] {
   background: var(--c-surface);
   color: var(--c-accent);
-  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.12);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 12%);
 }
 .row-more-menu {
   position: fixed;
@@ -652,7 +652,7 @@ html[data-theme='dark'] .finance-workspace .local-nav button.active {
   border: 1px solid var(--c-line);
   border-radius: 12px;
   background: var(--c-surface);
-  box-shadow: 0 14px 34px rgba(15, 23, 42, 0.16);
+  box-shadow: 0 14px 34px rgb(0 0 0 / 16%);
 }
 .row-more-menu button {
   display: flex;

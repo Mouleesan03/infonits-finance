@@ -68,8 +68,8 @@ html body .local-notification-button b {
   padding: 0 4px;
   border: 1.5px solid #fff;
   border-radius: 999px;
-  background: #e5484d !important;
-  box-shadow: 0 1px 2px rgb(16 24 40 / 20%);
+  background: var(--c-bad) !important;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 20%);
   color: #fff;
   font-size: 10px;
   font-weight: 700;
@@ -174,9 +174,9 @@ html body .local-notification-button b {
   margin-left: 8px;
   padding: 1px 8px;
   border-radius: 999px;
-  border: 1px solid var(--brand-navy-edge, #c9d6e5);
-  background: var(--brand-navy-soft, #e6edf5);
-  color: var(--brand-navy, #082d53);
+  border: 1px solid var(--c-line-strong);
+  background: var(--c-selected);
+  color: var(--c-ink);
   font-size: 12px;
   font-weight: 600;
   line-height: 18px;
@@ -190,8 +190,8 @@ html body .local-notification-button b {
   margin: -4px 0 0;
   padding: 8px 10px;
   border-radius: 8px;
-  background: var(--brand-navy-wash, #f2f6fa);
-  color: #4b5b6e;
+  background: var(--c-surface-2);
+  color: var(--c-muted);
   font-size: 12px;
   line-height: 1.45;
 }

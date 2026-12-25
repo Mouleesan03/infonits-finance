@@ -170,12 +170,12 @@
   gap: 2px;
   background: linear-gradient(
     140deg,
-    color-mix(in srgb, #f97316 14%, var(--c-surface)),
+    color-mix(in srgb, var(--brand-orange) 14%, var(--c-surface)),
     var(--c-surface)
   );
 }
 .soc-streak svg {
-  color: #f97316;
+  color: var(--brand-orange-ink);
 }
 .soc-streak strong {
   color: var(--c-ink);
@@ -224,19 +224,19 @@
 }
 .soc-pipeline .is-idea,
 .soc-post.is-idea {
-  --soc-tone: #a855f7;
+  --soc-tone: color-mix(in srgb, var(--c-data-4) 70%, var(--c-ink));
 }
 .soc-pipeline .is-drafting,
 .soc-post.is-drafting {
-  --soc-tone: #f59e0b;
+  --soc-tone: var(--c-warn);
 }
 .soc-pipeline .is-ready,
 .soc-post.is-ready {
-  --soc-tone: #0ea5e9;
+  --soc-tone: var(--c-accent);
 }
 .soc-pipeline .is-scheduled,
 .soc-post.is-scheduled {
-  --soc-tone: #2563eb;
+  --soc-tone: var(--c-accent);
 }
 .soc-pipeline .is-posted,
 .soc-post.is-posted {
@@ -990,12 +990,12 @@
   font-weight: 700;
 }
 .team-employment.is-parttime {
-  background: color-mix(in srgb, #a855f7 14%, transparent);
-  color: #a855f7;
+  background: color-mix(in srgb, var(--c-data-4) 14%, transparent);
+  color: color-mix(in srgb, var(--c-data-4) 70%, var(--c-ink));
 }
 .team-employment.is-freelance {
-  background: color-mix(in srgb, #f97316 14%, transparent);
-  color: #f97316;
+  background: color-mix(in srgb, var(--brand-orange) 14%, transparent);
+  color: var(--brand-orange-ink);
 }
 .team-load {
   display: grid;
@@ -1097,7 +1097,7 @@
   color: var(--c-ink);
 }
 .team-contact a.is-wa:hover {
-  color: #16a34a;
+  color: var(--c-good);
 }
 .team-contact small {
   color: var(--c-muted);

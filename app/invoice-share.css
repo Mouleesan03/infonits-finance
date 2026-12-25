@@ -73,11 +73,11 @@
   color: #fff;
 }
 .invoice-share-channel.is-whatsapp .button {
-  border-color: #1da851;
-  background: #1da851;
+  border-color: var(--c-good);
+  background: var(--c-good);
 }
 .invoice-share-channel.is-whatsapp .button:hover {
-  background: #178a43;
+  background: var(--c-good);
 }
 .invoice-share-channel.is-email .button {
   border-color: var(--c-accent);
