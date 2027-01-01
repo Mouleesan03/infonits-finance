@@ -43,6 +43,7 @@ import './team-polish.css';
 import './mobile-app.css';
 import './infonits-theme.css';
 import './infonits.css';
+import './ui-polish.css';
 import { DeploymentRefresh } from '@/components/deployment-refresh';
 import { ServiceWorkerRegister } from '@/components/service-worker-register';
 
