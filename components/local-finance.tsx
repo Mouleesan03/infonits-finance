@@ -118,7 +118,13 @@ import {
 import { DescriptionAssistant } from './ui/description-assistant';
 import { formatWorkspaceMonth, workspaceToday as today } from '@/lib/workspace-date';
 import { advanceRecurringDate, type RecurringFrequency } from '@/lib/recurring';
-import { invoiceProjectShares, projectInvoiceRows, type InvoiceLine } from '@/lib/invoice-lines';
+import {
+  invoiceProjectIds,
+  invoiceProjectShares,
+  projectInvoiceRows,
+  type InvoiceLine,
+} from '@/lib/invoice-lines';
+import { paidInvoiceNote, suggestedPaidDate } from '@/lib/paid-invoice';
 import {
   cleanExpense,
   expenseTotalForMonth,
@@ -237,6 +243,8 @@ type OfficeOverview = MoneySources & {
     dueDate: string;
     status: string;
     statusOverride?: ReturnType<typeof invoiceStatusOverride>;
+    /** Invoices saved as already paid: the day the last money came in. */
+    paidDate?: string;
     amount: number;
     taxRate?: number;
     discount?: number;
@@ -908,7 +916,7 @@ export function LocalFinance() {
         (latest, payment) => (payment.date > latest ? payment.date : latest),
         '',
       );
-      const receiptMonth = latestDate.slice(0, 7) || invoiceMonth;
+      const receiptMonth = (latestDate || invoice.paidDate || '').slice(0, 7) || invoiceMonth;
       const serviceMonth = invoice.serviceMonth || invoiceMonth;
       // A multi-project invoice credits each project with its share of what was paid.
       for (const [projectId, share] of shares) {
@@ -1582,7 +1590,21 @@ export function LocalFinance() {
     setOfficeFormRequest('invoices');
   }
 
-  function createInvoice(row: LocalRow) {
+  /**
+   * Opens a paid invoice for a finished project. When the project already has an invoice,
+   * that one is used, because a second would count the same money twice.
+   */
+  function createPaidInvoice(row: LocalRow) {
+    const invoices = officeOverview.documents.filter(
+      (item) => item.kind === 'Invoice' && invoiceProjectIds(item).includes(row.id),
+    );
+    const unpaid = invoices.find((item) => item.status !== 'Paid');
+    if (unpaid) openDashboardInvoice(unpaid.id, 'edit');
+    else if (invoices.length) openDashboardInvoice(invoices[0].id, 'view');
+    else createInvoice(row, true);
+  }
+
+  function createInvoice(row: LocalRow, paid = false) {
     // Printing and other priced items get their own rows with quantity and client unit price.
     const [first, ...rest] = projectInvoiceRows(row);
     localStorage.setItem(
@@ -1600,8 +1622,13 @@ export function LocalFinance() {
         discount: String(row.discount),
         advance: String(row.recurring ? 0 : row.advance),
         serviceMonth: row.recurring ? month : '',
-        notes: preferences.showPaymentTerms ? preferences.paymentTerms : '',
-        includeBankDetails: preferences.invoiceBankDefault,
+        notes: paid
+          ? paidInvoiceNote
+          : preferences.showPaymentTerms
+            ? preferences.paymentTerms
+            : '',
+        ...(paid ? { paid, paidDate: suggestedPaidDate(row, today()) } : {}),
+        includeBankDetails: !paid && preferences.invoiceBankDefault,
         bankDetails: preferences.invoiceBankDefault ? preferences.bankDetails : '',
       }),
     );
@@ -2260,7 +2287,7 @@ export function LocalFinance() {
                     rates={fxRates}
                     onUpdate={updateProject}
                     onView={setSelectedProjectId}
-                    onInvoice={createInvoice}
+                    onInvoice={(row) => createInvoice(row)}
                     onDelete={setDeletingProjectId}
                   />
                 </section>
@@ -2467,6 +2494,10 @@ export function LocalFinance() {
           onInvoice={(row) => {
             setSelectedProjectId('');
             createInvoice(row);
+          }}
+          onPaidInvoice={(row) => {
+            setSelectedProjectId('');
+            createPaidInvoice(row);
           }}
           onNextPhase={startNextPhase}
         />
@@ -2756,6 +2787,7 @@ function ProjectDetail({
   tasks,
   onClose,
   onInvoice,
+  onPaidInvoice,
   onNextPhase,
 }: {
   row: LocalRow;
@@ -2766,6 +2798,7 @@ function ProjectDetail({
   tasks: OfficeOverview['events'];
   onClose: () => void;
   onInvoice: (row: LocalRow) => void;
+  onPaidInvoice: (row: LocalRow) => void;
   onNextPhase: (row: LocalRow) => void;
 }) {
   useEffect(() => {
@@ -2816,7 +2849,12 @@ function ProjectDetail({
       date: invoice.issueDate || invoice.dueDate,
       kind: 'invoice' as const,
       title: `${invoice.kind} ${invoice.number}`,
-      detail: invoice.dueDate ? `Due ${shortDate(invoice.dueDate)}` : 'No due date',
+      detail:
+        invoice.status === 'Paid' && invoice.paidDate
+          ? `Paid on ${shortDate(invoice.paidDate)}`
+          : invoice.dueDate
+            ? `Due ${shortDate(invoice.dueDate)}`
+            : 'No due date',
       amount: compactCurrency(invoice.amount, invoice.currency),
       status: invoice.status,
       done: invoice.status === 'Paid',
@@ -3186,7 +3224,23 @@ function ProjectDetail({
               <Plus size={16} /> Start {nextPhaseLabel(row.phase?.trim() || 'Phase 1')}
             </button>
           )}
-          <button type="button" className="button button-primary" onClick={() => onInvoice(row)}>
+          {!row.recurring && (
+            <button
+              type="button"
+              className={`button ${row.status === 'Paid' ? 'button-primary' : 'button-outline'}`}
+              onClick={() => onPaidInvoice(row)}
+              title="For a client who has paid everything and asks for an invoice"
+            >
+              <ReceiptText size={16} /> Paid invoice
+            </button>
+          )}
+          <button
+            type="button"
+            className={`button ${
+              row.status === 'Paid' && !row.recurring ? 'button-outline' : 'button-primary'
+            }`}
+            onClick={() => onInvoice(row)}
+          >
             <FilePlus2 size={16} /> Create invoice
           </button>
         </footer>

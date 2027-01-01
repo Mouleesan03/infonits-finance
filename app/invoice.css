@@ -553,3 +553,82 @@
     padding-left: 8px;
   }
 }
+
+/* "Already paid in full" on the invoice form. */
+.invoice-paid-choice {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 190px;
+  align-items: center;
+  gap: 12px 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--c-line);
+  border-radius: 12px;
+  background: var(--c-surface-2);
+}
+.invoice-paid-choice.is-paid {
+  border-color: color-mix(in srgb, #1a8a5f 40%, var(--c-line));
+  background: color-mix(in srgb, #1a8a5f 8%, var(--c-surface));
+}
+.office-form .invoice-paid-choice .invoice-paid-toggle {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  cursor: pointer;
+}
+.office-form .invoice-paid-choice .invoice-paid-toggle input {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  min-height: 18px;
+  margin: 0;
+  accent-color: #1a8a5f;
+}
+.office-form .invoice-paid-choice .invoice-paid-toggle > span {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+}
+.invoice-paid-choice .invoice-paid-toggle strong {
+  color: var(--c-ink);
+  font-size: 13px;
+}
+.invoice-paid-choice .invoice-paid-toggle small,
+.invoice-paid-choice > p {
+  margin: 0;
+  color: var(--c-muted);
+  font-size: 12px;
+}
+.invoice-paid-choice > p {
+  grid-column: 1 / -1;
+}
+.invoice-paid-choice > p strong {
+  color: var(--c-ink);
+}
+@media (max-width: 720px) {
+  .invoice-paid-choice {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Four buttons do not fit one phone row, so they sit two by two. */
+@media (max-width: 720px) {
+  .local-modal.local-project-detail > footer,
+  .local-modal .invoice-preview-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .local-modal.local-project-detail > footer .button,
+  .local-modal .invoice-preview-actions .button {
+    width: 100%;
+    min-width: 0;
+    margin: 0;
+    padding-inline: 10px;
+  }
+}
+@media (max-width: 720px) {
+  .local-modal.invoice-preview-modal .invoice-preview-actions {
+    margin: 0;
+  }
+}
