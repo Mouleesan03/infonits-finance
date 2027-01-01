@@ -2175,6 +2175,36 @@ function SalesDocuments({
             <Repeat2 size={16} /> Recurring
           </button>
         )}
+        <span className="phone-more">
+          <RowMoreMenu
+            label={`More ${kind.toLowerCase()} options`}
+            actions={[
+              ...(kind === 'Invoice'
+                ? [
+                    {
+                      key: 'recurring',
+                      label: recurringOpen ? 'Hide recurring' : 'Recurring invoices',
+                      icon: <Repeat2 size={16} />,
+                      run: () => setRecurringOpen((open) => !open),
+                    },
+                  ]
+                : [
+                    {
+                      key: 'ai',
+                      label: 'Write with AI',
+                      icon: <Sparkles size={16} />,
+                      run: () => setComposerOpen(true),
+                    },
+                  ]),
+              {
+                key: 'trash',
+                label: trashedItems.length ? `Trash (${trashedItems.length})` : 'Trash',
+                icon: <Archive size={16} />,
+                run: () => setTrashOpen(true),
+              },
+            ]}
+          />
+        </span>
       </ModuleHeader>
       {kind === 'Quotation' && composerOpen && (
         <QuotationComposer
@@ -3061,6 +3091,9 @@ function SalesDocuments({
                           <small className={item.dueDate < today() ? 'is-late' : ''}>
                             {dueInLabel(item.dueDate)}
                           </small>
+                        ) : null}
+                        {item.status === 'Paid' && item.paidDate ? (
+                          <small className="is-paid-on">Paid {formatDate(item.paidDate)}</small>
                         ) : null}
                       </span>
                     </td>

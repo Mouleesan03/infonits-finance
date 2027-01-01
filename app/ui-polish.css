@@ -1,0 +1,311 @@
+/*
+ * Small fixes found in a page-by-page check: nothing important is cut off, phone headers
+ * take one row, and small controls are easier to tap. Loaded last.
+ */
+
+/* Only shown on phones, where the header's extra buttons are hidden. */
+.phone-more {
+  display: none;
+}
+
+/* "Partial" means money is coming in: tinted like the other states, not plain white. */
+html:not([data-theme='dark']) {
+  --pill-violet-bg: var(--c-info-bg);
+  --pill-violet-ink: var(--c-accent);
+}
+
+/* ---------- Dashboard ---------- */
+@media (min-width: 821px) {
+  html body .finance-workspace .dash-attention-text strong {
+    white-space: normal;
+  }
+  html body .finance-workspace .dash-attention-text small {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+  }
+}
+/* The whole tile is a button, so the arrow gives its room to the words. */
+@media (min-width: 821px) and (max-width: 1500px) {
+  .finance-workspace .dash-attention-arrow {
+    display: none;
+  }
+}
+
+/* ---------- Clients ---------- */
+@media (min-width: 1101px) {
+  html body .finance-workspace .local-main :is(.client-directory-head, .client-directory-row) {
+    grid-template-columns:
+      minmax(150px, 1.5fr) minmax(140px, 1.4fr) 62px minmax(96px, 0.8fr) minmax(100px, 0.8fr)
+      84px 112px;
+  }
+}
+
+/* ---------- Calendar ---------- */
+@media (min-width: 821px) {
+  html body .finance-workspace .cal-chip {
+    height: auto;
+    min-height: 22px;
+    padding-block: 3px;
+    line-height: 1.25;
+  }
+  html body .finance-workspace .cal-chip > span {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+}
+
+/* The colour already says what it is, so narrow days give the icon's room to the name. */
+@media (min-width: 821px) and (max-width: 1500px) {
+  .finance-workspace .cal-chip > svg {
+    display: none;
+  }
+}
+
+/* ---------- Expenses ---------- */
+.exp-copy > strong {
+  flex-wrap: wrap;
+  row-gap: 3px;
+  overflow: visible;
+  white-space: normal;
+}
+.exp-repeat {
+  font-size: 11px;
+}
+
+/* ---------- Website care ---------- */
+.care-site {
+  display: flex;
+  flex-direction: column;
+}
+.care-site > * {
+  min-width: 0;
+}
+.care-site > :last-child {
+  margin-top: auto;
+}
+
+/* ---------- Invoices ---------- */
+.finance-workspace .sales-document-row small.is-paid-on {
+  color: var(--c-good);
+}
+
+html body .finance-workspace .recurring-invoice-form :is(input, select) {
+  font-weight: 500;
+}
+.recurring-invoice-panel > header > span {
+  flex: none;
+  white-space: nowrap;
+}
+
+/* Help text under a field is quieter than what you type. */
+html body .local-modal .form-section-grid label > small {
+  color: var(--c-muted);
+  font-size: 12px;
+}
+
+/* ---------- Everywhere: long hints end in "…" instead of half a letter ---------- */
+html body .finance-workspace input,
+.finance-workspace input::placeholder {
+  text-overflow: ellipsis;
+}
+
+/* ---------- Phones and tablets: the header's "⋯" menu ---------- */
+@media (max-width: 820px) {
+  html body .finance-workspace .local-main .local-titlebar .phone-more {
+    display: flex;
+    flex: none;
+  }
+  .finance-workspace .phone-more .row-more-button {
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    border: 1px solid var(--c-line);
+    border-radius: 999px;
+    background: var(--c-surface);
+    color: var(--c-ink);
+  }
+}
+
+/* ---------- Tablets ---------- */
+/* The invoice table fits without scrolling: the issue date moves to the preview. */
+@media (min-width: 721px) and (max-width: 900px) {
+  html body .finance-workspace .sales-document-panel .office-table {
+    width: 100%;
+    min-width: 0;
+  }
+  html
+    body
+    .finance-workspace
+    .sales-document-panel
+    .office-table
+    :is(th:nth-child(3), td:nth-child(3)) {
+    display: none;
+  }
+  html body .finance-workspace .sales-document-panel .office-table :is(th, td) {
+    padding-inline: 8px;
+  }
+  html body .finance-workspace .sales-document-row td:first-child strong {
+    white-space: nowrap;
+  }
+  html body .finance-workspace .sales-document-row .office-row-actions {
+    display: table-cell !important;
+    width: 150px !important;
+    vertical-align: middle;
+  }
+  html body .finance-workspace .sales-document-row td[data-label='Client'] {
+    min-width: 88px;
+    overflow-wrap: normal;
+    white-space: normal;
+    word-break: normal;
+  }
+  html body .finance-workspace .sales-document-panel .office-table :is(th, td):last-child {
+    width: 150px;
+    min-width: 150px;
+  }
+  html body .finance-workspace .sales-document-row td[data-label='Status'] .ui-status-select {
+    max-width: 104px;
+  }
+}
+
+/* ---------- Phones ---------- */
+@media (max-width: 720px) {
+  /* Title and main button share one row; a month picker gets the next row to itself. */
+  html body .finance-workspace .local-main .local-titlebar {
+    display: flex;
+    flex-flow: row wrap;
+    align-items: center;
+    gap: 10px 8px;
+  }
+  html body .finance-workspace .local-main .local-titlebar > div:first-child {
+    flex: 1 1 0;
+    width: auto;
+    min-width: 0;
+  }
+  html body .finance-workspace .local-main .local-titlebar > .local-actions {
+    display: contents;
+  }
+  html body .finance-workspace .local-main .local-titlebar .local-actions .button {
+    flex: 0 0 auto;
+    width: auto;
+    min-height: 40px;
+    padding-inline: 14px;
+  }
+  html body .finance-workspace .local-main .local-titlebar .dash-month-stepper {
+    flex: 1 0 100%;
+    order: 3;
+  }
+  /* On phones the AI writer sits in the "⋯" menu, next to Trash. */
+  html body .finance-workspace .local-main .local-titlebar .quo-ai-button {
+    display: none;
+  }
+  .row-more-menu button {
+    min-height: 44px;
+  }
+
+  /* Amounts stay on one line. */
+  .quo-stat {
+    gap: 10px;
+    padding: 12px;
+  }
+  .quo-stat-icon {
+    width: 28px;
+    height: 28px;
+  }
+  .quo-stat strong {
+    font-size: 17px;
+    white-space: nowrap;
+  }
+
+  /* Suppliers: the same compact cards as the other pages. */
+  .sup-head p {
+    display: none;
+  }
+  .sup-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .sup-kpis article {
+    padding: 14px;
+  }
+  .sup-kpis article:first-child {
+    grid-column: 1 / -1;
+  }
+  .sup-kpis .sup-kpi-icon {
+    display: none;
+  }
+  /* Filters scroll sideways instead of being cut off. */
+  .sup-toolbar {
+    min-width: 0;
+  }
+  .sup-kinds {
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .sup-kinds button {
+    flex: none;
+  }
+  .sup-toolbar .sup-period {
+    flex: 0 0 auto;
+    margin-left: 0;
+  }
+  .sup-toolbar .sup-search {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  html body .finance-workspace .sup-name b {
+    white-space: normal;
+  }
+
+  /* An invoice card shows two dates, so say which is which. */
+  html
+    body
+    .finance-workspace
+    .sales-document-row
+    td:is([data-label='Date'], [data-label='Due'])
+    > span::before {
+    color: var(--c-muted);
+    content: 'Issued ';
+  }
+  html body .finance-workspace .sales-document-row td[data-label='Due'] > span::before {
+    content: 'Due ';
+  }
+
+  /* Short notes under a number wrap instead of ending in "…". */
+  html body .finance-workspace .team-board em,
+  .quo-row small {
+    overflow: visible;
+    white-space: normal;
+  }
+
+  /* Easier to tap. */
+  html
+    body
+    .finance-workspace
+    :is(
+      .cal-filter,
+      .cal-add,
+      .sup-kinds button,
+      .care-updates,
+      .soc-day-add,
+      .local-invoice-filters button,
+      .invoice-filter-chips button,
+      .exp-tabs button
+    ) {
+    min-height: 36px;
+  }
+  .todo-check {
+    position: relative;
+  }
+  .todo-check::after {
+    position: absolute;
+    inset: -11px;
+    content: '';
+  }
+}

@@ -119,7 +119,7 @@ export function SuppliersBoard({
     <div className="sup-board">
       <header className="sup-head">
         <div>
-          <h1>Suppliers &amp; commission</h1>
+          <h1 className="ui-page-title">Suppliers &amp; commission</h1>
           <p>
             Printers, people, workers and companies you pay for a job, with every order by month.
             Add them on a project item with &quot;Printer, person or company does this&quot;.
