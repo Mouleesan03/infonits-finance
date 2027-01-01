@@ -11,7 +11,7 @@ export type ProjectReceipt = {
   note: string;
 };
 
-type ReceiptProject = {
+export type ReceiptProject = {
   id: string;
   value: number;
   discount?: number;
@@ -94,7 +94,7 @@ export function invoiceMoneyByProject(
 }
 
 /** The day a fully paid project's last money is counted. */
-function paidInFullDate(project: ReceiptProject, today: string) {
+export function paidInFullDate(project: ReceiptProject, today: string) {
   if (project.endDate && project.endDate <= today) return project.endDate;
   if (project.completedMonth) return `${project.completedMonth}-01`;
   return today;

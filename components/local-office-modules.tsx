@@ -88,6 +88,12 @@ import {
   type MoneyEntry,
   type ProjectCost,
 } from '@/lib/project-costs';
+import {
+  invoiceFullTotal,
+  paidInvoiceFields,
+  paidInvoiceNote,
+  suggestedPaidDate,
+} from '@/lib/paid-invoice';
 import { invoiceMoneyByProject, projectReceipts } from '@/lib/project-receipts';
 import {
   lineQuantity,
@@ -189,6 +195,8 @@ type SalesDocument = {
   exchangeRate: number;
   status: string;
   statusOverride?: ReturnType<typeof invoiceStatusOverride>;
+  /** Invoices saved as already paid: the day the last money came in. */
+  paidDate?: string;
   taxRate?: number;
   discount?: number;
   advance?: number;
@@ -1309,14 +1317,13 @@ function SalesDocuments({
       unitPrice: '',
       currency: 'LKR',
       status: kind === 'Invoice' ? 'Pending' : 'Draft',
+      paid: false,
+      paidDate: issueDate,
       taxRate: '0',
       discount: '0',
       advance: '0',
       description: '',
-      notes:
-        kind === 'Invoice'
-          ? (invoiceDefaults?.notes ?? 'Payment is due within 10 days of the invoice date.')
-          : '',
+      notes: kind === 'Invoice' ? (invoiceDefaults?.notes ?? defaultInvoiceNote) : '',
       includeBankDetails: kind === 'Invoice' && (invoiceDefaults?.includeBankDetails ?? false),
       bankDetails: kind === 'Invoice' ? (invoiceDefaults?.bankDetails ?? '') : '',
       extraLines: [] as DraftLine[],
@@ -1370,6 +1377,11 @@ function SalesDocuments({
       unitPrice: firstLine?.quantity ? String(firstLine.unitPrice ?? '') : '',
       currency: item.currency,
       status: item.status,
+      paid: item.status === 'Paid' || item.statusOverride === 'Paid',
+      // A paid invoice without a date already counts on its issue date; others start at today.
+      paidDate:
+        item.paidDate ||
+        (item.status === 'Paid' || item.statusOverride === 'Paid' ? item.issueDate : today()),
       taxRate: String(item.taxRate ?? 0),
       discount: String(item.discount ?? 0),
       advance: String(item.advance ?? 0),
@@ -1533,8 +1545,8 @@ function SalesDocuments({
     try {
       const saved = localStorage.getItem('infonits-invoice-draft');
       if (!saved) return;
-      const seed = JSON.parse(saved) as Partial<typeof draft>;
-      setDraft((current) => ({ ...current, ...seed, status: 'Pending' }));
+      const { paid, ...seed } = JSON.parse(saved) as Partial<typeof draft>;
+      setDraft((current) => ({ ...current, ...seed, status: 'Pending', paid: paid === true }));
       localStorage.removeItem('infonits-invoice-draft');
       setFormOpen(true);
     } catch {
@@ -1557,6 +1569,15 @@ function SalesDocuments({
     localStorage.removeItem('infonits-invoice-view-id');
   }, [items, setFormOpen]);
   const paidByInvoice = invoicePaymentsById(payments);
+  const canMarkPaid = kind === 'Invoice' && !(paidByInvoice.get(editingId) ?? 0);
+  const draftTotals = {
+    amount:
+      (Number(draft.amount) || 0) +
+      draft.extraLines.reduce((sum, line) => sum + (Number(line.amount) || 0), 0),
+    taxRate: Number(draft.taxRate) || 0,
+    discount: Number(draft.discount) || 0,
+    advance: Number(draft.advance) || 0,
+  };
   const documentSearch = search.trim().toLowerCase();
   const invoiceDate = today();
   const normalizedItems = items.map((item) =>
@@ -1567,6 +1588,10 @@ function SalesDocuments({
         }
       : item,
   );
+  // Show the status the list shows, not the one saved on the record.
+  const previewItem = preview
+    ? (normalizedItems.find((item) => item.id === preview.id) ?? preview)
+    : null;
   const visible = normalizedItems.filter(
     (item) =>
       (statusFilter === 'All' || item.status === statusFilter) &&
@@ -1600,6 +1625,31 @@ function SalesDocuments({
     {} as Record<string, number>,
   );
   const invoiceCountLabel = (count: number) => `${count} ${count === 1 ? 'invoice' : 'invoices'}`;
+  /** Payment terms and bank details ask for money, so a paid invoice starts without them. */
+  function markDraftPaid(paid: boolean) {
+    setDraft((current) => {
+      const project = projects.find((item) => item.id === current.projectId);
+      const terms = invoiceDefaults?.notes ?? defaultInvoiceNote;
+      const notes = current.notes.trim();
+      return {
+        ...current,
+        paid,
+        paidDate:
+          paid && !editingId && project && !project.recurring
+            ? suggestedPaidDate(project, today())
+            : current.paidDate,
+        notes: paid
+          ? notes === terms.trim() || notes === defaultInvoiceNote
+            ? paidInvoiceNote
+            : current.notes
+          : notes === paidInvoiceNote
+            ? terms
+            : current.notes,
+        includeBankDetails: paid ? false : current.includeBankDetails,
+      };
+    });
+  }
+
   function resetDocumentForm(open: boolean) {
     setDraft(newDocumentDraft());
     setEditingId('');
@@ -1616,6 +1666,7 @@ function SalesDocuments({
         return { ...line, count, value: count ? count.amount : Number(line.amount) };
       })
       .filter((line) => line.projectId || line.value > 0);
+    if (canMarkPaid && draft.paid && !draft.paidDate) return;
     if (extraLines.some((line) => !Number.isFinite(line.value) || line.value <= 0)) return;
     const amount = firstAmount + extraLines.reduce((sum, line) => sum + line.value, 0);
     if (!draft.clientId || !draft.issueDate || !Number.isFinite(firstAmount) || firstAmount <= 0)
@@ -1648,7 +1699,7 @@ function SalesDocuments({
           ]
         : undefined;
     const existing = items.find((item) => item.id === editingId);
-    const nextDocument: SalesDocument = {
+    const baseDocument: SalesDocument = {
       ...existing,
       id: existing?.id ?? crypto.randomUUID(),
       kind,
@@ -1679,6 +1730,10 @@ function SalesDocuments({
       subject: kind === 'Quotation' ? draft.subject.trim() || undefined : existing?.subject,
       summary: kind === 'Quotation' ? draft.summary.trim() || undefined : existing?.summary,
     };
+    // Recorded payments decide the status on their own, so they are left alone.
+    const nextDocument = canMarkPaid
+      ? paidInvoiceFields(baseDocument, draft.paid, draft.paidDate)
+      : baseDocument;
     onChange(
       existing
         ? items.map((item) => (item.id === existing.id ? nextDocument : item))
@@ -1693,6 +1748,8 @@ function SalesDocuments({
       occurredAt: new Date().toISOString(),
     });
     resetDocumentForm(false);
+    // A paid invoice is made to be sent, so show it ready to download or share.
+    if (canMarkPaid && draft.paid) setPreview(nextDocument);
   }
 
   function moveToTrash(item: SalesDocument) {
@@ -1968,7 +2025,7 @@ function SalesDocuments({
   function shareMessage(item: SalesDocument) {
     const client = clientDetails.get(item.clientId);
     const hello = `Hello ${client?.name || client?.company || 'there'},`;
-    const total = `${item.currency} ${formatNumber(documentTotal(item))}`;
+    const total = `${item.currency} ${formatNumber(printedTotal(item))}`;
     if (item.kind === 'Quotation')
       return `${hello}\n\nPlease find attached our quotation ${item.number} for ${total}${
         item.dueDate ? `, valid until ${formatDate(item.dueDate)}` : ''
@@ -2670,6 +2727,49 @@ function SalesDocuments({
                 }
               </div>
             </fieldset>
+            {canMarkPaid && (
+              <div className={`invoice-paid-choice${draft.paid ? ' is-paid' : ''}`}>
+                <label className="invoice-paid-toggle">
+                  <input
+                    type="checkbox"
+                    checked={draft.paid}
+                    onChange={(event) => markDraftPaid(event.target.checked)}
+                  />
+                  <span>
+                    <strong>Already paid in full</strong>
+                    <small>Makes a paid invoice to send to the client</small>
+                  </span>
+                </label>
+                {draft.paid && (
+                  <>
+                    <label>
+                      <span>Payment received on</span>
+                      <input
+                        type="date"
+                        required
+                        value={draft.paidDate}
+                        onInput={(event) =>
+                          setDraft({ ...draft, paidDate: event.currentTarget.value })
+                        }
+                      />
+                    </label>
+                    <p>
+                      {draftTotals.advance > 0 && (
+                        <>
+                          Advance{' '}
+                          <strong>{formatMoney(draftTotals.advance, draft.currency)}</strong> +
+                          balance{' '}
+                          <strong>{formatMoney(documentTotal(draftTotals), draft.currency)}</strong>{' '}
+                          ={' '}
+                        </>
+                      )}
+                      Total paid{' '}
+                      <strong>{formatMoney(invoiceFullTotal(draftTotals), draft.currency)}</strong>
+                    </p>
+                  </>
+                )}
+              </div>
+            )}
             {
               <details className="form-optional-fields">
                 <summary>
@@ -2966,9 +3066,9 @@ function SalesDocuments({
                     </td>
                     <td data-label="Status">{statusSelectFor(item)}</td>
                     <td data-label="Total">
-                      <strong>{formatMoney(documentTotal(item), item.currency)}</strong>
+                      <strong>{formatMoney(printedTotal(item), item.currency)}</strong>
                       {item.currency !== 'LKR' && (
-                        <small>{money(lkr(documentTotal(item), item.exchangeRate))}</small>
+                        <small>{money(lkr(printedTotal(item), item.exchangeRate))}</small>
                       )}
                     </td>
                     <td className="office-row-actions" data-label="Actions">
@@ -3130,19 +3230,19 @@ function SalesDocuments({
           </section>
         </div>
       )}
-      {preview && (
+      {previewItem && (
         <InvoicePreview
-          item={preview}
-          client={clientDetails.get(preview.clientId)}
-          project={projectNames.get(preview.projectId) ?? 'Professional services'}
+          item={previewItem}
+          client={clientDetails.get(previewItem.clientId)}
+          project={projectNames.get(previewItem.projectId) ?? 'Professional services'}
           onClose={() => setPreview(null)}
           onEdit={() => {
-            const item = preview;
+            const item = previewItem;
             setPreview(null);
             editDocument(item);
           }}
           onShare={() => {
-            const item = preview;
+            const item = previewItem;
             setPreview(null);
             setShareTarget(item);
           }}
@@ -3399,22 +3499,36 @@ function invoiceCurrency(item: SalesDocument, value: number) {
 
 function invoiceAmountLabel(item: SalesDocument) {
   if (item.kind === 'Quotation') return 'Quoted total';
-  return item.status === 'Paid' ? 'Amount paid' : 'Amount due';
+  return item.status === 'Paid' ? 'Total paid' : 'Amount due';
 }
+
+const isPaidInvoice = (item: SalesDocument) => item.kind === 'Invoice' && item.status === 'Paid';
+
+/** The big figure: a paid invoice shows all the money received, advance included. */
+function printedTotal(item: SalesDocument) {
+  return isPaidInvoice(item) ? invoiceFullTotal(item) : documentTotal(item);
+}
+
+const defaultInvoiceNote = 'Payment is due within 10 days of the invoice date.';
 
 /** Wording that differs between an invoice and a quotation on the paper and PDF. */
 function documentWords(item: SalesDocument) {
   const quote = item.kind === 'Quotation';
+  const paid = isPaidInvoice(item);
+  const notes = paid && item.notes === defaultInvoiceNote ? '' : item.notes;
   return {
     title: quote ? 'Quotation' : 'Invoice',
-    dueLabel: quote ? 'Valid until' : 'Due date',
+    dueLabel: quote ? 'Valid until' : paid && item.paidDate ? 'Paid on' : 'Due date',
+    dueDate: paid && item.paidDate ? item.paidDate : item.dueDate,
     partyLabel: quote ? 'Prepared for' : 'Billed to',
     noteLabel: quote ? 'Terms' : 'Payment note',
     note:
-      item.notes ||
+      notes ||
       (quote
         ? `This quotation is valid until ${formatDate(item.dueDate)}. Work starts once it is accepted.`
-        : 'Payment is due within 10 days of the invoice date.'),
+        : paid
+          ? paidInvoiceNote
+          : defaultInvoiceNote),
     referenceLabel: quote ? 'Quotation reference' : 'Payment reference',
     thanks: quote ? 'We look forward to working with you.' : 'Thank you for your business.',
     projectLabel: (count: number) => (!quote && count > 1 ? 'Projects' : 'Project'),
@@ -3527,7 +3641,14 @@ function invoiceSummary(item: SalesDocument): Array<[string, string]> {
   const rows: Array<[string, string]> = [['Subtotal', invoiceCurrency(item, item.amount)]];
   if (discount) rows.push(['Discount', `- ${invoiceCurrency(item, discount)}`]);
   if (taxRate) rows.push([`Tax (${taxRate}%)`, invoiceCurrency(item, tax)]);
-  if (advance) {
+  if (isPaidInvoice(item)) {
+    if (advance) {
+      rows.push(['Advance paid', invoiceCurrency(item, advance)]);
+      const balance = documentTotal(item);
+      if (balance) rows.push(['Balance paid', invoiceCurrency(item, balance)]);
+    }
+    rows.push(['Balance due', invoiceCurrency(item, 0)]);
+  } else if (advance) {
     rows.push(['Invoice total', invoiceCurrency(item, item.amount + tax - discount)]);
     rows.push(['Advance paid', `- ${invoiceCurrency(item, advance)}`]);
   }
@@ -3546,7 +3667,7 @@ export async function createInvoicePdf(
   const right = 192;
   const width = right - left;
   const pageBottom = 262;
-  const total = documentTotal(item);
+  const total = printedTotal(item);
   const summary = invoiceSummary(item);
   const statusColors = invoiceStatusColors(item.status);
   const { dots, orange, orangeInk } = invoiceTheme;
@@ -3632,7 +3753,7 @@ export async function createInvoicePdf(
   pdf.text(invoiceCurrency(item, total), left + 6, bandTop + 17.5);
   const facts: Array<[string, string, number]> = [
     ['Issue date', formatDate(item.issueDate), 98],
-    [words.dueLabel, formatDate(item.dueDate), 134],
+    [words.dueLabel, formatDate(words.dueDate), 134],
   ];
   facts.forEach(([title, value, x]) => {
     label(title, x, bandTop + 8);
@@ -3868,7 +3989,7 @@ function InvoicePreview({
   onShare?: () => void;
   onEdit?: () => void;
 }) {
-  const total = documentTotal(item);
+  const total = printedTotal(item);
   const lines = invoiceLines(item, project);
   const withUnits = hasQuantities(lines);
   const words = documentWords(item);
@@ -3914,7 +4035,7 @@ function InvoicePreview({
             </div>
             <div>
               <span>{words.dueLabel}</span>
-              <b>{formatDate(item.dueDate)}</b>
+              <b>{formatDate(words.dueDate)}</b>
             </div>
             <div className="inv-band-status">
               <span>Status</span>
@@ -4152,7 +4273,7 @@ function PaymentsModule({
           amount: documentTotal(item),
           currency: item.currency,
           exchangeRate: item.exchangeRate,
-          date: item.issueDate,
+          date: item.paidDate || item.issueDate,
           status: 'Paid' as const,
         })),
       ...operatingExpenses.map((item) => ({
